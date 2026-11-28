@@ -45,7 +45,7 @@
 
 ## Core
 
-- T3 · Domain basics · in progress · 7 pt
+- T3 · Domain basics · done · 7 pt
   - Priority: high
   - AC: color, layer, patch, composite, history tests pass
   - T3.1 · Color layer patch · done · 3 pt
@@ -59,18 +59,31 @@
   - B3.5 · Domain test hardening · done · 1 pt
     - AC: unionRect case where a sets the far edge; builder keeps first before after applyPatch forward between sets; parseHex rejects #feabc5zz (it.each); signed color -16776961 over opaque red gives empty patch
     - Station: apps/web/src/modules/editor/domain/{color,geometry,patch}.test.ts
-  - T3.2 · Composite · in review · 2 pt
+  - T3.2 · Composite · done · 2 pt
     - Station: apps/web/src/modules/editor/domain/composite.ts + test
     - Depends: T3.1
-  - T3.3 · History · in review · 2 pt
+  - T3.3 · History · done · 2 pt
     - Station: apps/web/src/modules/editor/domain/history.ts + test
     - Depends: T3.1
-- T4 · Drawing tools · in progress · 5 pt
+  - B3.6 · Composite row and alpha tests · done · 1 pt · blocks T3.2
+    - AC: tests on a 3x3 doc with rect {1,1,1,1} and a rect with h > 1; semi over transparent [255,0,0,128]; semi over semi [170,0,85,192]; clear names (rect, layer, outIndex, destWeight); doc comment "rect must be inside the doc"
+    - Station: apps/web/src/modules/editor/domain/composite.ts + test
+  - B3.7 · History total tests · done · 1 pt · blocks T3.3
+    - AC: cap 48: push, undo, push, push, then undo gives 3 then 2; pushes after clear are kept; layers sizing test with a kept layer of a different size; one named stack item type
+    - Station: apps/web/src/modules/editor/domain/history.ts + test
+- T4 · Drawing tools · done · 5 pt
   - Priority: high
   - AC: golden line/rect/fill tests pass; 256x256 fill no overflow
-  - T4.1 · Pencil line rect fill · in review · 5 pt
+  - T4.1 · Pencil line rect fill · done · 5 pt
     - Station: apps/web/src/modules/editor/domain/tools/
     - Depends: T3.1
+  - B4.2 · Tool guards and tests · done · 2 pt · blocks T4.1
+    - AC: linePoints throws on non-integer or NaN coordinates (no infinite loop)
+    - AC: golden lines (5,0)-(0,2), steep (3,0)-(0,7), horizontal reversed (3,2)-(0,2), each equal to its reversed call
+    - AC: hollow (-100,-100)-(2,3) on 5x5 draws exactly right and bottom edges
+    - AC: fill tests pin 4-connectivity, exact RGBA match, out-of-bounds start p(-1,2); every tool leaves layer pixels unchanged
+    - AC: fill start index named, no seen[stack[0] ?? 0]
+    - Station: apps/web/src/modules/editor/domain/tools/
 - T5 · Editor service · todo · 8 pt
   - Priority: high
   - AC: Review Focus 1, 2, 4, 5 tests pass
@@ -86,9 +99,13 @@
 - T6 · Document import export · in progress · 5 pt
   - Priority: high
   - AC: round trip keeps bytes; Review Focus 3 tests pass
-  - T6.1 · Document mapper · in review · 3 pt
+  - T6.1 · Document mapper · done · 3 pt
     - Station: apps/web/src/modules/document/application/document.mapper*, apps/web/src/modules/document/document.public.ts
     - Depends: T2.1, T3.1
+  - B6.3 · Root schema error text · done · 1 pt · blocks T6.1
+    - AC: a root-level schema error has no leading ": " (null, [], unknown top-level key)
+    - AC: tests for version "2" and a root-level error; bomb test name says what it proves
+    - Station: apps/web/src/modules/document/application/document.mapper*
   - T6.2 · JSON file use cases · todo · 2 pt
     - Station: apps/web/src/shared/download.ts, apps/web/src/modules/document/application/{export,import}-document*, document.public.ts
     - Depends: T6.1
@@ -116,10 +133,9 @@
   - T9.1 · Web handlers and bridge · todo · 3 pt
     - Station: apps/web/src/modules/mcp/{mcp.public.ts,application,infrastructure}, apps/web/src/env.ts
     - Depends: T2.1, T5.1
-  - T9.2 · Companion MCP server · in progress · 5 pt
+  - T9.2 · Companion MCP server · in review · 5 pt
     - Station: packages/mcp-server/src/
     - Depends: T2.1
-    - Worker: senior-developer
 
 ## UI
 
