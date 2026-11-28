@@ -234,13 +234,37 @@
 
 ## UI
 
-- T10 · App shell · in progress · 5 pt
+- T10 · App shell · done · 5 pt
   - Priority: high
   - AC: 4 regions render; a pointer stroke = one undo step
-  - T10.1 · Shell and canvas view · in progress · 5 pt
+  - T10.1 · Shell and canvas view · done · 5 pt
     - Station: apps/web/src/{main.tsx,App.tsx,App.test.tsx,styles.css}, apps/web/src/modules/editor/interface/, apps/web/src/modules/mcp/interface/ConnectAiButton.tsx
     - Depends: T5.2, T8.1, T8.2, T6.1
-    - Worker: senior-developer
+    - Worker report: all AC met; lint, typecheck, depcruise, build ok; web tests 176/177 (known B6.5 fixture)
+    - Pass: FAIL; reduced motion not off, user line/rect off canvas draws nothing -> B10.2, B10.3
+  - B10.2 · Shell review fixes · done · 2 pt · blocks T10.1
+    - AC: reduced motion: transition: none !important
+    - AC: wheel: sum deltaY, one zoom step per |sum| >= 100, then reset (trackpad not too fast)
+    - AC: main.tsx: load() before createEditorService; pass store only when load resolved (no autosave after a failed load)
+    - AC: pointerdown ignored while a gesture is active (second pointer)
+    - AC: banner focus ring uses --color-on-accent (3:1); canvas aria-label "Drawing canvas"; remove CanvasView line/rect off-canvas comment
+    - AC: tests: wheel accumulator; failed load -> no store.save after an edit
+    - Station: T10.1 station
+    - Worker report: all AC met; tests not seen failing first (reviewer to mutate); biome warns noImportantStyles
+    - Pass: FAIL; wheel reset not proven (mutant survived), noImportantStyles warning -> B10.4
+  - B10.4 · Shell pass fixes · done · 1 pt · blocks B10.2
+    - AC: reduced motion via :root { --transition-color: none }, no !important, lint 0 warnings
+    - AC: wheel test order -100 then 10 x -10 (kills reset mutant)
+    - AC: pointer move/up/cancel ignore other pointerId; test down(1), down(2), move(2) -> no strokeTo
+    - AC: reject test save mockResolvedValue; corrupt-load test (save called after edit)
+    - AC: try wraps only store.load(); no `as` in App.test.tsx; gesture guard first line of pointerdown
+    - Station: apps/web/src/{main.tsx,App.test.tsx,styles.css}, editor/interface/CanvasView.tsx, CanvasView.test.tsx
+    - Pass: supervisor check (1 pt): diff read; reset mutant and pointer test seen failing by worker; reject-load mutant killed by the assert (supervisor run, restored + cmp); 9/9, lint 0 warnings, typecheck ok
+  - B10.3 · User shapes clip at edge · done · 1 pt · blocks T10.1
+    - AC: applyOps(..., 'user'): line/rect with endpoints outside the canvas draw the clipped part (one undo step); 'ai' stays strict (Review Focus 4)
+    - AC: tests for both sources
+    - Station: apps/web/src/modules/editor/application/editor.service.ts, a new or existing editor.*.test.ts in application/
+    - Pass: supervisor check (1 pt): 3-line diff read; user tests seen failing first; ai stays strict (test); editor 111/111; biome clean. Far-coordinate note dropped: CanvasView points come from pointer events in the window (zoom >= 1)
 - T11 · Panels · todo · 8 pt
   - Priority: normal
   - AC: toolbar, palette, layers, Connect AI tests pass
