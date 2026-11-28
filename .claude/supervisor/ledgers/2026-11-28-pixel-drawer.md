@@ -84,10 +84,10 @@
     - AC: fill tests pin 4-connectivity, exact RGBA match, out-of-bounds start p(-1,2); every tool leaves layer pixels unchanged
     - AC: fill start index named, no seen[stack[0] ?? 0]
     - Station: apps/web/src/modules/editor/domain/tools/
-- T5 · Editor service · todo · 8 pt
+- T5 · Editor service · in progress · 8 pt
   - Priority: high
   - AC: Review Focus 1, 2, 4, 5 tests pass
-  - T5.1 · Service core · todo · 5 pt
+  - T5.1 · Service core · in review · 5 pt
     - Station: apps/web/src/modules/editor/application/, apps/web/src/modules/editor/editor.public.ts
     - Depends: T2.1, T3.2, T3.3, T4.1
   - T5.2 · Strokes picker autosave · todo · 3 pt
@@ -96,7 +96,7 @@
 
 ## IO
 
-- T6 · Document import export · in progress · 5 pt
+- T6 · Document import export · done · 5 pt
   - Priority: high
   - AC: round trip keeps bytes; Review Focus 3 tests pass
   - T6.1 · Document mapper · done · 3 pt
@@ -106,15 +106,30 @@
     - AC: a root-level schema error has no leading ": " (null, [], unknown top-level key)
     - AC: tests for version "2" and a root-level error; bomb test name says what it proves
     - Station: apps/web/src/modules/document/application/document.mapper*
-  - T6.2 · JSON file use cases · todo · 2 pt
+  - T6.2 · JSON file use cases · done · 2 pt
     - Station: apps/web/src/shared/download.ts, apps/web/src/modules/document/application/{export,import}-document*, document.public.ts
     - Depends: T6.1
-- T7 · PNG export · todo · 5 pt
+  - B6.4 · Import read error, tests · done · 2 pt · blocks T6.2
+    - AC: file.text() rejection returns err, never throws; test with a rejecting spy
+    - AC: download test checks href, download, connected and not revoked at click time
+    - AC: export test checks the blob JSON equals toDocumentV1(doc); a size == limit file is read
+    - AC: size message built from LIMITS.maxFileBytes; global stubs and spies restored
+    - Station: same as T6.2
+    - Pass: supervisor check; mutations (no try/catch, no download attr, > to >=) all killed
+- T7 · PNG export · done · 5 pt
   - Priority: high
   - AC: 2x2 golden PNG at scale 1 and 3 valid; bad scales rejected
-  - T7.1 · PNG encoder · todo · 5 pt
+  - T7.1 · PNG encoder · done · 5 pt
     - Station: apps/web/src/modules/export/
     - Depends: T3.2
+  - B7.2 · Non-square PNG, scale speed · done · 2 pt · blocks T7.1
+    - AC: 4x1 encode test checks IHDR [4, 1] and inflated IDAT
+    - AC: scalePixels copies whole rows (copyWithin); 256x256 at 16 well under 650 ms
+    - AC: Uint8Array<ArrayBuffer> return types, no extra copy before Blob
+    - AC: validateScale not exported, tested via exportPngBytes (256x1 ok, 257x1 rejected at 16); NaN rejected
+    - AC: export.public.ts exports exportPngBytes and exportPngFile only
+    - Station: apps/web/src/modules/export/
+    - Pass: supervisor check; mutations (IHDR swap, stride from height, no row copy) all killed; 256x256 x16 about 15 ms
 - T8 · Render and storage · todo · 8 pt
   - Priority: high
   - AC: camera math, dirty-rect render, IndexedDB round trip + corrupt backup tests pass
@@ -133,9 +148,20 @@
   - T9.1 · Web handlers and bridge · todo · 3 pt
     - Station: apps/web/src/modules/mcp/{mcp.public.ts,application,infrastructure}, apps/web/src/env.ts
     - Depends: T2.1, T5.1
-  - T9.2 · Companion MCP server · in review · 5 pt
+  - T9.2 · Companion MCP server · in progress · 5 pt
     - Station: packages/mcp-server/src/
     - Depends: T2.1
+  - B9.3 · Bridge security tests · in progress · 2 pt · blocks T9.2
+    - AC: tests fail if the 127.0.0.1 bind is removed ([::1] refused)
+    - AC: missing Origin and Origin "null" get 403 (tested)
+    - AC: a call fails with "disconnected" when the tab closes; replace test checks "replaced"
+    - AC: shutdown also on stdin close; one shared log helper; SERVER_NAME inlined
+    - Station: packages/mcp-server/src/
+    - Worker: middle-developer
+  - T9.4 · npx packaging · todo · 2 pt
+    - AC: package has a bin entry and a build step; built bin starts the stdio server with clean stdout
+    - Station: packages/mcp-server/package.json, packages/mcp-server/tsconfig*.json, packages/mcp-server/src/index.ts (shebang only)
+    - Depends: B9.3
 
 ## UI
 
