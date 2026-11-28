@@ -1,0 +1,136 @@
+import { BRIDGE_CLOSE_REPLACED, type BridgeResponse } from '@pixel-drawer/contract'
+
+export type BridgeStatus = 'disconnected' | 'connecting' | 'connected' | 'replaced' | 'error'
+
+/** The part of the browser `WebSocket` the bridge uses; the real `WebSocket` class fits it. */
+export type BridgeSocket = {
+  onopen: ((event: Event) => void) | null
+  onclose: ((event: CloseEvent) => void) | null
+  onerror: ((event: Event) => void) | null
+  onmessage: ((event: MessageEvent) => void) | null
+  send(data: string): void
+  close(code?: number): void
+}
+
+export type BridgeSocketConstructor = new (url: string) => BridgeSocket
+
+export type WsBridgeOptions = {
+  url: string
+  onMessage(raw: unknown): BridgeResponse
+  WebSocketImpl?: BridgeSocketConstructor
+}
+
+export type WsBridge = {
+  connect(): void
+  disconnect(): void
+  getStatus(): BridgeStatus
+  subscribe(listener: (status: BridgeStatus) => void): () => void
+}
+
+// Same cap as the companion server's maxPayload. Counted in UTF-16 units, so it is a loose upper bound.
+const MAX_MESSAGE_LENGTH = 2 * 1024 * 1024
+const NORMAL_CLOSE = 1000
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    // Not JSON: the caller ignores the message.
+    return undefined
+  }
+}
+
+const readMessage = (data: unknown): unknown => {
+  const isAcceptedText = typeof data === 'string' && data.length <= MAX_MESSAGE_LENGTH
+
+  return isAcceptedText ? parseJson(data) : undefined
+}
+
+// No auto-reconnect: the user reconnects with "Connect AI", so a replaced tab does not steal it back.
+export const createWsBridge = ({
+  url,
+  onMessage,
+  WebSocketImpl = WebSocket,
+}: WsBridgeOptions): WsBridge => {
+  const listeners = new Set<(status: BridgeStatus) => void>()
+  let status: BridgeStatus = 'disconnected'
+  let socket: BridgeSocket | null = null
+  let hadError = false
+
+  const setStatus = (next: BridgeStatus): void => {
+    if (next === status) return
+    status = next
+    for (const listener of listeners) listener(status)
+  }
+
+  // Detach first, so late events from an old socket cannot change the status.
+  const release = (): void => {
+    if (!socket) return
+    socket.onopen = null
+    socket.onclose = null
+    socket.onerror = null
+    socket.onmessage = null
+    socket = null
+  }
+
+  const handleMessage = (current: BridgeSocket, event: MessageEvent): void => {
+    const raw = readMessage(event.data)
+    if (raw === undefined) return
+    current.send(JSON.stringify(onMessage(raw)))
+  }
+
+  const handleClose = (event: CloseEvent): void => {
+    release()
+    if (event.code === BRIDGE_CLOSE_REPLACED) {
+      setStatus('replaced')
+      return
+    }
+    setStatus(hadError ? 'error' : 'disconnected')
+  }
+
+  const openSocket = (): BridgeSocket | null => {
+    try {
+      return new WebSocketImpl(url)
+    } catch {
+      // The browser can refuse the URL (bad syntax, blocked by policy); the UI shows the error state.
+      return null
+    }
+  }
+
+  const connect = (): void => {
+    if (status === 'connecting' || status === 'connected') return
+    const next = openSocket()
+    if (!next) {
+      setStatus('error')
+      return
+    }
+    hadError = false
+    socket = next
+    next.onopen = () => setStatus('connected')
+    next.onerror = () => {
+      hadError = true
+    }
+    next.onclose = handleClose
+    next.onmessage = (event) => handleMessage(next, event)
+    setStatus('connecting')
+  }
+
+  const disconnect = (): void => {
+    const current = socket
+    release()
+    current?.close(NORMAL_CLOSE)
+    setStatus('disconnected')
+  }
+
+  return {
+    connect,
+    disconnect,
+    getStatus: () => status,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
