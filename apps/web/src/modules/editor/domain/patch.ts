@@ -9,28 +9,56 @@ export type Patch = {
   readonly after: Uint32Array
 }
 
-const fromEntries = (layerId: string, entries: Map<number, [Rgba, Rgba]>): Patch => {
-  const kept = [...entries].filter(([, [b, a]]) => b !== a).sort(([i], [j]) => i - j)
-  return {
-    layerId,
-    indices: Uint32Array.from(kept, ([i]) => i),
-    before: Uint32Array.from(kept, ([, [b]]) => b),
-    after: Uint32Array.from(kept, ([, [, a]]) => a),
-  }
+// A scan of `seen` is O(size); sorting is O(k log k). Pick the cheaper one for k touched pixels.
+const touchedAscending = (seen: Uint8Array, touched: readonly number[]): Uint32Array => {
+  const isFewTouched = touched.length * Math.log2(seen.length + 1) < seen.length
+  if (isFewTouched) return Uint32Array.from(touched).sort()
+  const order = new Uint32Array(touched.length)
+  let n = 0
+  for (let i = 0; i < seen.length; i++) if (seen[i] === 1) order[n++] = i
+  return order
 }
 
 export type PatchBuilder = { set(x: number, y: number, c: Rgba): void; build(): Patch }
 
+// Pixel-indexed typed arrays: no per-pixel objects, and build() needs no Map copy.
 export const createPatchBuilder = (layer: Layer, width: number, height: number): PatchBuilder => {
-  const entries = new Map<number, [Rgba, Rgba]>()
+  const size = width * height
+  const seen = new Uint8Array(size)
+  const before = new Uint32Array(size)
+  const after = new Uint32Array(size)
+  const touched: number[] = []
   return {
     set(x: number, y: number, c: Rgba): void {
       if (!inBounds(width, height, { x, y })) return
       const index = y * width + x
-      const first = entries.get(index)
-      entries.set(index, [first ? first[0] : readPixel(layer, width, x, y), c >>> 0])
+      if (seen[index] === 0) {
+        seen[index] = 1
+        before[index] = readPixel(layer, width, x, y)
+        touched.push(index)
+      }
+      after[index] = c
     },
-    build: (): Patch => fromEntries(layer.id, entries),
+    build(): Patch {
+      const order = touchedAscending(seen, touched)
+      let count = 0
+      for (const i of order) if (before[i] !== after[i]) count++
+      const patch = {
+        layerId: layer.id,
+        indices: new Uint32Array(count),
+        before: new Uint32Array(count),
+        after: new Uint32Array(count),
+      }
+      let n = 0
+      for (const i of order) {
+        if (before[i] === after[i]) continue
+        patch.indices[n] = i
+        patch.before[n] = before[i] ?? 0
+        patch.after[n] = after[i] ?? 0
+        n++
+      }
+      return patch
+    },
   }
 }
 
@@ -46,19 +74,6 @@ export const applyPatch = (layer: Layer, patch: Patch, direction: 'forward' | 'b
     p[o + 2] = (c >>> 8) & 0xff
     p[o + 3] = c & 0xff
   })
-}
-
-export const mergePatches = (a: Patch, b: Patch): Patch => {
-  if (a.layerId !== b.layerId) throw new Error('patch layer mismatch')
-  const entries = new Map<number, [Rgba, Rgba]>()
-  a.indices.forEach((i, n) => {
-    entries.set(i, [a.before[n] ?? 0, a.after[n] ?? 0])
-  })
-  b.indices.forEach((i, n) => {
-    const prev = entries.get(i)
-    entries.set(i, [prev ? prev[0] : (b.before[n] ?? 0), b.after[n] ?? 0])
-  })
-  return fromEntries(a.layerId, entries)
 }
 
 export const patchBounds = (patch: Patch, width: number): Rect | undefined => {

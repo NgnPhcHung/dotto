@@ -84,19 +84,52 @@
     - AC: fill tests pin 4-connectivity, exact RGBA match, out-of-bounds start p(-1,2); every tool leaves layer pixels unchanged
     - AC: fill start index named, no seen[stack[0] ?? 0]
     - Station: apps/web/src/modules/editor/domain/tools/
-- T5 · Editor service · in progress · 8 pt
+- T5 · Editor service · done · 8 pt
   - Priority: high
   - AC: Review Focus 1, 2, 4, 5 tests pass
-  - T5.1 · Service core · in review · 5 pt
+  - T5.1 · Service core · done · 5 pt
     - Station: apps/web/src/modules/editor/application/, apps/web/src/modules/editor/editor.public.ts
     - Depends: T2.1, T3.2, T3.3, T4.1
-  - T5.2 · Strokes picker autosave · todo · 3 pt
+  - B5.3 · Service review fixes · done · 3 pt · blocks T5.1
+    - AC: undo of a layers entry keeps current visibility (test: hide, then undo a rename)
+    - AC: openDocument keeps the file's modifiedAt; newDocument stamps now (tests)
+    - AC: test: op 0 valid, op 1 color "red" -> ops[1].color, pixels unchanged, canUndo false
+    - AC: AI batch cost linear: empty patches skipped, no full re-merge per op; 200 alternating fills on 256x256 well under 1 s
+    - AC: first out-of-bounds point found without building all tuples; no-op batch test (ok, no undo, same revision)
+    - Station: apps/web/src/modules/editor/application/
+    - Pass: supervisor self-check; mutations on visibility restore and openDocument stamp killed (worker killed hex check and record order); service is linear (200 fills 10.7 s -> 6.0 s, rest is domain time, moved to B5.4)
+  - B5.4 · Patch build speed · done · 2 pt
+    - AC: PatchBuilder.build no longer copies and sorts a Map per build (e.g. typed arrays indexed by pixel); fill tool makes no per-pixel arrays/objects
+    - AC: 200 alternating-color full fills on 256x256 through applyOps well under 1 s (Node scratch timing, not committed)
+    - AC: mergePatches (now unused) and its tests deleted; PatchBuilder and fillTool signatures unchanged; all tests green
+    - Station: apps/web/src/modules/editor/domain/patch.ts, patch.test.ts, tools/fill.tool.ts, tools/tools.test.ts (fill cases only)
+    - Worker report: 200 fills 7439 ms -> ~740 ms (Node); builder ~9 B/pixel allocated up front
+    - Pass: code-reviewer PASS; mutation (first-before rule) killed; 3000 random docs vs reference model; margin small (~740 ms)
+  - B5.7 · Patch sort branch test · done · 1 pt · blocks T5
+    - AC: test on 4x4: set(2,3) then set(1,0) -> indices [1, 14], after aligned (kills removing .sort())
+    - Station: apps/web/src/modules/editor/domain/patch.test.ts
+    - Pass: supervisor check (test-only, 1 pt): mutation kill reported, patch.ts cmp-identical, domain 50/50
+  - T5.2 · Strokes picker autosave · done · 3 pt
     - Station: apps/web/src/modules/editor/application/
     - Depends: T5.1
+  - B5.5 · Stroke review fixes · done · 3 pt · blocks T5.2
+    - Pass: code-reviewer PASS (undo endStroke mutation killed); nice-to-haves dropped (pickColor floor, rejected-batch revision assert)
+    - AC: undo, redo, commitLayers and resetDocument call endStroke() first; test: undo mid-stroke, then a second undo restores the original bytes
+    - AC: an AI batch mid-drag does not cut the drag: the stroke reopens after the batch (accepted or rejected) on the same layer if it still exists, as its own undo entry
+    - AC: beginStroke/strokeTo floor points; non-finite points are ignored; nothing throws
+    - AC: Review Focus 5 test asserts undo() returns true twice and checks pixels after the first undo
+    - AC: only the newest save sets/clears saveError (sequence number)
+    - AC: test: change at 0 and 900 ms -> no save at 1000, one save at 1900
+    - Station: apps/web/src/modules/editor/application/editor.service.ts, editor.stroke.test.ts, editor.autosave.test.ts
+    - Worker report: 6 AC met; Review Focus 5 test has 3 undo entries (follows from AC2, accepted); redo mid-stroke now returns false (stroke closes first)
+  - B5.6 · Ignore far stroke points · done · 1 pt · blocks T5.2
+    - Pass: code-reviewer PASS (undo endStroke mutation killed); nice-to-haves dropped (pickColor floor, rejected-batch revision assert)
+    - AC: toPixel ignores |x| or |y| > 65_536 so linePoints never builds a huge array (test: strokeTo {x:1e9,y:0} -> revision unchanged)
+    - Station: same as B5.5
 
 ## IO
 
-- T6 · Document import export · done · 5 pt
+- T6 · Document import export · in progress · 5 pt
   - Priority: high
   - AC: round trip keeps bytes; Review Focus 3 tests pass
   - T6.1 · Document mapper · done · 3 pt
@@ -106,6 +139,10 @@
     - AC: a root-level schema error has no leading ": " (null, [], unknown top-level key)
     - AC: tests for version "2" and a root-level error; bomb test name says what it proves
     - Station: apps/web/src/modules/document/application/document.mapper*
+  - B6.5 · Palette hex normalise · in progress · 1 pt · blocks T6.1
+    - AC: mapper stores palette colors as lowercase #rrggbbaa (toHex(parseHex(c))); test with #FF0000 -> #ff0000ff
+    - Station: apps/web/src/modules/document/application/document.mapper*, import-document.use-case.test.ts (fixture only)
+    - Waiting: the one-line fixture edit (import-document.use-case.test.ts:31 -> '#ff0000ff') was refused by the permission system; needs Big Boss
   - T6.2 · JSON file use cases · done · 2 pt
     - Station: apps/web/src/shared/download.ts, apps/web/src/modules/document/application/{export,import}-document*, document.public.ts
     - Depends: T6.1
@@ -130,24 +167,55 @@
     - AC: export.public.ts exports exportPngBytes and exportPngFile only
     - Station: apps/web/src/modules/export/
     - Pass: supervisor check; mutations (IHDR swap, stride from height, no row copy) all killed; 256x256 x16 about 15 ms
-- T8 · Render and storage · todo · 8 pt
+- T8 · Render and storage · done · 8 pt
   - Priority: high
   - AC: camera math, dirty-rect render, IndexedDB round trip + corrupt backup tests pass
-  - T8.1 · Camera and renderer · todo · 5 pt
+  - T8.1 · Camera and renderer · done · 5 pt
     - Station: apps/web/src/modules/editor/infrastructure/
     - Depends: T3.2, T5.1
-  - T8.2 · IndexedDB store · todo · 3 pt
+  - B8.3 · Renderer review fixes · done · 2 pt · blocks T8.1
+    - AC: checkerboard is one pattern fill per frame (createPattern from a 16x16 tile made once), no per-cell loop
+    - AC: test: render 16x16, then 32x32 with dirty {2,3,4,5} -> last putImageData is 32x32
+    - AC: zoomAt with factor NaN, 0 or Infinity returns the camera unchanged (test)
+    - AC: grid lines at +0.5/dpr so they are sharp
+    - AC: editor.public.ts exports createCanvasRenderer, CanvasRenderer, Camera, MIN_ZOOM, MAX_ZOOM, fitCamera, zoomAt, panBy, screenToDoc
+    - Station: apps/web/src/modules/editor/infrastructure/, apps/web/src/modules/editor/editor.public.ts
+    - Pass: code-reviewer PASS (pattern mutation killed); should fix -> B8.5
+  - B8.5 · Sharp grid and tests · done · 1 pt · blocks T8.1
+    - AC: ctx.lineWidth = 1 / dpr; pan snapped to device pixels in draw (Math.round(pan * dpr) / dpr)
+    - AC: test: transform same before and after two setCamera calls; fillStyle is a CanvasPattern when the checkerboard is drawn
+    - Station: apps/web/src/modules/editor/infrastructure/canvas-renderer.adapter.ts, canvas-renderer.adapter.test.ts
+    - Pass: supervisor check (1 pt): restore() mutation killed (worker), plain-fill mutation killed (supervisor, cmp-restored), infrastructure 11/11, lint clean
+  - T8.2 · IndexedDB store · done · 3 pt
     - Station: apps/web/src/modules/document/infrastructure/, document.public.ts
     - Depends: T5.1, T6.2
+  - B8.4 · Store review fixes · done · 2 pt · blocks T8.2
+    - AC: load deletes autosave only if it is still the raw value it read (same readwrite tx); test: load on corrupt + concurrent save -> reload is ok
+    - AC: a failed open is not cached; db.onclose clears the cache (test with a failed open, then success)
+    - AC: tx.onerror line removed (onabort rejects with the real error)
+    - AC: saves are chained in the adapter so an older save never overwrites a newer one
+    - AC: test helper call() rejects on request error
+    - Station: apps/web/src/modules/document/infrastructure/
+    - Worker report: tests written with the fix, not seen failing first (reviewer to mutate)
+    - Pass: FAIL; code ok, onclose test missing, race and order mutations survive -> B8.6
+  - B8.6 · Store tests that prove · done · 2 pt · blocks B8.4
+    - AC: onclose test (forceCloseDatabase -> next load reopens)
+    - AC: race test gates parseDocumentText so save lands in the gap (kills removing the re-read guard)
+    - AC: order test gates the first toDocumentV1 (kills removing the chain)
+    - AC: failed-save test: one save rejects, the next resolves and load is ok (kills dropping the .catch)
+    - Station: apps/web/src/modules/document/infrastructure/indexeddb-store.adapter.test.ts
+    - Pass: supervisor check: 4 mutations re-run after the worker's last edit, each kills exactly its test; adapter cmp-identical; typecheck clean
 
 ## AI
 
 - T9 · MCP bridge · in progress · 8 pt
   - Priority: high
   - AC: web handlers + companion server tests pass (Origin, Host, replace, no tab, timeout)
-  - T9.1 · Web handlers and bridge · todo · 3 pt
+  - T9.1 · Web handlers and bridge · done · 3 pt
     - Station: apps/web/src/modules/mcp/{mcp.public.ts,application,infrastructure}, apps/web/src/env.ts
     - Depends: T2.1, T5.1
+    - Note: env.ts validated without zod (apps/web has no zod); supervisor call, no new dependency
+    - Pass: code-reviewer PASS; nice-to-haves dropped (get_region path "", untested 50-error cap, formatPath copy, trailing slash). PR #12
   - T9.2 · Companion MCP server · done · 5 pt
     - Station: packages/mcp-server/src/
     - Depends: T2.1
@@ -158,11 +226,11 @@
     - AC: shutdown also on stdin close; one shared log helper; SERVER_NAME inlined
     - Station: packages/mcp-server/src/
     - Pass: supervisor check; bind-removed mutation killed; worker mutations for Origin missing/null killed
-  - T9.4 · npx packaging · in progress · 2 pt
+  - T9.4 · npx packaging · preparing · 2 pt
     - AC: package has a bin entry and a build step; built bin starts the stdio server with clean stdout
     - Station: packages/mcp-server/package.json, packages/mcp-server/tsconfig*.json, packages/mcp-server/src/index.ts (shebang only)
     - Depends: B9.3
-    - Worker: middle-developer
+    - Open (for Big Boss at close of service): real npx needs an npm publish (outward action) and a bundler (esbuild = new dependency) or a contract build step. Until then the help text uses `pnpm -s --filter @pixel-drawer/mcp-server start`, which gives clean stdout.
 
 ## UI
 

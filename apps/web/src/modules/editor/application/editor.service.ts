@@ -7,7 +7,7 @@ import {
   type RegionArgs,
 } from '@pixel-drawer/contract'
 import { err, ok, type Result } from '../../../shared/result.ts'
-import { parseHex, toHex } from '../domain/color.ts'
+import { parseHex, type Rgba, toHex } from '../domain/color.ts'
 import { inBounds, type Point, type Rect, unionRect } from '../domain/geometry.ts'
 import { createHistory, type HistoryEntry, type LayersSnapshot } from '../domain/history.ts'
 import { createLayer, type EditorDocument, type Layer, readPixel } from '../domain/layer.ts'
@@ -19,7 +19,7 @@ import {
   patchBounds,
 } from '../domain/patch.ts'
 import { fillTool } from '../domain/tools/fill.tool.ts'
-import { lineTool } from '../domain/tools/line.tool.ts'
+import { linePoints, lineTool } from '../domain/tools/line.tool.ts'
 import { pencilTool } from '../domain/tools/pencil.tool.ts'
 import { rectTool } from '../domain/tools/rect.tool.ts'
 import type { DocumentStore } from './editor.ports.ts'
@@ -48,6 +48,8 @@ export type EditorDeps = {
   clearTimer(handle: unknown): void
 }
 
+type OpenStroke = { builder: PatchBuilder; layer: Layer; color: Rgba; last: Point }
+
 export type ApplyOpsResult = { ok: true; applied: number } | { ok: false; errors: OpError[] }
 
 export type EditorService = {
@@ -70,12 +72,18 @@ export type EditorService = {
   openDocument(doc: EditorDocument): void
   getDocumentInfo(): DocumentInfo
   getRegion(args: RegionArgs): Result<string[][]>
+  beginStroke(p: Point): void
+  strokeTo(p: Point): void
+  endStroke(): void
+  pickColor(p: Point): void
 }
 
 // -- Pure helpers --
 
+const AUTOSAVE_MS = 1000
 const DEFAULT_SIDE = 32
 const MAX_LAYER_NAME = 32
+const MAX_POINTER_COORD = 65_536
 
 const isValidSide = (side: number): boolean =>
   Number.isInteger(side) && side >= 1 && side <= LIMITS.maxSide
@@ -213,6 +221,10 @@ export const createEditorService = (
   let activeTool: Tool = 'pencil'
   let revision = 0
   let dirty: Rect | 'all' = 'all'
+  let saveError = false
+  let saveTimer: unknown
+  let saveSeq = 0
+  let stroke: OpenStroke | undefined
 
   const buildSnapshot = (): EditorState => ({
     document: doc,
@@ -223,7 +235,7 @@ export const createEditorService = (
     canRedo: history.canRedo(),
     revision,
     dirty,
-    saveError: false,
+    saveError,
   })
   let snapshot = buildSnapshot()
 
@@ -232,10 +244,36 @@ export const createEditorService = (
     for (const listener of listeners) listener()
   }
 
+  const scheduleSave = (): void => {
+    const { store } = deps
+    if (!store) return
+    if (saveTimer !== undefined) deps.clearTimer(saveTimer)
+    saveTimer = deps.setTimer(() => {
+      saveTimer = undefined
+      // Saves can settle out of order; only the newest one may set or clear the error.
+      const seq = ++saveSeq
+      store.save(doc).then(
+        () => {
+          if (seq === saveSeq) setSaveError(false)
+        },
+        () => {
+          if (seq === saveSeq) setSaveError(true)
+        },
+      )
+    }, AUTOSAVE_MS)
+  }
+
+  const setSaveError = (value: boolean): void => {
+    if (saveError === value) return
+    saveError = value
+    publish()
+  }
+
   const replaceDocument = (next: EditorDocument, nextDirty: Rect | 'all'): void => {
     doc = next
     revision += 1
     dirty = nextDirty
+    scheduleSave()
     publish()
   }
 
@@ -262,6 +300,7 @@ export const createEditorService = (
 
   // `before` holds the live Layer objects, so history counts the bytes of a deleted layer once.
   const commitLayers = (label: string, after: LayersSnapshot): void => {
+    endStroke()
     history.push({ kind: 'layers', label, before: { layers: doc.layers, activeLayerId }, after })
     restoreLayers(after)
   }
@@ -334,7 +373,18 @@ export const createEditorService = (
 
   // -- Pixels --
 
+  // An op batch (AI or user) first closes the open stroke. The stroke entry is pushed before the
+  // batch entry, so each patch's `before` is the state right before it ran and undo is exact.
+  // The drag then goes on as a new stroke, so the rest of it is its own undo entry.
   const applyOps = (ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult => {
+    const open = stroke
+    endStroke()
+    const result = runBatch(ops, source)
+    if (open) resumeStroke(open)
+    return result
+  }
+
+  const runBatch = (ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult => {
     const errors = checkOps(doc, ops)
     if (errors.length > 0) return { ok: false, errors }
     // One builder per layer for the whole batch keeps the cost linear in the pixels changed.
@@ -359,6 +409,70 @@ export const createEditorService = (
     return { ok: true, applied: ops.length }
   }
 
+  const resumeStroke = ({ layer, color, last }: OpenStroke): void => {
+    const live = findLayer(layer.id)
+    if (!live) return
+    stroke = { builder: createPatchBuilder(live, doc.width, doc.height), layer: live, color, last }
+  }
+
+  // Pointer input may be fractional; NaN or Infinity is dropped rather than thrown on.
+  // A far point is dropped too: linePoints would build one object per pixel up to it.
+  const isNearCanvas = (v: number): boolean =>
+    Number.isFinite(v) && Math.abs(v) <= MAX_POINTER_COORD
+  const toPixel = (p: Point): Point | undefined =>
+    isNearCanvas(p.x) && isNearCanvas(p.y) ? { x: Math.floor(p.x), y: Math.floor(p.y) } : undefined
+
+  const strokeColor = (): Rgba | undefined =>
+    activeTool === 'pencil' ? parseHex(activeColor) : activeTool === 'eraser' ? 0 : undefined
+
+  const strokeSegment = (from: Point, to: Point): void => {
+    if (!stroke) return
+    const { builder, layer, color } = stroke
+    let bounds: Rect | undefined
+    for (const p of linePoints(from, to)) {
+      if (!inBounds(doc.width, doc.height, p)) continue
+      builder.set(p.x, p.y, color)
+      const o = (p.y * doc.width + p.x) * 4
+      layer.pixels[o] = color >>> 24
+      layer.pixels[o + 1] = (color >>> 16) & 0xff
+      layer.pixels[o + 2] = (color >>> 8) & 0xff
+      layer.pixels[o + 3] = color & 0xff
+      const r = { x: p.x, y: p.y, w: 1, h: 1 }
+      bounds = bounds ? unionRect(bounds, r) : r
+    }
+    stroke.last = to
+    if (bounds) commitDocument(doc, bounds)
+  }
+
+  const beginStroke = (point: Point): void => {
+    const p = toPixel(point)
+    const color = strokeColor()
+    const layer = findLayer(activeLayerId)
+    if (!p || color === undefined || !layer) return
+    endStroke()
+    stroke = { builder: createPatchBuilder(layer, doc.width, doc.height), layer, color, last: p }
+    strokeSegment(p, p)
+  }
+
+  const strokeTo = (point: Point): void => {
+    const p = toPixel(point)
+    if (stroke && p) strokeSegment(stroke.last, p)
+  }
+
+  function endStroke(): void {
+    if (!stroke) return
+    const patch = stroke.builder.build()
+    stroke = undefined
+    if (patch.indices.length > 0) history.push({ kind: 'pixels', label: 'Draw', patches: [patch] })
+    publish()
+  }
+
+  const pickColor = (p: Point): void => {
+    const layer = findLayer(activeLayerId)
+    if (!layer || !inBounds(doc.width, doc.height, p)) return
+    setActiveColor(toHex(readPixel(layer, doc.width, p.x, p.y)))
+  }
+
   const replay = (entry: HistoryEntry, direction: 'forward' | 'backward'): void => {
     if (entry.kind === 'layers') {
       restoreLayers(direction === 'backward' ? entry.before : entry.after)
@@ -372,6 +486,7 @@ export const createEditorService = (
   }
 
   const undo = (): boolean => {
+    endStroke()
     const entry = history.undo()
     if (!entry) return false
     replay(entry, 'backward')
@@ -379,6 +494,7 @@ export const createEditorService = (
   }
 
   const redo = (): boolean => {
+    endStroke()
     const entry = history.redo()
     if (!entry) return false
     replay(entry, 'forward')
@@ -424,6 +540,7 @@ export const createEditorService = (
   const resetDocument = (next: EditorDocument): void => {
     const top = next.layers.at(-1)
     if (!top) throw new Error('a document needs at least one layer')
+    endStroke()
     history.clear()
     activeLayerId = top.id
     replaceDocument(next, 'all')
@@ -491,5 +608,9 @@ export const createEditorService = (
     openDocument: resetDocument,
     getDocumentInfo,
     getRegion,
+    beginStroke,
+    strokeTo,
+    endStroke,
+    pickColor,
   }
 }
