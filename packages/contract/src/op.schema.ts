@@ -1,0 +1,60 @@
+import { z } from 'zod'
+import { HexSchema, LayerIdSchema } from './document.schema.ts'
+import { LIMITS } from './limits.ts'
+
+export const PointSchema = z.strictObject({
+  x: z.int().min(0).max(255),
+  y: z.int().min(0).max(255),
+})
+
+export const OpSchema = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('pixels'),
+    layer: LayerIdSchema,
+    color: HexSchema,
+    points: z.array(PointSchema).min(1).max(LIMITS.maxPointsPerBatch),
+  }),
+  z.strictObject({
+    op: z.literal('line'),
+    layer: LayerIdSchema,
+    color: HexSchema,
+    from: PointSchema,
+    to: PointSchema,
+  }),
+  z.strictObject({
+    op: z.literal('rect'),
+    layer: LayerIdSchema,
+    color: HexSchema,
+    from: PointSchema,
+    to: PointSchema,
+    filled: z.boolean(),
+  }),
+  z.strictObject({
+    op: z.literal('fill'),
+    layer: LayerIdSchema,
+    color: HexSchema,
+    at: PointSchema,
+  }),
+])
+
+export const ApplyOpsArgsSchema = z
+  .strictObject({ ops: z.array(OpSchema).min(1).max(LIMITS.maxOps) })
+  .refine(
+    (a) =>
+      a.ops.reduce((n, o) => n + (o.op === 'pixels' ? o.points.length : 0), 0) <=
+      LIMITS.maxPointsPerBatch,
+    { message: `at most ${LIMITS.maxPointsPerBatch} points per batch`, path: ['ops'] },
+  )
+
+export const RegionArgsSchema = z.strictObject({
+  layer: LayerIdSchema,
+  x: z.int().min(0).max(255),
+  y: z.int().min(0).max(255),
+  w: z.int().min(1).max(LIMITS.maxRegionSide),
+  h: z.int().min(1).max(LIMITS.maxRegionSide),
+})
+
+export type Point = z.infer<typeof PointSchema>
+export type Op = z.infer<typeof OpSchema>
+export type ApplyOpsArgs = z.infer<typeof ApplyOpsArgsSchema>
+export type RegionArgs = z.infer<typeof RegionArgsSchema>

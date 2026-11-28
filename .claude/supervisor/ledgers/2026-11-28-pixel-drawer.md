@@ -56,25 +56,21 @@
     - AC: tests: same color over high-red pixel gives empty patch; readPixel high bits; merge revert drops index; builder drops (1.5,0); unionRect case
     - AC: applyPatch and mergePatches throw on layer id mismatch; PatchBuilder type exported
     - Station: apps/web/src/modules/editor/domain/{color,layer,patch,geometry}.ts and tests
-  - B3.5 · Domain test hardening · in progress · 1 pt
+  - B3.5 · Domain test hardening · done · 1 pt
     - AC: unionRect case where a sets the far edge; builder keeps first before after applyPatch forward between sets; parseHex rejects #feabc5zz (it.each); signed color -16776961 over opaque red gives empty patch
     - Station: apps/web/src/modules/editor/domain/{color,geometry,patch}.test.ts
-    - Worker: middle-developer
-  - T3.2 · Composite · in progress · 2 pt
+  - T3.2 · Composite · in review · 2 pt
     - Station: apps/web/src/modules/editor/domain/composite.ts + test
     - Depends: T3.1
-    - Worker: middle-developer
-  - T3.3 · History · in progress · 2 pt
+  - T3.3 · History · in review · 2 pt
     - Station: apps/web/src/modules/editor/domain/history.ts + test
     - Depends: T3.1
-    - Worker: middle-developer
 - T4 · Drawing tools · in progress · 5 pt
   - Priority: high
   - AC: golden line/rect/fill tests pass; 256x256 fill no overflow
-  - T4.1 · Pencil line rect fill · in progress · 5 pt
+  - T4.1 · Pencil line rect fill · in review · 5 pt
     - Station: apps/web/src/modules/editor/domain/tools/
     - Depends: T3.1
-    - Worker: middle-developer
 - T5 · Editor service · todo · 8 pt
   - Priority: high
   - AC: Review Focus 1, 2, 4, 5 tests pass
@@ -90,10 +86,9 @@
 - T6 · Document import export · in progress · 5 pt
   - Priority: high
   - AC: round trip keeps bytes; Review Focus 3 tests pass
-  - T6.1 · Document mapper · in progress · 3 pt
+  - T6.1 · Document mapper · in review · 3 pt
     - Station: apps/web/src/modules/document/application/document.mapper*, apps/web/src/modules/document/document.public.ts
     - Depends: T2.1, T3.1
-    - Worker: middle-developer
   - T6.2 · JSON file use cases · todo · 2 pt
     - Station: apps/web/src/shared/download.ts, apps/web/src/modules/document/application/{export,import}-document*, document.public.ts
     - Depends: T6.1
@@ -152,7 +147,7 @@
   - T12.1 · SEO shell and headers · todo · 2 pt
     - Station: apps/web/index.html, apps/web/public/, vercel.json, lighthouserc.json
     - Depends: T10.1
-  - T12.2 · CI Sonar husky · in progress · 2 pt
+  - T12.2 · CI Sonar husky · done · 2 pt
     - Station: .github/workflows/ci.yml, sonar-project.properties, .husky/pre-commit
     - Depends: T1.1
   - B12.3 · Outdated action majors · done · 1 pt · blocks T12.2
