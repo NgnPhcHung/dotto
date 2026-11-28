@@ -148,20 +148,21 @@
   - T9.1 · Web handlers and bridge · todo · 3 pt
     - Station: apps/web/src/modules/mcp/{mcp.public.ts,application,infrastructure}, apps/web/src/env.ts
     - Depends: T2.1, T5.1
-  - T9.2 · Companion MCP server · in progress · 5 pt
+  - T9.2 · Companion MCP server · done · 5 pt
     - Station: packages/mcp-server/src/
     - Depends: T2.1
-  - B9.3 · Bridge security tests · in progress · 2 pt · blocks T9.2
+  - B9.3 · Bridge security tests · done · 2 pt · blocks T9.2
     - AC: tests fail if the 127.0.0.1 bind is removed ([::1] refused)
     - AC: missing Origin and Origin "null" get 403 (tested)
     - AC: a call fails with "disconnected" when the tab closes; replace test checks "replaced"
     - AC: shutdown also on stdin close; one shared log helper; SERVER_NAME inlined
     - Station: packages/mcp-server/src/
-    - Worker: middle-developer
-  - T9.4 · npx packaging · todo · 2 pt
+    - Pass: supervisor check; bind-removed mutation killed; worker mutations for Origin missing/null killed
+  - T9.4 · npx packaging · in progress · 2 pt
     - AC: package has a bin entry and a build step; built bin starts the stdio server with clean stdout
     - Station: packages/mcp-server/package.json, packages/mcp-server/tsconfig*.json, packages/mcp-server/src/index.ts (shebang only)
     - Depends: B9.3
+    - Worker: middle-developer
 
 ## UI
 
