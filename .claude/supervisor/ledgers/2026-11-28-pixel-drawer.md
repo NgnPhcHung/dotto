@@ -29,21 +29,34 @@
     - AC: Testing Library cleans up between tests (globals: true)
     - AC: domain tsconfig includes only domain folders; nits removed
     - Station: same as T1.1
-- T2 · Contract schemas · todo · 3 pt
+- T2 · Contract schemas · in progress · 3 pt
   - Priority: high
   - AC: plan T2.1 exports and reject cases pass
-  - T2.1 · Zod contract package · todo · 3 pt
+  - T2.1 · Zod contract package · in progress · 3 pt
     - Station: packages/contract/src/
     - Depends: T1.1
+  - B2.2 · Contract review fixes · in review · 2 pt · blocks T2.1
+    - AC: toolDefinitions inputSchema typed { type: 'object'; [k: string]: unknown }, assignable to SDK ListToolsResult
+    - AC: BridgeRequest args optional
+    - AC: hex pattern [0-9a-fA-F] without /i; layer data z.base64().max(360_000)
+    - AC: DocumentInfo arrays readonly; apply_ops/get_region descriptions name total point cap and rows[y][x]
+    - AC: reject tests assert issue path
+    - Station: packages/contract/src/
 
 ## Core
 
-- T3 · Domain basics · todo · 7 pt
+- T3 · Domain basics · in progress · 7 pt
   - Priority: high
   - AC: color, layer, patch, composite, history tests pass
-  - T3.1 · Color layer patch · todo · 3 pt
+  - T3.1 · Color layer patch · in progress · 3 pt
     - Station: apps/web/src/modules/editor/domain/{color,layer,patch,geometry}.ts + tests, apps/web/src/shared/result.ts, apps/web/src/modules/editor/editor.public.ts
     - Depends: T1.1
+  - B3.4 · Domain review fixes · in progress · 1 pt · blocks T3.1
+    - AC: parseHex throws on anything but #rrggbb / #rrggbbaa
+    - AC: tests: same color over high-red pixel gives empty patch; readPixel high bits; merge revert drops index; builder drops (1.5,0); unionRect case
+    - AC: applyPatch and mergePatches throw on layer id mismatch; PatchBuilder type exported
+    - Station: apps/web/src/modules/editor/domain/{color,layer,patch,geometry}.ts and tests
+    - Worker: middle-developer
   - T3.2 · Composite · todo · 2 pt
     - Station: apps/web/src/modules/editor/domain/composite.ts + test
     - Depends: T3.1
@@ -125,12 +138,19 @@
 
 ## Delivery
 
-- T12 · Delivery pipeline · todo · 4 pt
+- T12 · Delivery pipeline · in progress · 4 pt
   - Priority: normal
   - AC: CI workflow valid; Lighthouse SEO >= 0.9
   - T12.1 · SEO shell and headers · todo · 2 pt
     - Station: apps/web/index.html, apps/web/public/, vercel.json, lighthouserc.json
     - Depends: T10.1
-  - T12.2 · CI Sonar husky · todo · 2 pt
+  - T12.2 · CI Sonar husky · done · 2 pt
     - Station: .github/workflows/ci.yml, sonar-project.properties, .husky/pre-commit
     - Depends: T1.1
+  - B12.3 · Outdated action majors · done · 1 pt · blocks T12.2
+    - AC: checkout v7, setup-node v7, pnpm/action-setup v6, sonarqube-scan-action v8
+    - Station: .github/workflows/ci.yml
+  - B12.4 · Sonar test files indexed twice · done · 1 pt · blocks T12.2
+    - AC: sonar.exclusions also drops **/*.test.ts and **/*.test.tsx
+    - AC: ci.yml: no duplicate step env, persist-credentials false, timeout-minutes 15, sonar action pinned to SHA
+    - Station: sonar-project.properties, .github/workflows/ci.yml
