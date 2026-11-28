@@ -29,33 +29,52 @@
     - AC: Testing Library cleans up between tests (globals: true)
     - AC: domain tsconfig includes only domain folders; nits removed
     - Station: same as T1.1
-- T2 · Contract schemas · todo · 3 pt
+- T2 · Contract schemas · done · 3 pt
   - Priority: high
   - AC: plan T2.1 exports and reject cases pass
-  - T2.1 · Zod contract package · todo · 3 pt
+  - T2.1 · Zod contract package · done · 3 pt
     - Station: packages/contract/src/
     - Depends: T1.1
+  - B2.2 · Contract review fixes · done · 2 pt · blocks T2.1
+    - AC: toolDefinitions inputSchema typed { type: 'object'; [k: string]: unknown }, assignable to SDK ListToolsResult
+    - AC: BridgeRequest args optional
+    - AC: hex pattern [0-9a-fA-F] without /i; layer data z.base64().max(360_000)
+    - AC: DocumentInfo arrays readonly; apply_ops/get_region descriptions name total point cap and rows[y][x]
+    - AC: reject tests assert issue path
+    - Station: packages/contract/src/
 
 ## Core
 
-- T3 · Domain basics · todo · 7 pt
+- T3 · Domain basics · in progress · 7 pt
   - Priority: high
   - AC: color, layer, patch, composite, history tests pass
-  - T3.1 · Color layer patch · todo · 3 pt
+  - T3.1 · Color layer patch · done · 3 pt
     - Station: apps/web/src/modules/editor/domain/{color,layer,patch,geometry}.ts + tests, apps/web/src/shared/result.ts, apps/web/src/modules/editor/editor.public.ts
     - Depends: T1.1
-  - T3.2 · Composite · todo · 2 pt
+  - B3.4 · Domain review fixes · done · 1 pt · blocks T3.1
+    - AC: parseHex throws on anything but #rrggbb / #rrggbbaa
+    - AC: tests: same color over high-red pixel gives empty patch; readPixel high bits; merge revert drops index; builder drops (1.5,0); unionRect case
+    - AC: applyPatch and mergePatches throw on layer id mismatch; PatchBuilder type exported
+    - Station: apps/web/src/modules/editor/domain/{color,layer,patch,geometry}.ts and tests
+  - B3.5 · Domain test hardening · in progress · 1 pt
+    - AC: unionRect case where a sets the far edge; builder keeps first before after applyPatch forward between sets; parseHex rejects #feabc5zz (it.each); signed color -16776961 over opaque red gives empty patch
+    - Station: apps/web/src/modules/editor/domain/{color,geometry,patch}.test.ts
+    - Worker: middle-developer
+  - T3.2 · Composite · in progress · 2 pt
     - Station: apps/web/src/modules/editor/domain/composite.ts + test
     - Depends: T3.1
-  - T3.3 · History · todo · 2 pt
+    - Worker: middle-developer
+  - T3.3 · History · in progress · 2 pt
     - Station: apps/web/src/modules/editor/domain/history.ts + test
     - Depends: T3.1
-- T4 · Drawing tools · todo · 5 pt
+    - Worker: middle-developer
+- T4 · Drawing tools · in progress · 5 pt
   - Priority: high
   - AC: golden line/rect/fill tests pass; 256x256 fill no overflow
-  - T4.1 · Pencil line rect fill · todo · 5 pt
+  - T4.1 · Pencil line rect fill · in progress · 5 pt
     - Station: apps/web/src/modules/editor/domain/tools/
     - Depends: T3.1
+    - Worker: middle-developer
 - T5 · Editor service · todo · 8 pt
   - Priority: high
   - AC: Review Focus 1, 2, 4, 5 tests pass
@@ -68,12 +87,13 @@
 
 ## IO
 
-- T6 · Document import export · todo · 5 pt
+- T6 · Document import export · in progress · 5 pt
   - Priority: high
   - AC: round trip keeps bytes; Review Focus 3 tests pass
-  - T6.1 · Document mapper · todo · 3 pt
+  - T6.1 · Document mapper · in progress · 3 pt
     - Station: apps/web/src/modules/document/application/document.mapper*, apps/web/src/modules/document/document.public.ts
     - Depends: T2.1, T3.1
+    - Worker: middle-developer
   - T6.2 · JSON file use cases · todo · 2 pt
     - Station: apps/web/src/shared/download.ts, apps/web/src/modules/document/application/{export,import}-document*, document.public.ts
     - Depends: T6.1
@@ -95,15 +115,16 @@
 
 ## AI
 
-- T9 · MCP bridge · todo · 8 pt
+- T9 · MCP bridge · in progress · 8 pt
   - Priority: high
   - AC: web handlers + companion server tests pass (Origin, Host, replace, no tab, timeout)
   - T9.1 · Web handlers and bridge · todo · 3 pt
     - Station: apps/web/src/modules/mcp/{mcp.public.ts,application,infrastructure}, apps/web/src/env.ts
     - Depends: T2.1, T5.1
-  - T9.2 · Companion MCP server · todo · 5 pt
+  - T9.2 · Companion MCP server · in progress · 5 pt
     - Station: packages/mcp-server/src/
     - Depends: T2.1
+    - Worker: senior-developer
 
 ## UI
 
@@ -125,12 +146,22 @@
 
 ## Delivery
 
-- T12 · Delivery pipeline · todo · 4 pt
+- T12 · Delivery pipeline · in progress · 4 pt
   - Priority: normal
   - AC: CI workflow valid; Lighthouse SEO >= 0.9
   - T12.1 · SEO shell and headers · todo · 2 pt
     - Station: apps/web/index.html, apps/web/public/, vercel.json, lighthouserc.json
     - Depends: T10.1
-  - T12.2 · CI Sonar husky · todo · 2 pt
+  - T12.2 · CI Sonar husky · in progress · 2 pt
     - Station: .github/workflows/ci.yml, sonar-project.properties, .husky/pre-commit
     - Depends: T1.1
+  - B12.3 · Outdated action majors · done · 1 pt · blocks T12.2
+    - AC: checkout v7, setup-node v7, pnpm/action-setup v6, sonarqube-scan-action v8
+    - Station: .github/workflows/ci.yml
+  - B12.4 · Sonar test files indexed twice · done · 1 pt · blocks T12.2
+    - AC: sonar.exclusions also drops **/*.test.ts and **/*.test.tsx
+    - AC: ci.yml: no duplicate step env, persist-credentials false, timeout-minutes 15, sonar action pinned to SHA
+    - Station: sonar-project.properties, .github/workflows/ci.yml
+  - B12.5 · CI lint fails on markdown · done · 1 pt · blocks T12.2
+    - AC: biome ignores **/*.md (owner docs are not code); clean checkout passes pnpm lint
+    - Station: biome.json

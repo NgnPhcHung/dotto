@@ -8,7 +8,8 @@
       "!pnpm-lock.yaml",
       "!docs",
       "!.claude",
-      "!graphify-out"
+      "!graphify-out",
+      "!**/*.md"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
