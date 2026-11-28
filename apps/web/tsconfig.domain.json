@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2023"], "types": [] },
+  "files": [],
+  "include": ["src/modules/*/domain/**/*.ts"]
+}
