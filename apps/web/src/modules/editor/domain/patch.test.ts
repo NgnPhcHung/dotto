@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createLayer } from './layer.ts'
-import { applyPatch, createPatchBuilder, mergePatches, patchBounds } from './patch.ts'
+import { applyPatch, createPatchBuilder, patchBounds } from './patch.ts'
 
 describe('patch', () => {
   it('skips out-of-bounds points', () => {
@@ -23,6 +23,28 @@ describe('patch', () => {
     expect([...p.after]).toEqual([0x22222222])
   })
 
+  it('sorts indices ascending with aligned values when most pixels are touched', () => {
+    const layer = createLayer('a', 'A', 4, 4)
+    layer.pixels.set([0, 0, 0, 7], 7 * 4)
+    const b = createPatchBuilder(layer, 4, 4)
+    for (let i = 15; i >= 1; i--) b.set(i % 4, (i - (i % 4)) / 4, i)
+    const p = b.build()
+    expect([...p.indices]).toEqual([1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15])
+    expect([...p.before]).toEqual(Array(14).fill(0))
+    expect([...p.after]).toEqual([1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15])
+  })
+
+  it('sorts indices ascending with aligned values when few pixels are touched', () => {
+    const layer = createLayer('a', 'A', 4, 4)
+    const b = createPatchBuilder(layer, 4, 4)
+    b.set(2, 3, 0x11111111)
+    b.set(1, 0, 0x22222222)
+    const p = b.build()
+    expect([...p.indices]).toEqual([1, 14])
+    expect([...p.before]).toEqual([0, 0])
+    expect([...p.after]).toEqual([0x22222222, 0x11111111])
+  })
+
   it('forward then backward restores exact bytes', () => {
     const layer = createLayer('a', 'A', 4, 4)
     const original = layer.pixels.slice()
@@ -35,26 +57,6 @@ describe('patch', () => {
     expect(layer.pixels).not.toEqual(original)
     applyPatch(layer, p, 'backward')
     expect(layer.pixels).toEqual(original)
-  })
-
-  it('merge keeps a.before and b.after on overlap', () => {
-    const a = {
-      layerId: 'a',
-      indices: Uint32Array.of(1, 2),
-      before: Uint32Array.of(10, 20),
-      after: Uint32Array.of(11, 21),
-    }
-    const b = {
-      layerId: 'a',
-      indices: Uint32Array.of(2, 3),
-      before: Uint32Array.of(21, 30),
-      after: Uint32Array.of(22, 31),
-    }
-    const m = mergePatches(a, b)
-    const byIndex = new Map([...m.indices].map((i, n) => [i, [m.before[n], m.after[n]]]))
-    expect(byIndex.get(1)).toEqual([10, 11])
-    expect(byIndex.get(2)).toEqual([20, 22])
-    expect(byIndex.get(3)).toEqual([30, 31])
   })
 
   it('computes bounds', () => {
@@ -91,22 +93,6 @@ describe('patch', () => {
     expect(b.build().indices.length).toBe(0)
   })
 
-  it('merge drops an index b reverts to a.before', () => {
-    const a = {
-      layerId: 'a',
-      indices: Uint32Array.of(1),
-      before: Uint32Array.of(10),
-      after: Uint32Array.of(11),
-    }
-    const b = {
-      layerId: 'a',
-      indices: Uint32Array.of(1),
-      before: Uint32Array.of(11),
-      after: Uint32Array.of(10),
-    }
-    expect(mergePatches(a, b).indices.length).toBe(0)
-  })
-
   it('applyPatch throws on layer mismatch', () => {
     const p = {
       layerId: 'x',
@@ -115,16 +101,6 @@ describe('patch', () => {
       after: new Uint32Array(0),
     }
     expect(() => applyPatch(createLayer('a', 'A', 1, 1), p, 'forward')).toThrow()
-  })
-
-  it('mergePatches throws on layer mismatch', () => {
-    const p = {
-      layerId: 'x',
-      indices: new Uint32Array(0),
-      before: new Uint32Array(0),
-      after: new Uint32Array(0),
-    }
-    expect(() => mergePatches(p, { ...p, layerId: 'y' })).toThrow()
   })
 
   it('keeps the original before when the layer changes between sets', () => {
