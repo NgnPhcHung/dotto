@@ -1,0 +1,68 @@
+import type { Layer } from './layer.ts'
+import type { Patch } from './patch.ts'
+
+export type LayersSnapshot = { readonly layers: readonly Layer[]; readonly activeLayerId: string }
+
+export type HistoryEntry =
+  | { kind: 'pixels'; label: string; patches: readonly Patch[] }
+  | { kind: 'layers'; label: string; before: LayersSnapshot; after: LayersSnapshot }
+
+export type History = {
+  push(entry: HistoryEntry): void
+  undo(): HistoryEntry | undefined
+  redo(): HistoryEntry | undefined
+  canUndo(): boolean
+  canRedo(): boolean
+  clear(): void
+}
+
+type Item = { entry: HistoryEntry; size: number }
+
+const sizeOf = (entry: HistoryEntry): number => {
+  if (entry.kind === 'pixels') {
+    return entry.patches.reduce((sum, p) => sum + p.indices.byteLength * 3, 0)
+  }
+  const kept = new Set(entry.after.layers.map((l) => l.id))
+  return entry.before.layers
+    .filter((l) => !kept.has(l.id))
+    .reduce((sum, l) => sum + l.pixels.byteLength, 0)
+}
+
+export const createHistory = (maxBytes = 64 * 1024 * 1024): History => {
+  const undos: Item[] = []
+  let redos: Item[] = []
+  let total = 0
+  return {
+    push(entry) {
+      for (const r of redos) total -= r.size
+      redos = []
+      const size = sizeOf(entry)
+      undos.push({ entry, size })
+      total += size
+      while (total > maxBytes) {
+        const dropped = undos.shift()
+        if (!dropped) break
+        total -= dropped.size
+      }
+    },
+    undo() {
+      const item = undos.pop()
+      if (!item) return undefined
+      redos.push(item)
+      return item.entry
+    },
+    redo() {
+      const item = redos.pop()
+      if (!item) return undefined
+      undos.push(item)
+      return item.entry
+    },
+    canUndo: () => undos.length > 0,
+    canRedo: () => redos.length > 0,
+    clear() {
+      undos.length = 0
+      redos = []
+      total = 0
+    },
+  }
+}
