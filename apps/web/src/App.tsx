@@ -1,3 +1,56 @@
-export function App() {
-  return <h1>Pixel Drawer</h1>
+import { type JSX, useState } from 'react'
+import { CanvasView } from './modules/editor/interface/CanvasView.tsx'
+import { LayersPanel } from './modules/editor/interface/LayersPanel.tsx'
+import { PalettePanel } from './modules/editor/interface/PalettePanel.tsx'
+import { Toolbar } from './modules/editor/interface/Toolbar.tsx'
+import { useEditorState } from './modules/editor/interface/use-editor-state.ts'
+import { ConnectAiButton } from './modules/mcp/interface/ConnectAiButton.tsx'
+
+type AppProps = { startupWarning: string | null }
+
+export function App({ startupWarning }: AppProps): JSX.Element {
+  const [warning, setWarning] = useState(startupWarning)
+  const [zoom, setZoom] = useState(1)
+
+  return (
+    <div className="app">
+      {warning !== null && (
+        <div role="alert" className="app__banner">
+          <span>{warning}</span>
+          <button type="button" className="app__banner-dismiss" onClick={() => setWarning(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      <header className="app__toolbar">
+        <Toolbar />
+        <ConnectAiButton />
+      </header>
+      <main aria-label="Canvas" className="app__canvas">
+        <CanvasView onZoomChange={setZoom} />
+      </main>
+      <aside className="app__panel">
+        <PalettePanel />
+        <LayersPanel />
+      </aside>
+      <StatusBar zoom={zoom} />
+    </div>
+  )
+}
+
+// Its own component so a redraw on every stroke point re-renders only the status bar.
+function StatusBar({ zoom }: { zoom: number }): JSX.Element {
+  const { document: doc, saveError } = useEditorState()
+
+  return (
+    <footer className="app__status">
+      <span className="app__status-value">
+        {doc.width} × {doc.height}
+      </span>
+      <span className="app__status-value">{Math.round(zoom)}×</span>
+      <span aria-live="polite" className="app__status-warning">
+        {saveError && 'Autosave failed'}
+      </span>
+    </footer>
+  )
 }

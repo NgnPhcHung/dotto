@@ -112,7 +112,11 @@ const createBlankDocument = (args: {
   modifiedAt: args.modifiedAt,
 })
 
-const findOutsidePoint = (doc: EditorDocument, op: Op): readonly [string, Point] | undefined => {
+const findOutsidePoint = (
+  doc: EditorDocument,
+  op: Op,
+  source: 'user' | 'ai',
+): readonly [string, Point] | undefined => {
   const isOutside = (p: Point): boolean => !inBounds(doc.width, doc.height, p)
   switch (op.op) {
     case 'pixels': {
@@ -122,6 +126,8 @@ const findOutsidePoint = (doc: EditorDocument, op: Op): readonly [string, Point]
     }
     case 'line':
     case 'rect':
+      // The tools clip; only the AI contract needs in-bounds corners.
+      if (source === 'user') return undefined
       if (isOutside(op.from)) return ['from', op.from]
       return isOutside(op.to) ? ['to', op.to] : undefined
     case 'fill':
@@ -129,7 +135,7 @@ const findOutsidePoint = (doc: EditorDocument, op: Op): readonly [string, Point]
   }
 }
 
-const checkOp = (doc: EditorDocument, op: Op, i: number): OpError[] => {
+const checkOp = (doc: EditorDocument, op: Op, i: number, source: 'user' | 'ai'): OpError[] => {
   const errors: OpError[] = []
   if (!doc.layers.some((l) => l.id === op.layer)) {
     errors.push({ path: `ops[${i}].layer`, message: `unknown layer: ${op.layer}` })
@@ -138,7 +144,7 @@ const checkOp = (doc: EditorDocument, op: Op, i: number): OpError[] => {
     errors.push({ path: `ops[${i}].color`, message: `invalid color: ${op.color}` })
   }
   // One error per op is enough to fix the batch; a bad 65k-point list must not flood the reply.
-  const outside = findOutsidePoint(doc, op)
+  const outside = findOutsidePoint(doc, op, source)
   if (outside) {
     const [key, p] = outside
     errors.push({
@@ -153,11 +159,11 @@ const checkOp = (doc: EditorDocument, op: Op, i: number): OpError[] => {
 const countPoints = (ops: readonly Op[]): number =>
   ops.reduce((n, op) => n + (op.op === 'pixels' ? op.points.length : 0), 0)
 
-const checkOps = (doc: EditorDocument, ops: readonly Op[]): OpError[] => {
+const checkOps = (doc: EditorDocument, ops: readonly Op[], source: 'user' | 'ai'): OpError[] => {
   if (countPoints(ops) > LIMITS.maxPointsPerBatch) {
     return [{ path: 'ops', message: `at most ${LIMITS.maxPointsPerBatch} points per batch` }]
   }
-  return ops.flatMap((op, i) => checkOp(doc, op, i))
+  return ops.flatMap((op, i) => checkOp(doc, op, i, source))
 }
 
 const runOp = (layer: Layer, doc: EditorDocument, op: Op): Patch => {
@@ -385,7 +391,7 @@ export const createEditorService = (
   }
 
   const runBatch = (ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult => {
-    const errors = checkOps(doc, ops)
+    const errors = checkOps(doc, ops, source)
     if (errors.length > 0) return { ok: false, errors }
     // One builder per layer for the whole batch keeps the cost linear in the pixels changed.
     const builders = new Map<string, PatchBuilder>()
