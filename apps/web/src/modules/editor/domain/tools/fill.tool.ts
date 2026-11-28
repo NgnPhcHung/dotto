@@ -14,28 +14,26 @@ export const fillTool = (
   if (!inBounds(width, height, at)) return pb.build()
   const target = readPixel(layer, width, at.x, at.y)
   if (target === color >>> 0) return pb.build()
-  const seen = new Uint8Array(width * height)
-  const start = at.y * width + at.x
-  const stack: number[] = [start]
-  seen[start] = 1
-  while (stack.length > 0) {
-    const i = stack.pop() ?? 0
+  const size = width * height
+  const seen = new Uint8Array(size)
+  // Each pixel is pushed at most once, so `size` slots are enough.
+  const stack = new Uint32Array(size)
+  let top = 0
+  const visit = (j: number): void => {
+    if (seen[j] === 1) return
+    seen[j] = 1
+    if (readPixel(layer, width, j % width, (j - (j % width)) / width) === target) stack[top++] = j
+  }
+  visit(at.y * width + at.x)
+  while (top > 0) {
+    const i = stack[--top] ?? 0
     const x = i % width
     const y = (i - x) / width
     pb.set(x, y, color)
-    const next: [number, number][] = [
-      [x - 1, y],
-      [x + 1, y],
-      [x, y - 1],
-      [x, y + 1],
-    ]
-    for (const [nx, ny] of next) {
-      if (!inBounds(width, height, { x: nx, y: ny })) continue
-      const j = ny * width + nx
-      if (seen[j] === 1 || readPixel(layer, width, nx, ny) !== target) continue
-      seen[j] = 1
-      stack.push(j)
-    }
+    if (x > 0) visit(i - 1)
+    if (x < width - 1) visit(i + 1)
+    if (y > 0) visit(i - width)
+    if (y < height - 1) visit(i + width)
   }
   return pb.build()
 }
