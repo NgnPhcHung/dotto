@@ -1,0 +1,14 @@
+import type { Rect } from '../domain/geometry.ts'
+import type { EditorDocument } from '../domain/layer.ts'
+
+export type StoreLoadResult =
+  | { status: 'empty' }
+  | { status: 'ok'; document: EditorDocument }
+  | { status: 'corrupt'; message: string }
+
+export type DocumentStore = {
+  save(doc: EditorDocument): Promise<void>
+  load(): Promise<StoreLoadResult>
+}
+
+export type Renderer = { render(doc: EditorDocument, dirty: Rect | 'all'): void }
