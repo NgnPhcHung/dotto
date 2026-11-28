@@ -234,12 +234,13 @@
 
 ## UI
 
-- T10 · App shell · todo · 5 pt
+- T10 · App shell · in progress · 5 pt
   - Priority: high
   - AC: 4 regions render; a pointer stroke = one undo step
-  - T10.1 · Shell and canvas view · todo · 5 pt
+  - T10.1 · Shell and canvas view · in progress · 5 pt
     - Station: apps/web/src/{main.tsx,App.tsx,App.test.tsx,styles.css}, apps/web/src/modules/editor/interface/, apps/web/src/modules/mcp/interface/ConnectAiButton.tsx
     - Depends: T5.2, T8.1, T8.2, T6.1
+    - Worker: senior-developer
 - T11 · Panels · todo · 8 pt
   - Priority: normal
   - AC: toolbar, palette, layers, Connect AI tests pass
