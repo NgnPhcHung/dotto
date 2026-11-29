@@ -49,7 +49,10 @@ describe('relay api boundary', () => {
       'redis://a:6379',
     )
     expect(readRedisUrl({ KV_URL: 'rediss://b:6379' })).toBe('rediss://b:6379')
-    expect(() => readRedisUrl({})).toThrow(/REDIS_URL/)
+    expect(readRedisUrl({ DRAW_PIXEL_REDIS_URL: 'rediss://default:x@example.com:6380' })).toBe(
+      'rediss://default:x@example.com:6380',
+    )
+    expect(() => readRedisUrl({})).toThrow(/REDIS_URL.*KV_URL.*DRAW_PIXEL_REDIS_URL/)
     expect(() => readRedisUrl({ REDIS_URL: 'https://b.upstash.io' })).toThrow(/REDIS_URL/)
   })
 })
