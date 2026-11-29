@@ -41,6 +41,7 @@ describe('createRelayBridge', () => {
     const bridge = createRelayBridge({ token: TOKEN, onMessage, fetchImpl })
 
     bridge.connect()
+    expect(bridge.getStatus()).toBe('connecting')
     await waitForCalls(calls, 4)
 
     expect(bridge.getStatus()).toBe('connected')
@@ -77,6 +78,6 @@ describe('createRelayBridge', () => {
     await Promise.resolve()
 
     expect(calls[0]?.init.signal?.aborted).toBe(true)
-    expect(statuses).toEqual(['connected', 'disconnected'])
+    expect(statuses).toEqual(['connecting', 'disconnected'])
   })
 })
