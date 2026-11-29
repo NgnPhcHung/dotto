@@ -90,10 +90,10 @@ export function NewDocumentDialog({ onCreate, onCancel }: Props): JSX.Element {
             </p>
           )}
           <div className="new-dialog__actions">
-            <button type="button" onClick={onCancel}>
+            <button type="button" className="btn" onClick={onCancel}>
               Cancel
             </button>
-            <button type="submit" className="new-dialog__primary">
+            <button type="submit" className="btn btn--primary">
               Create
             </button>
           </div>
