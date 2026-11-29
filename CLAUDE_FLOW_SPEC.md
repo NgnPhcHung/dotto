@@ -103,25 +103,25 @@ An observe panel (`/supervisor-panel`) shows the newest ledger live.
 When a project or a feature starts, the session creates one supervisor. It manages every spawned agent.
 All agents work like the brigade of a Michelin restaurant: fixed roles, fixed stations, one standard for every plate.
 
-| Brigade                        | Agent                                        | Owns                                                         |
-| ------------------------------ | -------------------------------------------- | ------------------------------------------------------------ |
-| Owner (orders the menu)        | Big Boss                                     | Gives the feature, approves the plan, does the final taste   |
-| Chef de cuisine (head chef)    | Supervisor (main session)                    | Ledger, task split, dispatch, status, the pass, bugs         |
-| Chef de partie (station chef)  | Worker: `middle-developer` / `senior-developer` | One task only, at one station (its allowed files)         |
-| Expediter at the pass          | Reviewer: `code-reviewer` + `ponytail-review` | Checks each finished task (the plate) before it is `done`   |
+| Brigade                       | Agent                                           | Owns                                                       |
+| ----------------------------- | ----------------------------------------------- | ---------------------------------------------------------- |
+| Owner (orders the menu)       | Big Boss                                        | Gives the feature, approves the plan, does the final taste |
+| Chef de cuisine (head chef)   | Supervisor (main session)                       | Ledger, task split, dispatch, status, the pass, bugs       |
+| Chef de partie (station chef) | Worker: `middle-developer` / `senior-developer` | One task only, at one station (its allowed files)          |
+| Expediter at the pass         | Reviewer: `code-reviewer` + `ponytail-review`   | Checks each finished task (the plate) before it is `done`  |
 
 Kitchen standards:
 
-| Kitchen rule                     | Meaning for agents                                                                                       |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Mise en place (prepare first)    | Before coding, the worker reads its allowed files and AC. Something missing: it stops and reports. Item goes back to `preparing`. |
-| "Oui, Chef" (read-back)          | The worker report starts with a read-back: task id, AC, allowed files. The supervisor compares it with the brief. A mismatch fails the task. |
-| One station, one cook            | Two workers never change the same files at the same time.                                                |
-| Clean as you go                  | No debug logs, temp files, commented-out code or unused imports left behind.                             |
-| Same plate every time            | Follow the project rules and the existing code style. No new library without asking Big Boss.            |
-| Nothing leaves without the pass  | No item becomes `done` without reviewer approval and a supervisor check.                                 |
-| Plate sent back                  | Rejected work becomes a bug item. A new worker fixes it, at the same station, with the same scope.       |
-| Close of service                 | When every item is `done`, the supervisor writes a short service report: items done, bugs found, points used. |
+| Kitchen rule                    | Meaning for agents                                                                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mise en place (prepare first)   | Before coding, the worker reads its allowed files and AC. Something missing: it stops and reports. Item goes back to `preparing`.            |
+| "Oui, Chef" (read-back)         | The worker report starts with a read-back: task id, AC, allowed files. The supervisor compares it with the brief. A mismatch fails the task. |
+| One station, one cook           | Two workers never change the same files at the same time.                                                                                    |
+| Clean as you go                 | No debug logs, temp files, commented-out code or unused imports left behind.                                                                 |
+| Same plate every time           | Follow the project rules and the existing code style. No new library without asking Big Boss.                                                |
+| Nothing leaves without the pass | No item becomes `done` without reviewer approval and a supervisor check.                                                                     |
+| Plate sent back                 | Rejected work becomes a bug item. A new worker fixes it, at the same station, with the same scope.                                           |
+| Close of service                | When every item is `done`, the supervisor writes a short service report: items done, bugs found, points used.                                |
 
 Supervisor rules:
 
@@ -142,12 +142,12 @@ Worker rules:
 
 Failure handling:
 
-| Case                                  | Supervisor action                                          |
-| ------------------------------------- | ---------------------------------------------------------- |
-| Worker fails or returns no report     | Item back to `todo`, retry once with a clearer brief       |
-| Second failure                        | Stop that task, ask Big Boss                               |
-| Worker changed files outside scope    | Reviewer opens a bug item, the change is reverted or kept by Big Boss's choice |
-| Two workers need the same file        | Run them one after another, not in parallel                |
+| Case                               | Supervisor action                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| Worker fails or returns no report  | Item back to `todo`, retry once with a clearer brief                           |
+| Second failure                     | Stop that task, ask Big Boss                                                   |
+| Worker changed files outside scope | Reviewer opens a bug item, the change is reverted or kept by Big Boss's choice |
+| Two workers need the same file     | Run them one after another, not in parallel                                    |
 
 The observe panel shows which worker owns each `in progress` item.
 
