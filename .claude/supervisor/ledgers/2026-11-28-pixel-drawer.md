@@ -139,10 +139,11 @@
     - AC: a root-level schema error has no leading ": " (null, [], unknown top-level key)
     - AC: tests for version "2" and a root-level error; bomb test name says what it proves
     - Station: apps/web/src/modules/document/application/document.mapper*
-  - B6.5 · Palette hex normalise · in progress · 1 pt · blocks T6.1
+  - B6.5 · Palette hex normalise · done · 1 pt · blocks T6.1
     - AC: mapper stores palette colors as lowercase #rrggbbaa (toHex(parseHex(c))); test with #FF0000 -> #ff0000ff
     - Station: apps/web/src/modules/document/application/document.mapper*, import-document.use-case.test.ts (fixture only)
-    - Waiting: the one-line fixture edit (import-document.use-case.test.ts:31 -> '#ff0000ff') was refused by the permission system; needs Big Boss
+    - Pass: supervisor check; fixture line only; web 239/239, lint, typecheck green
+    - Release: PR #34 -> dev, PR #35 -> main, CI green, merged
   - T6.2 · JSON file use cases · done · 2 pt
     - Station: apps/web/src/shared/download.ts, apps/web/src/modules/document/application/{export,import}-document*, document.public.ts
     - Depends: T6.1
@@ -350,3 +351,84 @@
     - Station: packages/contract/src/ (index.ts + one new config file if needed)
     - Worker report: zod 4.6.7 probes at z.object() build (core/schemas.js:1194-1196), so zod-config.ts is imported first by each schema file; Function spy test, seen failing (4 calls)
     - Pass: supervisor check (deviation): diff read; mutation (empty zod-config.ts) killed by the spy test, file restored (cmp)
+
+## Remote AI (Big Boss 2026-11-29: try the MCP options one by one on https://pixeldrawer-e2ke.vercel.app until one works)
+
+- T13 · Remote MCP spikes · in progress · 5 pt
+  - Priority: high
+  - AC: a non-tech user clicks Connect AI on the deployed site, copies a URL, pastes it into an AI app, and the AI draws on the tab
+  - T13.0 · Local route on prod · done · 1 pt
+    - Result: PASS. Local stdio helper (PIXEL_DRAWER_ORIGINS=site) + deployed site in Chrome via scratch Playwright harness: connected, get_document_info ok, apply_ops rect ok, screenshot shows it. LNA permission was granted by the harness; real users click Allow.
+  - T13.1 · Relay spike: Vercel + Redis · in progress · 3 pt
+    - AC: /api/mcp/<token> (Streamable HTTP, stateless) forwards tool calls to the tab through Redis; tab long-polls /api/relay/poll and posts /api/relay/reply; Connect AI shows the URL; works on a Vercel deploy with an MCP SDK client
+    - Station: api/ (new), root package.json + pnpm-lock.yaml, vercel.json, apps/web/src/modules/mcp/ (new relay adapter, ConnectAiButton*), packages/mcp-server/package.json (exports only)
+    - Local proof: PASS (Docker Redis + real web relay adapter + MCP SDK client; also from `vercel build` output). typecheck, lint, api 7/7, mcp 28/28 green.
+    - Pushed: branch spike/t13-relay @ 4ec03c3. Vercel preview build: success. Preview is behind Vercel Authentication (401), so it cannot be tested yet.
+    - Big Boss chose B (merge to main for every loop round). PR #19 (spike → dev) and PR #20 (dev → main, 7c7bbaa) merged; prod deploy success.
+    - Live test r1: initialize + tools/list OK on prod; tool calls and tab poll fail with 500 "Set REDIS_URL (or KV_URL)". Waiting on Big Boss: connect Upstash Redis, then redeploy.
+    - Big Boss connected Redis Cloud with prefix DRAW_PIXEL (TLS). PR #21 redeploy did not help (name mismatch).
+    - B13.1 · Read prefixed Redis env · done · 1 pt · blocks T13.1 (middle-developer; PR #22 → dev, PR #23 → main 599c938)
+    - Live test r1 (2nd): PASS. Badge 'AI connected', tools listed, get_document_info ok (2.9 s), apply_ops ok (2.6 s), screenshot shows the rect. Left: Big Boss's real claude.ai check, then the pass (code-reviewer + ponytail-review), rotate leaked Redis password.
+    - B13.2 · 404 on /.well-known · done · 1 pt · blocks T13.1 (middle-developer; vercel.json rewrite excludes `.well-known/`; PR #24 → dev, PR #25 → main 420a91e). Live: both oauth paths 404; r1 (3rd) PASS (2.6 s / 2.5 s).
+    - Real AI check (Big Boss: use the current AI, no login): PASS. Agent opened prod in headed Chrome, clicked Connect AI, gave the URL to `claude -p` as an http MCP server; it called get_document_info, apply_ops (10 ops) and get_region, all ok; screenshot shows a red heart on the tab. CLI total 40.9 s. Finding: badge says "AI connected" once the tab polls, before any AI attaches.
+
+## UI review
+
+- T14 · UI review and fixes · done · 2 pt
+  - Priority: normal
+  - AC: ui-ux-pro-max + taste-skill rules that fit an editor app: no clipped controls at 1440/1024/768/390, usable canvas on narrow screens, one button system with hover and press, focus rings kept, reduced motion respected
+  - T14.1 · Responsive layout, button polish · done · 2 pt (PR #26 → dev, PR #27 → main a881b99; live screenshots 1440/768/390 OK)
+    - Station: apps/web/src/styles.css, connect-ai.css, toolbar.css, palette-panel.css, layers-panel.css
+    - Local proof: screenshots 1440/768/390 via vite preview; lint, typecheck, build green. 1 web test fails (import-document round trip) only because of the uncommitted B6.5 mapper files, which are not part of this change.
+    - B14.1 · Connect AI overflow at 390 · done · 1 pt · blocks T14.1 (toolbar wraps, connect-ai own row; screenshot shows all 3 controls + popover inside viewport)
+    - B14.2 · Hover no-op on connect-ai button · done · 1 pt · blocks T14.1 (border-color muted on hover)
+
+## Badge truth
+
+- T15 · Relay badge shows real AI · in progress · 2 pt
+  - Priority: high
+  - AC: relay mode shows "Waiting for AI" after Connect AI; switches to "AI connected" only when the first tool call reaches the tab (Big Boss chose option C)
+  - T15.1 · Waiting state until first call · in progress · 2 pt
+    - Station: apps/web/src/modules/mcp/infrastructure/relay-bridge.adapter.ts (+ .test.ts), apps/web/src/modules/mcp/interface/ConnectAiButton.tsx (+ .test.tsx)
+    - Worker result: CSS 896 -> 802 lines; web 239/239, lint, typecheck green; supervisor check: station only, no unused class
+
+## Docs and fixes (2026-11-29)
+
+- T15.1 · Waiting state until first call · done · 2 pt (PR #28, released #31)
+- T16.1 · README · done · 2 pt (PR #29 + B16.1 fact fixes, released #31)
+- B17.1 · Alpha value off screen · done · 1 pt (PR #30, released #31)
+- T18.1 · architect.md · in review · 2 pt (written; commit was blocked by the permission check, file stays local)
+
+## Redesign (taste-skill + ui-ux-pro-max)
+
+- T19 · Full UI redesign · done · 13 pt
+  - Priority: high
+  - AC: spec scratchpad/design/ui-redesign-spec.md; lint, typecheck, tests green; live screenshots at 1440 and 390
+  - T19.1 · Tokens, fonts, shell · done · 5 pt
+    - Station: apps/web/src/styles.css, apps/web/index.html, apps/web/public/fonts/, apps/web/src/App.tsx, App.test.tsx, editor/infrastructure/canvas-renderer.adapter.ts (+test)
+  - T19.2 · Toolbar restyle · done · 3 pt
+    - Station: editor/interface/toolbar.css, Toolbar.tsx, Toolbar.test.tsx, icons.tsx
+  - T19.3 · Palette and layers panels · done · 3 pt
+    - Station: editor/interface/palette-panel.css, PalettePanel.tsx(+test), layers-panel.css, LayersPanel.tsx(+test)
+    - Note: selected-swatch outline dropped; swatches have no selected state in the domain (they set the current color)
+  - T19.4 · Connect AI and dialog · done · 2 pt
+    - Station: mcp/interface/connect-ai.css, ConnectAiButton.tsx(+test), editor/interface/new-document-dialog.css, NewDocumentDialog.tsx(+test)
+  - B19.1 · Pass fixes round 1 · done · 3 pt · blocks T19
+    - AC: review items 1-10 fixed (global input rule scope, toolbar left-aligned, swatch selected + visible edge, 44px narrow targets, no wrap dividers, dedupe), alpha value aligned to slider
+    - Station: all T19 station files
+  - B19.2 · Swatch ring clipped · done · 1 pt · blocks T19
+    - Station: editor/interface/palette-panel.css
+
+## Lean pass
+
+- T20 · Lean CSS after redesign · done · 3 pt
+  - Priority: normal
+  - AC: ponytail findings 1-6 on PR #32 fixed; no visual change except 13px button text everywhere and instant toolbar press
+  - T20.1 · Shared button, dedupe rules · done · 3 pt
+    - AC: one .btn / .btn--primary in styles.css used by all text buttons; copies deleted
+    - AC: repeated transition, reduced-motion, cursor: pointer, layers input, palette dupes, dead class names and tokens removed
+    - AC: lint, typecheck, web tests green; screenshots at 1440 and 390 match before
+    - Station: apps/web/src/styles.css, App.tsx, editor/interface/{Toolbar.tsx,PalettePanel.tsx,NewDocumentDialog.tsx,*.css,*.test.tsx}, mcp/interface/{ConnectAiButton.tsx,connect-ai.css,*.test.tsx}
+    - Worker result: CSS 896 -> 802 lines; web 239/239, lint, typecheck green; supervisor check: station only, no unused class
+    - Pass: code-reviewer approve, 0 must/should fix; 4 nice-to-have deletions left
+    - Release: PR #36 -> dev, PR #37 -> main, CI green, merged; live check 1440/820/390 ok, overflowX 0

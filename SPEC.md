@@ -52,18 +52,18 @@ can be export to some images format: png for now i will consider more in the fut
 
 Full design: `docs/superpowers/specs/2026-11-28-pixel-drawer-design.md`
 
-| Area | Decision |
-| --- | --- |
-| Canvas size | User picks width and height, each 1-256 |
-| Layers | Max 8; add, delete, rename, hide/show, reorder |
-| Colors | Free colors (`#rrggbb` / `#rrggbbaa`); user builds own palette |
-| Pixel storage | One flat RGBA buffer per layer |
-| Saved file | JSON v1; each layer is `base64(deflate(RGBA))` |
-| AI (MCP) | Live drawing in the open tab via a local companion server (`npx`, stdio MCP + `ws://127.0.0.1`) |
-| AI tools | `get_document_info`, `get_region` (max 64x64, hex), `apply_ops` (all-or-nothing batch, one undo step) |
-| Rendering | Viewport canvas with camera (zoom to cursor, grid) |
-| Undo | Pixel patches per stroke / AI batch |
-| PNG export | Pure TypeScript encoder, scale 1-16x |
-| Autosave | IndexedDB |
-| Browsers | Chrome, Firefox, Edge |
-| Hosting | Vercel Hobby (free app, no income) |
+| Area          | Decision                                                                                              |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| Canvas size   | User picks width and height, each 1-256                                                               |
+| Layers        | Max 8; add, delete, rename, hide/show, reorder                                                        |
+| Colors        | Free colors (`#rrggbb` / `#rrggbbaa`); user builds own palette                                        |
+| Pixel storage | One flat RGBA buffer per layer                                                                        |
+| Saved file    | JSON v1; each layer is `base64(deflate(RGBA))`                                                        |
+| AI (MCP)      | Live drawing in the open tab via a local companion server (`npx`, stdio MCP + `ws://127.0.0.1`)       |
+| AI tools      | `get_document_info`, `get_region` (max 64x64, hex), `apply_ops` (all-or-nothing batch, one undo step) |
+| Rendering     | Viewport canvas with camera (zoom to cursor, grid)                                                    |
+| Undo          | Pixel patches per stroke / AI batch                                                                   |
+| PNG export    | Pure TypeScript encoder, scale 1-16x                                                                  |
+| Autosave      | IndexedDB                                                                                             |
+| Browsers      | Chrome, Firefox, Edge                                                                                 |
+| Hosting       | Vercel Hobby (free app, no income)                                                                    |
