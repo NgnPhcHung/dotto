@@ -33,28 +33,11 @@
   color: var(--color-text);
   font-size: var(--font-size-label);
   font-weight: 500;
-  cursor: pointer;
-  transition:
-    background 150ms,
-    transform 150ms;
 }
 
 .toolbar__button svg {
   width: 18px;
   height: 18px;
-}
-
-.toolbar__button--text {
-  width: auto;
-  height: 32px;
-  gap: 6px;
-  padding: 0 12px;
-  background: var(--color-surface);
-}
-
-.toolbar__button--text svg {
-  width: 16px;
-  height: 16px;
 }
 
 .toolbar__button:disabled {
@@ -64,10 +47,6 @@
 
 .toolbar__button:hover:not(:disabled, [aria-pressed="true"]) {
   background: var(--color-surface);
-}
-
-.toolbar__button--text:hover:not(:disabled) {
-  background: var(--color-surface-2);
 }
 
 .toolbar__button[aria-pressed="true"] {
@@ -100,21 +79,11 @@
     height: 44px;
   }
 
-  .toolbar__button--text {
-    width: auto;
-  }
-
   .toolbar__label select {
     height: 44px;
   }
 
   .toolbar__group + .toolbar__group::before {
     display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .toolbar__button {
-    transition: none;
   }
 }

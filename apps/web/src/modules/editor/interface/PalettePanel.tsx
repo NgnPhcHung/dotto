@@ -40,7 +40,7 @@ export function PalettePanel(): JSX.Element {
       </div>
       <button
         type="button"
-        className="palette__add"
+        className="btn palette__add"
         disabled={doc.palette.includes(activeColor)}
         onClick={() => service.addPaletteColor(activeColor)}
       >

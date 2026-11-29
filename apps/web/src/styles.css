@@ -39,7 +39,6 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-size-ui: 14px;
   --font-size-label: 13px;
-  --font-size-heading: 12px;
   --font-size-min: 12px;
   --line-height: 1.4;
 
@@ -47,7 +46,6 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --space-6: 24px;
 
   --radius-sm: 2px;
   --radius-md: 4px;
@@ -117,12 +115,53 @@ input:not([type="range"], [type="checkbox"]) {
   }
 }
 
+/* -- Buttons -- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+.btn--primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+
 /* -- App shell -- */
 
 .panel-heading {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: var(--font-size-heading);
+  font-size: var(--font-size-min);
   font-weight: 500;
 }
 
@@ -150,20 +189,6 @@ input:not([type="range"], [type="checkbox"]) {
   border-bottom: var(--border-width) solid var(--color-warning);
   color: var(--color-warning);
   font-size: var(--font-size-label);
-}
-
-.app__banner-dismiss {
-  height: 32px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-weight: 500;
-}
-
-.app__banner-dismiss:hover {
-  background: var(--color-surface-2);
 }
 
 .app__toolbar {
@@ -252,7 +277,7 @@ input:not([type="range"], [type="checkbox"]) {
     justify-content: flex-end;
   }
 
-  .app__banner-dismiss,
+  .btn,
   .connect-ai__mode {
     min-height: 44px;
   }
