@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4" shape-rendering="crispEdges">
+  <title>Pixel Drawer</title>
+  <rect width="4" height="4" fill="#0f172a"/>
+  <rect x="0" y="0" width="2" height="2" fill="#22c55e"/>
+  <rect x="2" y="2" width="2" height="2" fill="#f59e0b"/>
+  <rect x="2" y="0" width="2" height="2" fill="#ef4444"/>
+  <rect x="0" y="2" width="2" height="2" fill="#f8fafc"/>
+</svg>

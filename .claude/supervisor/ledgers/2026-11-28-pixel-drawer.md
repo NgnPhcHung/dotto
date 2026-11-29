@@ -265,23 +265,34 @@
     - AC: tests for both sources
     - Station: apps/web/src/modules/editor/application/editor.service.ts, a new or existing editor.*.test.ts in application/
     - Pass: supervisor check (1 pt): 3-line diff read; user tests seen failing first; ai stays strict (test); editor 111/111; biome clean. Far-coordinate note dropped: CanvasView points come from pointer events in the window (zoom >= 1)
-- T11 · Panels · todo · 8 pt
+- T11 · Panels · in progress · 8 pt
   - Priority: normal
   - AC: toolbar, palette, layers, Connect AI tests pass
-  - T11.1 · Toolbar and palette · todo · 5 pt
-    - Station: apps/web/src/modules/editor/interface/{Toolbar,PalettePanel,NewDocumentDialog}*
+  - T11.1 · Toolbar and palette · in review · 5 pt
+    - AC: plan T11.1 (tools + shortcuts, undo/redo, New dialog 1-256, Open/Save JSON, Export PNG scales, palette color + alpha + swatches) and its tests
+    - Station: apps/web/src/modules/editor/interface/{Toolbar,PalettePanel,NewDocumentDialog}* (incl. own .css), editor/interface/icons.tsx
     - Depends: T10.1, T6.2, T7.1
-  - T11.2 · Layers and Connect AI · todo · 3 pt
-    - Station: apps/web/src/modules/editor/interface/LayersPanel*, apps/web/src/modules/mcp/interface/
+    - Worker report: all AC met, 22 tests (5 seen failing first); "dirty" for New dialog = canUndo (EditorState has no doc-dirty flag); no focus trap
+  - T11.2 · Layers and Connect AI · in review · 3 pt
+    - AC: plan T11.2 (layer list, rename, hide/show, move, add <= 8, delete >= 1; status badge 5 states, connect/disconnect, help popover with T0.1 text + pnpm -s command) and its tests
+    - Station: apps/web/src/modules/editor/interface/LayersPanel* (incl. own .css), apps/web/src/modules/mcp/interface/
     - Depends: T10.1, T9.1, T0.1
+    - Worker report: AC met; depcruise fails: ConnectAiButton imports editor/interface/EditorContext by path (needs editor.public export) -> B11.3
+  - B11.3 · Editor context via public · in review · 1 pt · blocks T11.2
+    - AC: editor.public.ts exports EditorProvider, useEditorService; mcp/interface imports only via editor.public.ts; depcruise 0; layers-panel.css formatted (lint 0)
+    - Station: apps/web/src/modules/editor/editor.public.ts, T11.2 station
+    - Worker report: one export line; imports via editor.public; depcruise 0, lint 0, 45 tests, typecheck ok
 
 ## Delivery
 
-- T12 · Delivery pipeline · in progress · 4 pt
+- T12 · Delivery pipeline · done · 4 pt
   - Priority: normal
   - AC: CI workflow valid; Lighthouse SEO >= 0.9
-  - T12.1 · SEO shell and headers · todo · 2 pt
-    - Station: apps/web/index.html, apps/web/public/, vercel.json, lighthouserc.json
+  - T12.1 · SEO shell and headers · done · 2 pt
+    - AC: plan T12.1 (index.html meta, robots.txt, favicon, vercel.json CSP + headers, lighthouserc SEO >= 0.9) + visually hidden h1 "Pixel Drawer"
+    - Station: apps/web/index.html, apps/web/public/, vercel.json, lighthouserc.json, apps/web/src/App.tsx (h1 only), apps/web/src/styles.css (.visually-hidden only)
+    - Worker report: all AC met; description 151 chars; lhci SEO assert passed locally (3 runs, no upload); vercel build settings added
+    - Pass: PASS; SEO 1.0 (lhci, 3 runs); built app has no inline script; Should fix outside station -> B12.6; nice-to-haves dropped (installCommand explicit is fine)
     - Depends: T10.1
   - T12.2 · CI Sonar husky · done · 2 pt
     - Station: .github/workflows/ci.yml, sonar-project.properties, .husky/pre-commit
@@ -296,3 +307,8 @@
   - B12.5 · CI lint fails on markdown · done · 1 pt · blocks T12.2
     - AC: biome ignores **/*.md (owner docs are not code); clean checkout passes pnpm lint
     - Station: biome.json
+  - B12.6 · Zod eval probe under CSP · done · 1 pt
+    - AC: the web bundle never calls Function('') / eval at load (Zod 4 JIT probe), so the Vercel CSP (no unsafe-eval) logs no violation; z.config({ jitless: true }) runs before any schema is built; contract + mcp-server + web tests stay green
+    - Station: packages/contract/src/ (index.ts + one new config file if needed)
+    - Worker report: zod 4.6.7 probes at z.object() build (core/schemas.js:1194-1196), so zod-config.ts is imported first by each schema file; Function spy test, seen failing (4 calls)
+    - Pass: supervisor check (deviation): diff read; mutation (empty zod-config.ts) killed by the spy test, file restored (cmp)
