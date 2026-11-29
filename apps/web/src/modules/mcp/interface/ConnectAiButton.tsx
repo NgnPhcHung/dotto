@@ -55,7 +55,7 @@ function RelayHelp({ url }: { url: string }): JSX.Element {
     <>
       <p>Connect AI lets Claude on claude.ai draw on this page. Nothing to install.</p>
       <code>{url}</code>
-      <button type="button" className="connect-ai__btn" onClick={copyUrl}>
+      <button type="button" className="btn" onClick={copyUrl}>
         {COPY_LABELS[copyState]}
       </button>
       <ol>
@@ -147,7 +147,7 @@ export function ConnectAiButton(): JSX.Element {
       </span>
       <button
         type="button"
-        className={live ? 'connect-ai__btn' : 'connect-ai__btn connect-ai__btn--primary'}
+        className={live ? 'btn' : 'btn btn--primary'}
         onClick={toggleConnection}
       >
         {live ? 'Disconnect AI' : 'Connect AI'}
@@ -155,7 +155,7 @@ export function ConnectAiButton(): JSX.Element {
       <button
         ref={helpButton}
         type="button"
-        className="connect-ai__btn"
+        className="btn connect-ai__help-toggle"
         aria-expanded={helpOpen}
         aria-label="Help: connect AI"
         onClick={() => setHelpOpen(!helpOpen)}

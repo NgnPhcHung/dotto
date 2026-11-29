@@ -131,20 +131,11 @@ export function Toolbar(): JSX.Element {
         </button>
       </div>
       <div className="toolbar__group">
-        <button
-          ref={newButton}
-          type="button"
-          className="toolbar__button toolbar__button--text"
-          onClick={() => setShowNew(true)}
-        >
+        <button ref={newButton} type="button" className="btn" onClick={() => setShowNew(true)}>
           <NewIcon />
           New
         </button>
-        <button
-          type="button"
-          className="toolbar__button toolbar__button--text"
-          onClick={() => fileInput.current?.click()}
-        >
+        <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
           <OpenIcon />
           Open
         </button>
@@ -157,7 +148,7 @@ export function Toolbar(): JSX.Element {
         />
         <button
           type="button"
-          className="toolbar__button toolbar__button--text"
+          className="btn"
           onClick={() =>
             run(async () => {
               await exportDocumentFile(state.document)
@@ -180,11 +171,7 @@ export function Toolbar(): JSX.Element {
             ))}
           </select>
         </label>
-        <button
-          type="button"
-          className="toolbar__button toolbar__button--text"
-          onClick={() => run(onExport)}
-        >
+        <button type="button" className="btn" onClick={() => run(onExport)}>
           <ExportIcon />
           Export PNG
         </button>
