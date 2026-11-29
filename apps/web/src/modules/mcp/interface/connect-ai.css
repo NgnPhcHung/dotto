@@ -14,7 +14,17 @@
   background: var(--color-surface-2);
   color: var(--color-text);
   cursor: pointer;
+  white-space: nowrap;
   transition: var(--transition-color);
+}
+
+.connect-ai__btn:hover {
+  background: var(--color-surface-2);
+  border-color: var(--color-text-muted);
+}
+
+.connect-ai__btn:active {
+  transform: var(--transform-press);
 }
 
 .connect-ai__badge {
@@ -22,6 +32,7 @@
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-label);
+  white-space: nowrap;
 }
 
 .connect-ai__badge--connected {
@@ -45,7 +56,9 @@
   top: 100%;
   right: 0;
   z-index: 10;
-  width: 320px;
+  width: min(320px, calc(100vw - 2 * var(--space-3)));
+  max-height: calc(100dvh - var(--size-toolbar) - 2 * var(--space-3));
+  overflow-y: auto;
   margin-top: var(--space-2);
   padding: var(--space-3);
   border: var(--border-width) solid var(--color-border);

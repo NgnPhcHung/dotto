@@ -75,3 +75,7 @@
   background: var(--color-bg);
   cursor: text;
 }
+
+.layers__btn:active:not(:disabled) {
+  transform: var(--transform-press);
+}
