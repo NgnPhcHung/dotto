@@ -28,7 +28,7 @@ it('round trips a valid file', async () => {
     width: 1,
     height: 1,
     layers: [{ id: 'l1', name: 'L', visible: true, pixels: new Uint8ClampedArray([1, 2, 3, 4]) }],
-    palette: ['#ff0000'],
+    palette: ['#ff0000ff'],
     modifiedAt: new Date(5).toISOString(),
   }
   const file = new File([JSON.stringify(await toDocumentV1(doc))], 'a.json')
