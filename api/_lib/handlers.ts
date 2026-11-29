@@ -1,0 +1,114 @@
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { BridgeResponseSchema } from '@pixel-drawer/contract'
+import { createMcpServer } from '@pixel-drawer/mcp-server/tools'
+import { openRedis, replyKey, requestKey } from './redis.ts'
+import { createRelayBridge } from './relay-bridge.ts'
+import { isRelayToken, notFound } from './relay-token.ts'
+
+const POLL_WAIT_SECONDS = 25
+const REPLY_TTL_SECONDS = 60
+// Same cap as the local helper's WebSocket payload.
+const MAX_REPLY_BYTES = 2 * 1024 * 1024
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    // Not JSON: the schema check turns it into a 400.
+    return undefined
+  }
+}
+
+const readQueryToken = (request: Request): string | null =>
+  new URL(request.url).searchParams.get('token')
+
+// The Vercel dynamic route adds ?token=; a plain request only has it in the path.
+const readMcpToken = (request: Request): string | undefined => {
+  const url = new URL(request.url)
+
+  return url.searchParams.get('token') ?? url.pathname.split('/').at(-1)
+}
+
+// -- MCP endpoint: /api/mcp/<token> --
+
+/** Stateless Streamable HTTP: a new server and transport per request, tools relayed to the tab. */
+export const handleMcpPost = async (request: Request): Promise<Response> => {
+  const token = readMcpToken(request)
+
+  if (!isRelayToken(token)) return notFound()
+
+  const server = createMcpServer(createRelayBridge(token))
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  })
+  await server.connect(transport)
+
+  try {
+    return await transport.handleRequest(request)
+  } finally {
+    await server.close()
+  }
+}
+
+// Stateless mode has no server-to-client stream and no session to delete.
+export const handleMcpOtherMethod = (): Response =>
+  Response.json(
+    { jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed.' }, id: null },
+    { status: 405, headers: { Allow: 'POST' } },
+  )
+
+// -- Tab link: /api/relay/poll and /api/relay/reply --
+
+/** Long poll: waits for the next tool call of this tab. 204 when none came in time. */
+export const handlePoll = async (request: Request): Promise<Response> => {
+  const token = readQueryToken(request)
+
+  if (!isRelayToken(token)) return notFound()
+
+  const redis = openRedis()
+
+  try {
+    const popped = await redis.blpop(requestKey(token), POLL_WAIT_SECONDS)
+
+    return popped === null
+      ? new Response(null, { status: 204 })
+      : new Response(popped[1], { headers: { 'Content-Type': 'application/json' } })
+  } finally {
+    redis.disconnect()
+  }
+}
+
+const isTooLarge = (request: Request): boolean =>
+  Number(request.headers.get('content-length') ?? 0) > MAX_REPLY_BYTES
+
+/** Stores the tab's answer in the reply slot the MCP call waits on. */
+export const handleReply = async (request: Request): Promise<Response> => {
+  const token = readQueryToken(request)
+
+  if (!isRelayToken(token)) return notFound()
+
+  if (isTooLarge(request)) return new Response('Reply too large', { status: 413 })
+
+  const text = await request.text()
+
+  if (text.length > MAX_REPLY_BYTES) return new Response('Reply too large', { status: 413 })
+
+  const reply = BridgeResponseSchema.safeParse(parseJson(text))
+
+  if (!reply.success) return new Response('Invalid reply', { status: 400 })
+
+  const key = replyKey(token, reply.data.id)
+  const redis = openRedis()
+
+  try {
+    await Promise.all([
+      redis.rpush(key, JSON.stringify(reply.data)),
+      redis.expire(key, REPLY_TTL_SECONDS),
+    ])
+  } finally {
+    redis.disconnect()
+  }
+
+  return new Response(null, { status: 204 })
+}
