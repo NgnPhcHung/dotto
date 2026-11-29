@@ -1,0 +1,6 @@
+{
+  "ci": {
+    "collect": { "staticDistDir": "apps/web/dist" },
+    "assert": { "assertions": { "categories:seo": ["error", { "minScore": 0.9 }] } }
+  }
+}
