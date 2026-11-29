@@ -75,6 +75,8 @@ export const createRelayBridge = ({
     })
 
     if (!reply.ok) throw new Error(`Relay reply failed with ${reply.status}`)
+
+    setStatus('connected')
   }
 
   const run = async (current: AbortController): Promise<void> => {
@@ -88,12 +90,12 @@ export const createRelayBridge = ({
     }
   }
 
-  // No way to know the relay works before the first poll ends (up to 25 s), so connected is optimistic.
+  // Stays 'connecting' until the first real call is answered: an empty poll proves no AI is attached.
   const connect = (): void => {
     if (session) return
     const current = new AbortController()
     session = current
-    setStatus('connected')
+    setStatus('connecting')
     void run(current)
   }
 

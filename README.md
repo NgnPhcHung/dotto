@@ -1,0 +1,92 @@
+# Pixel Drawer
+
+A free pixel art editor in your browser, where your AI can draw with you.
+
+Live site: https://pixeldrawer-e2ke.vercel.app
+
+## The idea
+
+Pixel Drawer is a pixel editor that runs in the browser. You draw by hand, and your AI (Claude) can draw on the same canvas, live. It is your own canvas, on your own page.
+
+There is nothing to install. Click Connect AI, paste one link into Claude, and ask it to draw.
+
+## Features
+
+- Drawing tools: pencil, eraser, line, rectangle, fill, and color picker.
+- Layers: add layers and rename them (up to 8 layers).
+- Color palette.
+- Undo and redo.
+- Save and open: save your drawing as a JSON file and open it again later.
+- Export to PNG with a scale option.
+- Autosave: your drawing is saved in your browser and comes back when you return. It keeps only one drawing.
+- Connect AI: let Claude draw on your canvas.
+
+## How to use
+
+### Draw by hand
+
+Open the live site. Pick a tool and a color, and draw on the canvas. Use Save to download your drawing, or Export PNG to get an image.
+
+### Let Claude draw (hosted, no install)
+
+1. Click Connect AI on the page. A help box opens with your private link.
+2. Click Copy link.
+3. On claude.ai, open Customize > Connectors and add a custom connector.
+4. Paste the link as the URL and save. You do this only once.
+5. Keep the Pixel Drawer tab open. Ask Claude to draw.
+
+The badge next to the button shows "Waiting for AI". It changes to "AI connected" after the first AI call.
+
+The link is private. Anyone who has it can draw on your page.
+
+### Claude Code users
+
+There are two ways.
+
+Hosted link. Copy your link from the app, then run:
+
+```
+claude mcp add --transport http pixel-drawer <your link>
+```
+
+Local helper. Run this inside the project folder:
+
+```
+claude mcp add pixel-drawer -- pnpm -s --filter @pixel-drawer/mcp-server start
+```
+
+The `-s` flag is needed because the pnpm banner breaks stdio. In the app, tick "Use the local helper app (Claude Code)" and click Connect AI. Your browser may ask to allow access to devices on your local network. Choose Allow.
+
+If you use the helper with the hosted site, start the helper with `PIXEL_DRAWER_ORIGINS` set to the site address. By default it only accepts localhost.
+
+### Example prompts
+
+- "Draw a red apple with a green leaf on my canvas."
+- "Fill the background with dark blue and add a few yellow stars."
+- "Look at what I drew and add a simple shadow under it."
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[AI client] -->|"POST /api/mcp/token (MCP Streamable HTTP)"| B[Vercel function]
+  B -->|push request| R[(Redis list)]
+  T[Browser tab] -->|long-poll /api/relay/poll| R
+  T -->|run the tool on the canvas| T
+  T -->|POST /api/relay/reply| R
+  R -->|reply| B
+  B --> A
+```
+
+The MCP tools:
+
+- `get_document_info`: returns the canvas size, palette, and layers.
+- `get_region`: reads a rectangle of pixels from one layer.
+- `apply_ops`: draws with pixels, line, rect, and fill operations. A batch is all-or-nothing and is one undo step.
+
+## Privacy and limits
+
+- Your drawing stays in your browser. It is saved there (autosave) and is never stored on a server.
+- Tool calls and their replies pass through Redis for a short time and expire after 60 seconds. Replies can include pixels the AI reads with get_region.
+- Your private link token is kept in your browser's localStorage.
+- Anyone with your link can draw on your page, so keep it private.

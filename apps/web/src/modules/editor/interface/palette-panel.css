@@ -20,6 +20,12 @@
 
 .palette__label--grow {
   flex: 1;
+  min-width: 0;
+}
+
+.palette__label--grow input {
+  width: 100%;
+  min-width: 0;
 }
 
 .palette__color {
@@ -32,7 +38,9 @@
 }
 
 .palette__value {
+  flex-shrink: 0;
   min-width: 3ch;
+  text-align: right;
   font-family: var(--font-mono);
   font-size: var(--font-size-label);
   color: var(--color-text-muted);
