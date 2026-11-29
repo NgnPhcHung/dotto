@@ -1,3 +1,4 @@
+import './zod-config.ts'
 import { z } from 'zod'
 import { HexSchema, LayerIdSchema } from './document.schema.ts'
 import { LIMITS } from './limits.ts'
