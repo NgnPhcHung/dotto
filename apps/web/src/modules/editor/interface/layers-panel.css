@@ -1,0 +1,77 @@
+.layers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.layers__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.layers__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layers__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.layers__row--active {
+  border-color: var(--color-accent);
+  background: var(--color-surface-2);
+}
+
+.layers__btn {
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: var(--transition-color);
+}
+
+.layers__btn:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.layers__btn[aria-pressed="true"] {
+  color: var(--color-text-muted);
+}
+
+.layers__name,
+.layers__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layers__input {
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-bg);
+  cursor: text;
+}

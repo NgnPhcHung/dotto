@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { exportDocumentFile } from '../../document/document.public.ts'
+import { exportPngFile } from '../../export/export.public.ts'
+import { createEditorService } from '../application/editor.service.ts'
+import { EditorProvider } from './EditorContext.tsx'
+import { Toolbar } from './Toolbar.tsx'
+
+vi.mock('../../document/document.public.ts', () => ({
+  exportDocumentFile: vi.fn(),
+  importDocumentFile: vi.fn(async () => ({ ok: false, error: 'Not a pixel drawing file.' })),
+}))
+
+vi.mock('../../export/export.public.ts', () => ({ exportPngFile: vi.fn() }))
+
+const setup = (width = 32, height = 32) => {
+  let nextId = 0
+  const service = createEditorService(
+    {
+      now: () => new Date('2026-11-28T10:00:00.000Z'),
+      newId: () => `layer${++nextId}`,
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+    },
+    { width, height },
+  )
+  render(
+    <EditorProvider service={service}>
+      <Toolbar />
+    </EditorProvider>,
+  )
+  return service
+}
+
+afterEach(cleanup)
+
+describe('Toolbar', () => {
+  it('sets the rect tool on R', () => {
+    const service = setup()
+    fireEvent.keyDown(window, { key: 'r' })
+    expect(service.getSnapshot().activeTool).toBe('rect')
+    expect(screen.getByRole('button', { name: /rectangle/i }).getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+  })
+
+  it('ignores Ctrl+R and leaves the browser default', () => {
+    const service = setup()
+    expect(fireEvent.keyDown(window, { key: 'r', ctrlKey: true })).toBe(true)
+    expect(service.getSnapshot().activeTool).toBe('pencil')
+  })
+
+  it('offers every scale for a 256 wide document', () => {
+    setup(256, 256)
+    const select = screen.getByLabelText('Scale')
+    const values = [...select.querySelectorAll('option')].map((o) => o.value)
+    expect(values).toEqual(['1', '2', '4', '8', '16'])
+  })
+
+  it('shows an import error in the alert', async () => {
+    setup()
+    const input = document.querySelector('input[type="file"]')
+    if (!input) throw new Error('no file input')
+    fireEvent.change(input, {
+      target: { files: [new File(['x'], 'a.json', { type: 'application/json' })] },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Not a pixel drawing file.'),
+    )
+  })
+
+  const draw = (service: ReturnType<typeof setup>) => {
+    service.beginStroke({ x: 0, y: 0 })
+    service.endStroke()
+  }
+
+  it('keeps the tool when R is typed in an input', () => {
+    const service = setup()
+    const input = document.body.appendChild(document.createElement('input'))
+    fireEvent.keyDown(input, { key: 'r' })
+    input.remove()
+    expect(service.getSnapshot().activeTool).toBe('pencil')
+  })
+
+  it('undoes on Ctrl+Z and redoes on Ctrl+Shift+Z', () => {
+    const service = setup()
+    draw(service)
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(service.getSnapshot().canRedo).toBe(true)
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true, shiftKey: true })
+    expect(service.getSnapshot().canUndo).toBe(true)
+  })
+
+  it('prevents the browser default on Ctrl+Z', () => {
+    setup()
+    expect(fireEvent.keyDown(window, { key: 'z', ctrlKey: true })).toBe(false)
+  })
+
+  it('disables Undo on a fresh document', () => {
+    setup()
+    expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('sets the tool when its button is clicked', () => {
+    const service = setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Eraser' }))
+    expect(service.getSnapshot().activeTool).toBe('eraser')
+  })
+
+  it('returns focus to New after Cancel', () => {
+    setup()
+    const newButton = screen.getByRole('button', { name: 'New' })
+    fireEvent.click(newButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(newButton)
+  })
+
+  it('closes the dialog on Escape', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+    fireEvent.keyDown(screen.getByLabelText('Width'), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('ignores shortcuts while the dialog is open', () => {
+    const service = setup()
+    draw(service)
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    fireEvent.keyDown(cancel, { key: 'z', ctrlKey: true })
+    fireEvent.keyDown(cancel, { key: 'r' })
+    expect(service.getSnapshot().canUndo).toBe(true)
+    expect(service.getSnapshot().activeTool).toBe('pencil')
+  })
+
+  it('shows an alert when Save fails', async () => {
+    vi.mocked(exportDocumentFile).mockRejectedValueOnce(new Error('x'))
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Could not create the file.'),
+    )
+  })
+
+  it('shows an alert when Export PNG rejects', async () => {
+    vi.mocked(exportPngFile).mockRejectedValueOnce(new Error('x'))
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Could not create the file.'),
+    )
+  })
+
+  it('clears an old alert after a successful Save', async () => {
+    setup()
+    const input = document.querySelector('input[type="file"]')
+    if (!input) throw new Error('no file input')
+    fireEvent.change(input, {
+      target: { files: [new File(['x'], 'a.json', { type: 'application/json' })] },
+    })
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})

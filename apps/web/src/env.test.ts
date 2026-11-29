@@ -17,9 +17,14 @@ describe('parseEnv', () => {
     'ws://evil.com:1',
     'ws://127.0.0.1:99999',
     'ws://127.0.0.1:0',
+    'ws://127.0.0.1:80',
     'ws://127.0.0.1:7357/path',
   ])('a bad url %s: throws', (url) => {
     expect(() => parseEnv({ VITE_MCP_URL: url })).toThrow(/VITE_MCP_URL/)
+  })
+
+  it('the lowest allowed port: is accepted', () => {
+    expect(parseEnv({ VITE_MCP_URL: 'ws://127.0.0.1:1024' }).mcpUrl).toBe('ws://127.0.0.1:1024')
   })
 
   it('a non-string value: throws', () => {

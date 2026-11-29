@@ -82,7 +82,6 @@ export type EditorService = {
 
 const AUTOSAVE_MS = 1000
 const DEFAULT_SIDE = 32
-const MAX_LAYER_NAME = 32
 const MAX_POINTER_COORD = 65_536
 
 const isValidSide = (side: number): boolean =>
@@ -93,8 +92,8 @@ const normalizeHex = (hex: string): Result<string> =>
 
 const checkLayerName = (name: string): Result<string> => {
   const trimmed = name.trim()
-  if (trimmed.length < 1 || trimmed.length > MAX_LAYER_NAME) {
-    return err(`a layer name has 1 to ${MAX_LAYER_NAME} characters`)
+  if (trimmed.length < 1 || trimmed.length > LIMITS.maxLayerName) {
+    return err(`a layer name has 1 to ${LIMITS.maxLayerName} characters`)
   }
   return ok(trimmed)
 }
