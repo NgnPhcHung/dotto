@@ -2,6 +2,9 @@
   "name": "@pixel-drawer/mcp-server",
   "private": true,
   "type": "module",
+  "exports": {
+    "./tools": "./src/tools.ts"
+  },
   "scripts": {
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
