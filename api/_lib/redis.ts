@@ -10,12 +10,14 @@ export const requestKey = (token: string): string => `req:${token}`
 export const replyKey = (token: string, id: string): string => `res:${token}:${id}`
 
 export const readRedisUrl = (env: Record<string, string | undefined>): string => {
-  const url = env.REDIS_URL || env.KV_URL
+  const url = env.REDIS_URL || env.KV_URL || env.DRAW_PIXEL_REDIS_URL
   const protocol = url ? URL.parse(url)?.protocol : undefined
   const isRedisUrl = REDIS_PROTOCOLS.some((allowed) => allowed === protocol)
 
   if (!url || !isRedisUrl) {
-    throw new Error('Set REDIS_URL (or KV_URL) to a redis:// or rediss:// URL.')
+    throw new Error(
+      'Set REDIS_URL (or KV_URL, or DRAW_PIXEL_REDIS_URL) to a redis:// or rediss:// URL.',
+    )
   }
 
   return url
