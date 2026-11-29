@@ -1,0 +1,73 @@
+.new-dialog__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: var(--color-canvas-backdrop);
+}
+
+.new-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 320px;
+  max-width: 100%;
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.new-dialog__title {
+  margin: 0;
+  font-size: var(--font-size-ui);
+}
+
+.new-dialog__note,
+.new-dialog__error {
+  margin: 0;
+  font-size: var(--font-size-label);
+}
+
+.new-dialog__note {
+  color: var(--color-warning);
+}
+
+.new-dialog__error {
+  color: var(--color-danger);
+}
+
+.new-dialog__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-label);
+  color: var(--color-text-muted);
+}
+
+.new-dialog input,
+.new-dialog button {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+
+.new-dialog button {
+  cursor: pointer;
+}
+
+.new-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.new-dialog .new-dialog__primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
