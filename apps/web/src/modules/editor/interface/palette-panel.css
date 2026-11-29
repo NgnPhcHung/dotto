@@ -83,3 +83,9 @@
   color: var(--color-text);
   cursor: pointer;
 }
+
+.palette__add:active:not(:disabled),
+.palette__pick:active:not(:disabled),
+.palette__remove:active:not(:disabled) {
+  transform: var(--transform-press);
+}

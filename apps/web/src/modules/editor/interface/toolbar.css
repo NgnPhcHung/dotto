@@ -36,6 +36,10 @@
   background: var(--color-surface-2);
 }
 
+.toolbar__button:active:not(:disabled) {
+  transform: var(--transform-press);
+}
+
 .toolbar__button[aria-pressed="true"] {
   border-color: var(--color-accent);
   background: var(--color-surface-2);
