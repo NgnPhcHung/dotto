@@ -12,16 +12,15 @@ export function PalettePanel(): JSX.Element {
 
   return (
     <section aria-label="Palette" className="palette">
+      <h2 className="panel-heading">Color</h2>
       <div className="palette__row">
-        <label className="palette__label">
-          Color
-          <input
-            type="color"
-            className="palette__color"
-            value={rgb}
-            onChange={(e) => service.setActiveColor(`${e.target.value}${activeColor.slice(7, 9)}`)}
-          />
-        </label>
+        <input
+          type="color"
+          className="palette__color"
+          aria-label="Color"
+          value={rgb}
+          onChange={(e) => service.setActiveColor(`${e.target.value}${activeColor.slice(7, 9)}`)}
+        />
         <label className="palette__label palette__label--grow">
           Alpha
           <input
@@ -52,7 +51,9 @@ export function PalettePanel(): JSX.Element {
           <li key={hex} className="palette__swatch">
             <button
               type="button"
-              className="palette__pick"
+              className={
+                hex === activeColor ? 'palette__pick palette__pick--selected' : 'palette__pick'
+              }
               aria-label={`Use color ${hex}`}
               title={hex}
               style={{ background: hex }}
