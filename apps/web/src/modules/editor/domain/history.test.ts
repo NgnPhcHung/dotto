@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+import { createHistory, type HistoryEntry } from './history.ts'
+import { createLayer } from './layer.ts'
+
+const px = (label: string): HistoryEntry => ({
+  kind: 'pixels',
+  label,
+  patches: [
+    {
+      layerId: 'a',
+      indices: Uint32Array.of(1, 2),
+      before: Uint32Array.of(0, 0),
+      after: Uint32Array.of(1, 1),
+    },
+  ],
+})
+
+describe('history', () => {
+  it('undoes and redoes in order', () => {
+    const h = createHistory()
+    h.push(px('1'))
+    h.push(px('2'))
+    expect(h.undo()?.label).toBe('2')
+    expect(h.undo()?.label).toBe('1')
+    expect(h.undo()).toBeUndefined()
+    expect(h.redo()?.label).toBe('1')
+    expect(h.redo()?.label).toBe('2')
+    expect(h.redo()).toBeUndefined()
+  })
+
+  it('push after undo clears redo', () => {
+    const h = createHistory()
+    h.push(px('1'))
+    h.undo()
+    expect(h.canRedo()).toBe(true)
+    h.push(px('2'))
+    expect(h.canRedo()).toBe(false)
+  })
+
+  it('drops the oldest entry over the cap', () => {
+    const h = createHistory(48)
+    h.push(px('1'))
+    h.push(px('2'))
+    h.push(px('3'))
+    expect(h.undo()?.label).toBe('3')
+    expect(h.undo()?.label).toBe('2')
+    expect(h.undo()).toBeUndefined()
+  })
+
+  it('counts pixel bytes of deleted layers', () => {
+    const layer = createLayer('b', 'B', 4, 4)
+    const keep = createLayer('c', 'C', 4, 4)
+    const before = { layers: [layer, keep], activeLayerId: 'b' }
+    const after = { layers: [keep], activeLayerId: 'c' }
+    const h = createHistory(layer.pixels.byteLength)
+    h.push({ kind: 'layers', label: 'del', before, after })
+    expect(h.canUndo()).toBe(true)
+    h.push({ kind: 'layers', label: 'del2', before, after })
+    h.undo()
+    expect(h.canUndo()).toBe(false)
+  })
+
+  it('releases redo bytes on push', () => {
+    const h = createHistory(48)
+    h.push(px('1'))
+    h.undo()
+    h.push(px('2'))
+    h.push(px('3'))
+    expect(h.undo()?.label).toBe('3')
+    expect(h.undo()?.label).toBe('2')
+  })
+
+  it('keeps pushes made after clear', () => {
+    const h = createHistory(48)
+    h.push(px('1'))
+    h.push(px('2'))
+    h.clear()
+    h.push(px('3'))
+    h.push(px('4'))
+    expect(h.undo()?.label).toBe('4')
+    expect(h.undo()?.label).toBe('3')
+  })
+
+  it('sizes layers by the deleted layer only', () => {
+    const gone = createLayer('b', 'B', 4, 4)
+    const keep = createLayer('c', 'C', 2, 2)
+    const entry: HistoryEntry = {
+      kind: 'layers',
+      label: 'del',
+      before: { layers: [gone, keep], activeLayerId: 'b' },
+      after: { layers: [keep], activeLayerId: 'c' },
+    }
+    const fits = createHistory(gone.pixels.byteLength)
+    fits.push(entry)
+    expect(fits.canUndo()).toBe(true)
+    const over = createHistory(gone.pixels.byteLength - 1)
+    over.push(entry)
+    expect(over.canUndo()).toBe(false)
+  })
+
+  it('counts an added layer as 0 bytes', () => {
+    const a = createLayer('a', 'A', 4, 4)
+    const b = createLayer('b', 'B', 4, 4)
+    const h = createHistory(0)
+    h.push({
+      kind: 'layers',
+      label: 'add',
+      before: { layers: [a], activeLayerId: 'a' },
+      after: { layers: [a, b], activeLayerId: 'b' },
+    })
+    expect(h.canUndo()).toBe(true)
+  })
+
+  it('reports canUndo/canRedo and clears', () => {
+    const h = createHistory()
+    expect(h.canUndo()).toBe(false)
+    expect(h.canRedo()).toBe(false)
+    h.push(px('1'))
+    h.push(px('2'))
+    h.undo()
+    expect(h.canUndo()).toBe(true)
+    expect(h.canRedo()).toBe(true)
+    h.clear()
+    expect(h.canUndo()).toBe(false)
+    expect(h.canRedo()).toBe(false)
+  })
+})

@@ -1,0 +1,488 @@
+import type { Op } from '@pixel-drawer/contract'
+import { describe, expect, it, vi } from 'vitest'
+import { readPixel } from '../domain/layer.ts'
+import { createEditorService, type EditorDeps } from './editor.service.ts'
+
+const RED = '#ff0000ff'
+
+const makeDeps = (): EditorDeps => {
+  let n = 0
+  let ms = Date.parse('2026-11-28T10:00:00.000Z')
+  return {
+    now: () => {
+      ms += 1000
+      return new Date(ms)
+    },
+    newId: () => {
+      n += 1
+      return `l${n}`
+    },
+    setTimer: () => undefined,
+    clearTimer: () => undefined,
+  }
+}
+
+const makeService = () => createEditorService(makeDeps(), { width: 8, height: 8 })
+
+const firstLayer = (service: ReturnType<typeof makeService>) => {
+  const layer = service.getSnapshot().document.layers[0]
+  if (!layer) throw new Error('no layer')
+  return layer
+}
+
+const pixelAt = (service: ReturnType<typeof makeService>, x: number, y: number): number =>
+  readPixel(firstLayer(service), service.getSnapshot().document.width, x, y)
+
+describe('createEditorService', () => {
+  it('defaults: 32x32, one "Layer 1", black, pencil, clean history', () => {
+    const state = createEditorService(makeDeps()).getSnapshot()
+
+    expect(state.document).toMatchObject({ width: 32, height: 32, palette: [] })
+    expect(state.document.layers.map((l) => l.name)).toEqual(['Layer 1'])
+    expect(state).toMatchObject({
+      activeLayerId: 'l1',
+      activeColor: '#000000ff',
+      activeTool: 'pencil',
+      canUndo: false,
+      canRedo: false,
+      revision: 0,
+      dirty: 'all',
+      saveError: false,
+    })
+  })
+
+  it('getSnapshot: same object between changes, a new one after a change', () => {
+    const service = makeService()
+    const first = service.getSnapshot()
+
+    expect(service.getSnapshot()).toBe(first)
+    service.setActiveTool('fill')
+    expect(service.getSnapshot()).not.toBe(first)
+    expect(service.getSnapshot()).toBe(service.getSnapshot())
+  })
+
+  it('subscribe: listener is called once per change and not after unsubscribe', () => {
+    const service = makeService()
+    const listener = vi.fn()
+    const unsubscribe = service.subscribe(listener)
+
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    service.addLayer()
+    service.undo()
+    unsubscribe()
+    service.redo()
+
+    expect(listener).toHaveBeenCalledTimes(3)
+  })
+
+  // -- Review Focus 2 --
+
+  it('deleteLayer: refuses to delete the only layer and leaves state unchanged', () => {
+    const service = makeService()
+    const before = service.getSnapshot()
+
+    const result = service.deleteLayer('l1')
+
+    expect(result.ok).toBe(false)
+    expect(service.getSnapshot()).toBe(before)
+  })
+
+  it('addLayer: refuses a 9th layer and leaves state unchanged', () => {
+    const service = makeService()
+    for (let i = 0; i < 7; i++) service.addLayer()
+    const before = service.getSnapshot()
+
+    const result = service.addLayer()
+
+    expect(before.document.layers).toHaveLength(8)
+    expect(result.ok).toBe(false)
+    expect(service.getSnapshot()).toBe(before)
+  })
+
+  // -- Review Focus 4 --
+
+  it('applyOps: an unknown layer id rejects the whole AI batch with ops[i] paths', () => {
+    const service = makeService()
+    const before = service.getSnapshot()
+    const pixelsBefore = firstLayer(service).pixels.slice()
+
+    const result = service.applyOps(
+      [
+        { op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] },
+        { op: 'fill', layer: 'ghost', color: RED, at: { x: 0, y: 0 } },
+      ],
+      'ai',
+    )
+
+    expect(result).toEqual({
+      ok: false,
+      errors: [{ path: 'ops[1].layer', message: expect.any(String) }],
+    })
+    expect(firstLayer(service).pixels).toEqual(pixelsBefore)
+    expect(service.getSnapshot()).toBe(before)
+  })
+
+  it('applyOps: an out-of-bounds point rejects the whole AI batch with ops[i] paths', () => {
+    const service = makeService()
+    const pixelsBefore = firstLayer(service).pixels.slice()
+
+    const result = service.applyOps(
+      [
+        {
+          op: 'rect',
+          layer: 'l1',
+          color: RED,
+          from: { x: 0, y: 0 },
+          to: { x: 3, y: 3 },
+          filled: true,
+        },
+        {
+          op: 'pixels',
+          layer: 'l1',
+          color: RED,
+          points: [
+            { x: 2, y: 2 },
+            { x: 8, y: 0 },
+          ],
+        },
+        { op: 'line', layer: 'l1', color: RED, from: { x: 0, y: 0 }, to: { x: 0, y: 9 } },
+      ],
+      'ai',
+    )
+
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        { path: 'ops[1].points[1]', message: expect.any(String) },
+        { path: 'ops[2].to', message: expect.any(String) },
+      ],
+    })
+    expect(firstLayer(service).pixels).toEqual(pixelsBefore)
+    expect(service.getSnapshot().canUndo).toBe(false)
+  })
+
+  it('applyOps: a bad color in op 1 rejects the whole batch with the ops[1].color path', () => {
+    const service = makeService()
+    const pixelsBefore = firstLayer(service).pixels.slice()
+
+    const result = service.applyOps(
+      [
+        { op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] },
+        { op: 'pixels', layer: 'l1', color: 'red', points: [{ x: 1, y: 0 }] },
+      ],
+      'ai',
+    )
+
+    expect(result).toEqual({
+      ok: false,
+      errors: [{ path: 'ops[1].color', message: expect.any(String) }],
+    })
+    expect(firstLayer(service).pixels).toEqual(pixelsBefore)
+    expect(service.getSnapshot().canUndo).toBe(false)
+  })
+
+  it('applyOps: a valid batch that changes nothing adds no undo step and keeps the revision', () => {
+    const service = makeService()
+    const before = service.getSnapshot()
+
+    const result = service.applyOps(
+      [{ op: 'pixels', layer: 'l1', color: '#00000000', points: [{ x: 3, y: 3 }] }],
+      'user',
+    )
+
+    expect(result).toEqual({ ok: true, applied: 1 })
+    expect(service.getSnapshot()).toMatchObject({ canUndo: false, revision: before.revision })
+  })
+
+  it('applyOps: undo of a batch with two ops on the same pixel restores the original color', () => {
+    const service = makeService()
+    service.applyOps(
+      [{ op: 'pixels', layer: 'l1', color: '#0000ff', points: [{ x: 2, y: 2 }] }],
+      'user',
+    )
+
+    service.applyOps(
+      [
+        { op: 'pixels', layer: 'l1', color: RED, points: [{ x: 2, y: 2 }] },
+        { op: 'fill', layer: 'l1', color: '#00ff00', at: { x: 2, y: 2 } },
+      ],
+      'ai',
+    )
+    expect(pixelAt(service, 2, 2)).toBe(0x00ff00ff)
+    expect(service.undo()).toBe(true)
+
+    expect(pixelAt(service, 2, 2)).toBe(0x0000ffff)
+    expect(pixelAt(service, 0, 0)).toBe(0)
+  })
+
+  it('applyOps: rejects a batch over the points cap', () => {
+    const service = makeService()
+    const points = Array.from({ length: 65_537 }, () => ({ x: 0, y: 0 }))
+
+    const result = service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points }], 'ai')
+
+    expect(result).toEqual({ ok: false, errors: [{ path: 'ops', message: expect.any(String) }] })
+  })
+
+  it('applyOps: an AI batch of 3 ops is one undo step labelled by op count', () => {
+    const service = makeService()
+    const ops: Op[] = [
+      { op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] },
+      { op: 'line', layer: 'l1', color: '#00ff00', from: { x: 1, y: 1 }, to: { x: 3, y: 1 } },
+      { op: 'fill', layer: 'l1', color: '#0000ff', at: { x: 7, y: 7 } },
+    ]
+
+    const result = service.applyOps(ops, 'ai')
+
+    expect(result).toEqual({ ok: true, applied: 3 })
+    expect(pixelAt(service, 0, 0)).toBe(0xff0000ff)
+    expect(pixelAt(service, 2, 1)).toBe(0x00ff00ff)
+    expect(pixelAt(service, 7, 7)).toBe(0x0000ffff)
+    expect(service.getSnapshot().dirty).toEqual({ x: 0, y: 0, w: 8, h: 8 })
+
+    expect(service.undo()).toBe(true)
+    expect(firstLayer(service).pixels.every((b) => b === 0)).toBe(true)
+    expect(service.getSnapshot().canUndo).toBe(false)
+  })
+
+  it('applyOps: bumps revision and sets dirty to the patch bounds and modifiedAt to now', () => {
+    const service = makeService()
+    const before = service.getSnapshot()
+
+    service.applyOps(
+      [
+        {
+          op: 'pixels',
+          layer: 'l1',
+          color: RED,
+          points: [
+            { x: 1, y: 2 },
+            { x: 3, y: 5 },
+          ],
+        },
+      ],
+      'user',
+    )
+
+    const after = service.getSnapshot()
+    expect(after.revision).toBe(before.revision + 1)
+    expect(after.dirty).toEqual({ x: 1, y: 2, w: 3, h: 4 })
+    expect(after.document.modifiedAt).not.toBe(before.document.modifiedAt)
+    expect(after.document.modifiedAt).toMatch(/^2026-11-28T10:00:\d\d\.000Z$/)
+  })
+
+  // -- Layers --
+
+  it('undo of deleteLayer restores the layer, its pixels and the active layer', () => {
+    const service = makeService()
+    const added = service.addLayer('Ink')
+    if (!added.ok) throw new Error(added.error)
+    service.applyOps(
+      [{ op: 'pixels', layer: added.value, color: RED, points: [{ x: 4, y: 4 }] }],
+      'user',
+    )
+
+    expect(service.deleteLayer(added.value).ok).toBe(true)
+    expect(service.getSnapshot().document.layers.map((l) => l.id)).toEqual(['l1'])
+    expect(service.undo()).toBe(true)
+
+    const state = service.getSnapshot()
+    const restored = state.document.layers.find((l) => l.id === added.value)
+    expect(state.activeLayerId).toBe(added.value)
+    expect(state.dirty).toBe('all')
+    expect(restored && readPixel(restored, 8, 4, 4)).toBe(0xff0000ff)
+  })
+
+  it('addLayer: puts the new layer above the active one and makes it active', () => {
+    const service = makeService()
+    service.addLayer('Top')
+    service.setActiveLayer('l1')
+
+    const result = service.addLayer('Middle')
+
+    expect(result).toEqual({ ok: true, value: 'l3' })
+    expect(service.getSnapshot().document.layers.map((l) => l.name)).toEqual([
+      'Layer 1',
+      'Middle',
+      'Top',
+    ])
+    expect(service.getSnapshot().activeLayerId).toBe('l3')
+  })
+
+  it('renameLayer and moveLayer: validate input and are undoable', () => {
+    const service = makeService()
+    service.addLayer('Sky')
+
+    expect(service.renameLayer('l2', '').ok).toBe(false)
+    expect(service.renameLayer('l2', 'x'.repeat(33)).ok).toBe(false)
+    expect(service.renameLayer('constructor', 'Sea').ok).toBe(false)
+    expect(service.moveLayer('l2', 2).ok).toBe(false)
+
+    expect(service.renameLayer('l2', 'Sea').ok).toBe(true)
+    expect(service.moveLayer('l2', 0).ok).toBe(true)
+    expect(service.getSnapshot().document.layers.map((l) => l.name)).toEqual(['Sea', 'Layer 1'])
+
+    service.undo()
+    service.undo()
+    expect(service.getSnapshot().document.layers.map((l) => l.name)).toEqual(['Layer 1', 'Sky'])
+  })
+
+  it('setLayerVisible: changes the document with dirty "all" and no history', () => {
+    const service = makeService()
+    const before = service.getSnapshot()
+
+    expect(service.setLayerVisible('l1', false).ok).toBe(true)
+
+    const after = service.getSnapshot()
+    expect(after.document.layers[0]?.visible).toBe(false)
+    expect(after).toMatchObject({ dirty: 'all', revision: before.revision + 1, canUndo: false })
+    expect(service.setLayerVisible('ghost', false).ok).toBe(false)
+  })
+
+  it('undo and redo of a layers entry keep the current visibility of the layers', () => {
+    const service = makeService()
+    service.addLayer('B')
+    service.renameLayer('l1', 'Ground')
+    service.setLayerVisible('l2', false)
+
+    expect(service.undo()).toBe(true)
+    expect(service.getSnapshot().document.layers.map((l) => [l.name, l.visible])).toEqual([
+      ['Layer 1', true],
+      ['B', false],
+    ])
+    expect(service.redo()).toBe(true)
+    expect(service.getSnapshot().document.layers.map((l) => [l.name, l.visible])).toEqual([
+      ['Ground', true],
+      ['B', false],
+    ])
+  })
+
+  it('undo of deleteLayer keeps the current visibility of the other layers', () => {
+    const service = makeService()
+    service.addLayer('B')
+    service.deleteLayer('l2')
+    service.setLayerVisible('l1', false)
+
+    expect(service.undo()).toBe(true)
+
+    expect(service.getSnapshot().document.layers.map((l) => [l.id, l.visible])).toEqual([
+      ['l1', false],
+      ['l2', true],
+    ])
+  })
+
+  // -- Color and palette --
+
+  it('setActiveColor: stores lowercase #rrggbbaa and rejects a bad hex', () => {
+    const service = makeService()
+
+    expect(service.setActiveColor('#FEABC5').ok).toBe(true)
+    expect(service.getSnapshot().activeColor).toBe('#feabc5ff')
+
+    const before = service.getSnapshot()
+    expect(service.setActiveColor('#ggg000').ok).toBe(false)
+    expect(service.getSnapshot()).toBe(before)
+  })
+
+  it('palette: no duplicates, removes colors, rejects a bad hex', () => {
+    const service = makeService()
+
+    expect(service.addPaletteColor('#FF0000').ok).toBe(true)
+    expect(service.addPaletteColor('#ff0000ff').ok).toBe(false)
+    expect(service.addPaletteColor('red').ok).toBe(false)
+    expect(service.addPaletteColor('#00ff00').ok).toBe(true)
+    service.removePaletteColor('#FF0000')
+
+    expect(service.getSnapshot().document.palette).toEqual(['#00ff00ff'])
+  })
+
+  // -- Documents --
+
+  it('newDocument: validates the size and resets the history', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }], 'user')
+
+    expect(service.newDocument(257, 10).ok).toBe(false)
+    expect(service.newDocument(0, 10).ok).toBe(false)
+    expect(service.newDocument(16, 24).ok).toBe(true)
+
+    const state = service.getSnapshot()
+    expect(state.document).toMatchObject({ width: 16, height: 24 })
+    expect(state.document.layers.map((l) => l.name)).toEqual(['Layer 1'])
+    expect(state).toMatchObject({ canUndo: false, canRedo: false, dirty: 'all' })
+    expect(service.undo()).toBe(false)
+  })
+
+  it('openDocument: replaces the document, activates the top layer and resets the history', () => {
+    const service = makeService()
+    service.addLayer()
+    const other = createEditorService(makeDeps(), { width: 4, height: 2 })
+    other.addLayer('Top')
+
+    service.openDocument(other.getSnapshot().document)
+
+    const state = service.getSnapshot()
+    expect(state.document.width).toBe(4)
+    expect(state.activeLayerId).toBe('l2')
+    expect(state).toMatchObject({ canUndo: false, dirty: 'all' })
+  })
+
+  it('newDocument: stamps modifiedAt with now and bumps the revision', () => {
+    const service = makeService()
+    const before = service.getSnapshot()
+
+    service.newDocument(16, 16)
+
+    const after = service.getSnapshot()
+    expect(after.document.modifiedAt).not.toBe(before.document.modifiedAt)
+    expect(after.document.modifiedAt).toMatch(/^2026-11-28T10:00:\d\d\.000Z$/)
+    expect(after).toMatchObject({ revision: before.revision + 1, dirty: 'all' })
+  })
+
+  it('openDocument: keeps the modifiedAt of the file and bumps the revision', () => {
+    const service = makeService()
+    const before = service.getSnapshot()
+    const file = { ...before.document, modifiedAt: '2026-01-15T08:30:00.000Z' }
+
+    service.openDocument(file)
+
+    const after = service.getSnapshot()
+    expect(after.document.modifiedAt).toBe('2026-01-15T08:30:00.000Z')
+    expect(after).toMatchObject({ revision: before.revision + 1, dirty: 'all' })
+  })
+
+  // -- Queries --
+
+  it('getDocumentInfo: returns size, time, palette and layer summaries', () => {
+    const service = makeService()
+    service.addPaletteColor('#123456')
+
+    expect(service.getDocumentInfo()).toEqual({
+      width: 8,
+      height: 8,
+      modifiedAt: service.getSnapshot().document.modifiedAt,
+      palette: ['#123456ff'],
+      layers: [{ id: 'l1', name: 'Layer 1', visible: true }],
+    })
+  })
+
+  it('getRegion: returns rows of lowercase #rrggbbaa', () => {
+    const service = makeService()
+    service.applyOps(
+      [{ op: 'pixels', layer: 'l1', color: '#FEABC5', points: [{ x: 2, y: 3 }] }],
+      'ai',
+    )
+
+    const result = service.getRegion({ layer: 'l1', x: 1, y: 3, w: 2, h: 1 })
+
+    expect(result).toEqual({ ok: true, value: [['#00000000', '#feabc5ff']] })
+  })
+
+  it('getRegion: out of bounds or unknown layer is an error', () => {
+    const service = makeService()
+
+    expect(service.getRegion({ layer: 'l1', x: 7, y: 0, w: 2, h: 1 }).ok).toBe(false)
+    expect(service.getRegion({ layer: 'l1', x: 0, y: 6, w: 1, h: 3 }).ok).toBe(false)
+    expect(service.getRegion({ layer: 'constructor', x: 0, y: 0, w: 1, h: 1 }).ok).toBe(false)
+  })
+})

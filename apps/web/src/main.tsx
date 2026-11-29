@@ -1,0 +1,66 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { App } from './App.tsx'
+import { createIndexedDbStore } from './modules/document/document.public.ts'
+import {
+  createEditorService,
+  type DocumentStore,
+  type EditorDeps,
+  type EditorService,
+  type StoreLoadResult,
+} from './modules/editor/editor.public.ts'
+import { EditorProvider } from './modules/editor/interface/EditorContext.tsx'
+import './styles.css'
+
+const AUTOSAVE_UNAVAILABLE = 'Autosave is not available'
+// Layer ids allow 12 lowercase hex chars; the first 12 of a UUID are all random.
+const newShortId = (): string => crypto.randomUUID().replaceAll('-', '').slice(0, 12)
+
+export type Restored = { service: EditorService; startupWarning: string | null }
+
+// Load first: a store is given to the service only if load() resolved, so a failed
+// load can never let autosave overwrite the saved drawing.
+export const restoreEditor = async (
+  store: DocumentStore,
+  deps: Omit<EditorDeps, 'store'>,
+): Promise<Restored> => {
+  let result: StoreLoadResult
+  try {
+    result = await store.load()
+  } catch {
+    // No IndexedDB or it failed to open: the user still gets a new document.
+    return { service: createEditorService(deps), startupWarning: AUTOSAVE_UNAVAILABLE }
+  }
+  const service = createEditorService({ ...deps, store })
+  if (result.status === 'ok') service.openDocument(result.document)
+  return {
+    service,
+    startupWarning:
+      result.status === 'corrupt'
+        ? `The saved drawing could not be restored: ${result.message}`
+        : null,
+  }
+}
+
+const start = async (root: HTMLElement): Promise<void> => {
+  // Restore before the first render: input on a blank canvas would autosave over the drawing.
+  const { service, startupWarning } = await restoreEditor(createIndexedDbStore(), {
+    now: () => new Date(),
+    newId: newShortId,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => {
+      if (typeof handle === 'number') clearTimeout(handle)
+    },
+  })
+
+  createRoot(root).render(
+    <StrictMode>
+      <EditorProvider service={service}>
+        <App startupWarning={startupWarning} />
+      </EditorProvider>
+    </StrictMode>,
+  )
+}
+
+const root = document.getElementById('root')
+if (root) void start(root)
