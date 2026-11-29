@@ -6,13 +6,14 @@
 }
 
 .connect-ai__btn {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
   color: var(--color-text);
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition: var(--transition-color);
@@ -20,35 +21,72 @@
 
 .connect-ai__btn:hover {
   background: var(--color-surface-2);
-  border-color: var(--color-text-muted);
 }
 
-.connect-ai__btn:active {
-  transform: var(--transform-press);
+.connect-ai__btn--primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.connect-ai__btn--primary:hover {
+  background: var(--color-accent-hover);
 }
 
 .connect-ai__badge {
-  padding: var(--space-1) var(--space-2);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
   font-size: var(--font-size-label);
   white-space: nowrap;
 }
 
 .connect-ai__badge--connected {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
+  color: var(--color-text);
 }
 
-.connect-ai__badge--connecting,
-.connect-ai__badge--replaced {
-  border-color: var(--color-warning);
-  color: var(--color-warning);
+.connect-ai__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-border-strong);
 }
 
-.connect-ai__badge--error {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
+.connect-ai__badge--connecting .connect-ai__dot {
+  background: var(--color-warning);
+  animation: connect-ai-pulse 1.6s ease-in-out infinite;
+}
+
+.connect-ai__badge--connected .connect-ai__dot {
+  background: var(--color-success);
+}
+
+.connect-ai__badge--replaced .connect-ai__dot,
+.connect-ai__badge--error .connect-ai__dot {
+  background: var(--color-danger);
+}
+
+@keyframes connect-ai-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connect-ai__btn {
+    transition: none;
+  }
+
+  .connect-ai__badge--connecting .connect-ai__dot {
+    animation: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .connect-ai__btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .connect-ai__help {
@@ -60,10 +98,11 @@
   max-height: calc(100dvh - var(--size-toolbar) - 2 * var(--space-3));
   overflow-y: auto;
   margin-top: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-4);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-surface);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-pop);
   font-size: var(--font-size-label);
 }
 
@@ -76,8 +115,9 @@
   margin-bottom: var(--space-2);
   padding: var(--space-2);
   border-radius: var(--radius-sm);
-  background: var(--color-bg);
+  background: var(--color-surface);
   font-family: var(--font-mono);
+  font-size: var(--font-size-min);
   overflow-wrap: anywhere;
 }
 
