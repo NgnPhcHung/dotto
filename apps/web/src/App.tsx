@@ -14,7 +14,6 @@ export function App({ startupWarning }: AppProps): JSX.Element {
 
   return (
     <div className="app">
-      <h1 className="visually-hidden">Pixel Drawer</h1>
       {warning !== null && (
         <div role="alert" className="app__banner">
           <span>{warning}</span>
@@ -24,6 +23,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         </div>
       )}
       <header className="app__toolbar">
+        <h1 className="app__wordmark">Pixel Drawer</h1>
         <Toolbar />
         <ConnectAiButton />
       </header>

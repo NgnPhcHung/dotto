@@ -65,6 +65,9 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
       }
       ctx.stroke()
     }
+    ctx.strokeStyle = 'rgba(17,17,17,0.12)'
+    ctx.lineWidth = 1
+    ctx.strokeRect(panX - 0.5, panY - 0.5, w + 1, h + 1)
   }
 
   return {

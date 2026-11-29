@@ -141,12 +141,17 @@ export function ConnectAiButton(): JSX.Element {
         }
       }}
     >
-      <button type="button" className="connect-ai__btn" onClick={toggleConnection}>
-        {live ? 'Disconnect AI' : 'Connect AI'}
-      </button>
       <span aria-live="polite" className={`connect-ai__badge connect-ai__badge--${status}`}>
+        <span className="connect-ai__dot" aria-hidden="true" />
         {label}
       </span>
+      <button
+        type="button"
+        className={live ? 'connect-ai__btn' : 'connect-ai__btn connect-ai__btn--primary'}
+        onClick={toggleConnection}
+      >
+        {live ? 'Disconnect AI' : 'Connect AI'}
+      </button>
       <button
         ref={helpButton}
         type="button"
