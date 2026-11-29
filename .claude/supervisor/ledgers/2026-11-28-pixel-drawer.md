@@ -265,23 +265,61 @@
     - AC: tests for both sources
     - Station: apps/web/src/modules/editor/application/editor.service.ts, a new or existing editor.*.test.ts in application/
     - Pass: supervisor check (1 pt): 3-line diff read; user tests seen failing first; ai stays strict (test); editor 111/111; biome clean. Far-coordinate note dropped: CanvasView points come from pointer events in the window (zoom >= 1)
-- T11 · Panels · in progress · 8 pt
+- T11 · Panels · done · 8 pt
   - Priority: normal
   - AC: toolbar, palette, layers, Connect AI tests pass
-  - T11.1 · Toolbar and palette · in review · 5 pt
+  - T11.1 · Toolbar and palette · done · 5 pt
     - AC: plan T11.1 (tools + shortcuts, undo/redo, New dialog 1-256, Open/Save JSON, Export PNG scales, palette color + alpha + swatches) and its tests
     - Station: apps/web/src/modules/editor/interface/{Toolbar,PalettePanel,NewDocumentDialog}* (incl. own .css), editor/interface/icons.tsx
     - Depends: T10.1, T6.2, T7.1
     - Worker report: all AC met, 22 tests (5 seen failing first); "dirty" for New dialog = canUndo (EditorState has no doc-dirty flag); no focus trap
-  - T11.2 · Layers and Connect AI · in review · 3 pt
+    - Pass: FAIL; M1 danger text 4.16:1; M2 keyboard/dialog AC untested (9 mutants survive); M3 aria-modal without focus trap, shortcuts reach the canvas behind the dialog -> B11.4; S1 dirty=canUndo misses reload/open/undo-all, S2 unhandled export rejection, N2 MAX_SIDE dup, N3 add-color silent no-op, N5 Enter does nothing -> B11.5; dropped: N1 two quick opens (the file picker is modal), N4 size token, e.code layouts
+  - B11.4 · Toolbar a11y and tests · done · 3 pt · blocks T11.1
+    - AC: --color-danger #f87171 (>= 4.5:1 on surface and surface-2); dialog keeps Tab/Shift+Tab inside; Toolbar shortcuts off while the New dialog is open; tests kill: typing-target guard, undo/redo swap, preventDefault, undo disabled, Escape, focus return, tool click, color input follows state
+    - Station: Toolbar.tsx, Toolbar.test.tsx, NewDocumentDialog.tsx, NewDocumentDialog.test.tsx, PalettePanel.tsx, PalettePanel.test.tsx, toolbar.css, new-document-dialog.css, palette-panel.css (editor/interface/), apps/web/src/styles.css (--color-danger only)
+    - Worker report: all AC met; danger 5.66 / 4.83; onKeyDown trap; 11 mutants killed (typing-guard test fixed after a first survivor); 36 tests
+  - B11.5 · Toolbar small fixes · done · 1 pt · blocks T11.1
+    - AC: replace note always shown (dirty prop removed); Save/Export rejections show an error; LIMITS.maxSide replaces MAX_SIDE; add-color disabled when the color is in the palette; Enter in the dialog creates (form submit); no aria-label on the hidden file input
+    - Station: same as B11.4 (same worker)
+    - Worker report: all AC met; Save/Export via a run helper; form noValidate (jsdom blocks submit on range); Export PNG failure untested (one test asked)
+    - Pass (B11.4 + B11.5): PASS, all 10 AC met; danger 5.66 on surface; Should fix: focus leaks after a mouse click in the dialog, Cancel type=submit / Ctrl+R preventDefault / Export rejection untested; Nice: trap preventDefault unasserted, stale alert after a good Save -> B11.8; dropped: focus return after Create, submit preventDefault (jsdom only logs)
+  - B11.8 · Dialog focus and tests · done · 1 pt · blocks T11.1
+    - AC: a click on the dialog padding or the backdrop never moves focus out (Tab stays inside, Escape still works); tests: Cancel does not call onCreate, Ctrl+R keyDown not prevented, Export PNG rejection shows the alert, trap Tab is prevented; a good Save clears an old alert
+    - Station: editor/interface/Toolbar.tsx, Toolbar.test.tsx, NewDocumentDialog.tsx, NewDocumentDialog.test.tsx, new-document-dialog.css
+    - Worker report: option (a) onMouseDown preventDefault on backdrop + box (jsdom cannot show the focus move; test asserts default prevented); 7 mutants killed; Save clears the alert; 51 tests
+    - Pass: supervisor check (deviation): code read (keepFocus 4 lines, run helper 3 lines); mutation (backdrop handler removed) killed, file restored (cmp)
+  - T11.2 · Layers and Connect AI · done · 3 pt
     - AC: plan T11.2 (layer list, rename, hide/show, move, add <= 8, delete >= 1; status badge 5 states, connect/disconnect, help popover with T0.1 text + pnpm -s command) and its tests
     - Station: apps/web/src/modules/editor/interface/LayersPanel* (incl. own .css), apps/web/src/modules/mcp/interface/
     - Depends: T10.1, T9.1, T0.1
     - Worker report: AC met; depcruise fails: ConnectAiButton imports editor/interface/EditorContext by path (needs editor.public export) -> B11.3
-  - B11.3 · Editor context via public · in review · 1 pt · blocks T11.2
+  - B11.3 · Editor context via public · done · 1 pt · blocks T11.2
     - AC: editor.public.ts exports EditorProvider, useEditorService; mcp/interface imports only via editor.public.ts; depcruise 0; layers-panel.css formatted (lint 0)
     - Station: apps/web/src/modules/editor/editor.public.ts, T11.2 station
     - Worker report: one export line; imports via editor.public; depcruise 0, lint 0, 45 tests, typecheck ok
+    - Pass: met (depcruise 0, no cycle, imports via editor.public.ts)
+  - T11.2 pass: FAIL; M1 error badge 4.16:1 -> fixed by B11.4 (--color-danger), re-check; S1 no keyboard rename, S2 >32-char name silently rejected, S3 6 behaviours untested, N1 cleanup order, N3 hard-coded port, ponytail (indexOf, EYE_OFF path, 32 in 3 places) -> B11.6; local Icon duplicates icons.tsx -> B11.7; dropped: N2 label + aria-pressed (brief asked for both)
+  - B11.6 · Layers and Connect fixes · done · 2 pt · blocks T11.2
+    - AC: F2 on the name opens rename (aria-keyshortcuts + title hint); LIMITS.maxLayerName = 32 used by contract schema, editor.service and input maxLength; tests: up moves, blur saves, aria-pressed flips, Escape closes help + focus back, down disabled at bottom, click sets aria-current (each kills a mutant); cleanup disconnects before unsubscribe; help port from env.mcpUrl; last - i instead of indexOf; EYE_OFF 2.7/3.8
+    - Station: LayersPanel.tsx, LayersPanel.test.tsx, layers-panel.css (editor/interface/), mcp/interface/ConnectAiButton.tsx, ConnectAiButton.test.tsx, connect-ai.css, packages/contract/src/limits.ts, document.schema.ts, editor/application/editor.service.ts (MAX_LAYER_NAME only)
+    - Worker report: all AC met; 7 mutants killed; cleanup swap untested (not asked); 175 web + 24 contract tests
+    - Pass: PASS; badge 5.66:1 (old M1 closed); 12 mutants killed; Should fix: move-down click untested, focus lost after keyboard rename; Nice: web env allows ports < 1024 (server needs 1024+), setStatus after subscribe -> B11.9; dropped: eye icon swap test (label test covers state)
+  - B11.7 · Shared Icon component · done · 1 pt · blocks T11.2
+    - AC: icons.tsx exports one Icon (size prop if needed); LayersPanel uses it, local Icon removed; visuals unchanged (18px stays 18px)
+    - Station: editor/interface/icons.tsx, LayersPanel.tsx
+    - Depends: B11.4, B11.6
+    - Worker report: Icon exported with size (default 20); 6 layer icons at 18 in icons.tsx; local Icon removed
+    - Pass: PASS; toolbar paths and attributes unchanged; all 19 icons used
+  - B11.9 · Rename focus and port · done · 2 pt · blocks T11.2
+    - AC: test clicking "Move layer down" (kills down = index + 1); after F2 rename + Enter/Escape focus returns to the name button (not on blur), tested; web env port 1024-65535 like the server, tested; ConnectAiButton sets status from bridge.getStatus() after subscribe
+    - Station: editor/interface/LayersPanel.tsx, LayersPanel.test.tsx, icons.tsx, mcp/interface/ConnectAiButton.tsx, apps/web/src/env.ts, env.test.ts
+    - Worker report: all AC met; 3 mutants killed (down, refocus, port 80); getStatus line untested; 85 tests
+    - Pass: PASS; 7/11 mutants killed; Should fix: edit state kept after the layer is deleted (Undo brings back the old draft) -> B11.10; Nice: ref-clear test -> B11.10; dropped: getStatus line test (needs a fake bridge, no effect today), cleanup order test (dev reload only)
+  - B11.10 · Stale rename after delete · done · 1 pt · blocks T11.2
+    - AC: if the layer under edit no longer exists, edit mode ends (no old draft comes back on Undo), tested; after Enter rename, focus on another input and an AI rename do not steal focus, tested
+    - Station: editor/interface/LayersPanel.tsx, LayersPanel.test.tsx
+    - Worker report: guard line in render; 2 tests; 2 mutants killed (guard, ref clear)
+    - Pass: supervisor check (deviation): 1-line guard read; mutation (guard removed) killed, file restored (cmp); full gates green (web 233 + known B6.5 fail, contract 24, mcp 31, typecheck, lint, depcruise)
 
 ## Delivery
 
