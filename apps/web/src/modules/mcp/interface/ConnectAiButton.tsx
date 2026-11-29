@@ -22,6 +22,7 @@ const LABELS: Record<BridgeStatus, string> = {
   error: 'Could not reach the helper app',
 }
 const RELAY_ERROR_LABEL = 'Lost the link to the AI. Try again.'
+const RELAY_WAITING_LABEL = 'Waiting for AI'
 
 const COPY_LABELS: Record<CopyState, string> = {
   idle: 'Copy link',
@@ -114,7 +115,11 @@ export function ConnectAiButton(): JSX.Element {
   }, [mode, service, token])
 
   const live = status === 'connecting' || status === 'connected'
-  const label = mode === 'relay' && status === 'error' ? RELAY_ERROR_LABEL : LABELS[status]
+  const relayLabels: Partial<Record<BridgeStatus, string>> = {
+    error: RELAY_ERROR_LABEL,
+    connecting: RELAY_WAITING_LABEL,
+  }
+  const label = (mode === 'relay' ? relayLabels[status] : undefined) ?? LABELS[status]
 
   const toggleConnection = (): void => {
     if (live) {

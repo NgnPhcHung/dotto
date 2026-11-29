@@ -91,7 +91,8 @@ describe('ConnectAiButton', () => {
     const link = screen.getByText(/\/api\/mcp\/[0-9a-f]{32}$/).textContent ?? ''
     fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
 
-    expect(screen.getByText('AI connected')).toBeTruthy()
+    expect(screen.getByText('Waiting for AI')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Disconnect AI' })).toBeTruthy()
     expect(link).toBe(
       `${window.location.origin}/api/mcp/${localStorage.getItem('pixel-drawer.relay-token')}`,
     )
