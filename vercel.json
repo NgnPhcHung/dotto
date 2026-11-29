@@ -3,7 +3,7 @@
   "buildCommand": "pnpm --filter web build && pnpm build:api",
   "outputDirectory": "apps/web/dist",
   "functions": { "api/**/*.js": { "maxDuration": 60 } },
-  "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
+  "rewrites": [{ "source": "/((?!api/|\\.well-known/).*)", "destination": "/index.html" }],
   "headers": [
     {
       "source": "/(.*)",
