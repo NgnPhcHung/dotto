@@ -17,7 +17,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
       {warning !== null && (
         <div role="alert" className="app__banner">
           <span>{warning}</span>
-          <button type="button" className="app__banner-dismiss" onClick={() => setWarning(null)}>
+          <button type="button" className="btn" onClick={() => setWarning(null)}>
             Dismiss
           </button>
         </div>
@@ -45,10 +45,10 @@ function StatusBar({ zoom }: { zoom: number }): JSX.Element {
 
   return (
     <footer className="app__status">
-      <span className="app__status-value">
+      <span>
         {doc.width} × {doc.height}
       </span>
-      <span className="app__status-value">{Math.round(zoom)}×</span>
+      <span>{Math.round(zoom)}×</span>
       <span aria-live="polite" className="app__status-warning">
         {saveError && 'Autosave failed'}
       </span>
