@@ -1,6 +1,6 @@
 import { type DocumentV1, DocumentV1Schema, LIMITS, VERSION } from '@pixel-drawer/contract'
 import { err, ok, type Result } from '../../../shared/result.ts'
-import type { EditorDocument, Layer } from '../../editor/editor.public.ts'
+import { type EditorDocument, type Layer, parseHex, toHex } from '../../editor/editor.public.ts'
 
 const CHUNK = 0x8000
 
@@ -98,7 +98,7 @@ export const fromDocumentV1 = async (input: unknown): Promise<Result<EditorDocum
     width: d.width,
     height: d.height,
     layers,
-    palette: [...new Set(d.palette.map((c) => c.toLowerCase()))],
+    palette: [...new Set(d.palette.map((c) => toHex(parseHex(c))))],
     modifiedAt: d.modifiedAt,
   })
 }
