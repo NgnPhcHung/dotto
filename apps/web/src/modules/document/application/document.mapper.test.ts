@@ -6,7 +6,7 @@ const doc = (): EditorDocument => ({
   width: 16,
   height: 16,
   modifiedAt: '2026-11-28T10:00:00.000Z',
-  palette: ['#ff0000', '#00ff0080'],
+  palette: ['#ff0000ff', '#00ff0080'],
   layers: ['a', 'b', 'c'].map((id, i) => ({
     id,
     name: `Layer ${id}`,
@@ -37,7 +37,12 @@ describe('document mapper', () => {
   it('lowercases and dedupes the palette', async () => {
     const v1 = { ...(await toDocumentV1(doc())), palette: ['#FF0000', '#ff0000', '#00FF00'] }
     const r = await fromDocumentV1(v1)
-    expect(r.ok && r.value.palette).toEqual(['#ff0000', '#00ff00'])
+    expect(r.ok && r.value.palette).toEqual(['#ff0000ff', '#00ff00ff'])
+  })
+  it('normalises palette colors to #rrggbbaa', async () => {
+    const v1 = { ...(await toDocumentV1(doc())), palette: ['#FF0000', '#ff0000ff', '#00ff00'] }
+    const r = await fromDocumentV1(v1)
+    expect(r.ok && r.value.palette).toEqual(['#ff0000ff', '#00ff00ff'])
   })
   it('rejects a newer version', async () => {
     const r = await fromDocumentV1({ version: 2 })
