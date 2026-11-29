@@ -9,18 +9,27 @@
   "scripts": {
     "lint": "biome check .",
     "format": "biome check --write .",
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
-    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck && tsc --noEmit -p api",
+    "test": "pnpm -r test && vitest run --dir api",
+    "build": "pnpm -r build && pnpm build:api",
+    "build:api": "esbuild api/_lib/handlers.ts --bundle --platform=node --format=esm --target=node24 --external:ioredis --external:@modelcontextprotocol/sdk --outfile=api/_lib/dist/handlers.js",
     "depcruise": "depcruise apps/web/src packages --config .dependency-cruiser.cjs",
     "prepare": "husky"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@lhci/cli": "^0.16.1",
+    "@types/node": "^26.6.11",
     "dependency-cruiser": "^18.9.0",
+    "esbuild": "^0.28.2",
     "husky": "^9.1.7",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@pixel-drawer/contract": "workspace:*",
+    "@pixel-drawer/mcp-server": "workspace:*",
+    "ioredis": "^6.1.0"
   }
 }
