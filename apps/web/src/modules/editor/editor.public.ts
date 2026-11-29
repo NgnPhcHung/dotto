@@ -24,3 +24,4 @@ export {
   type CanvasRenderer,
   createCanvasRenderer,
 } from './infrastructure/canvas-renderer.adapter.ts'
+export { EditorProvider, useEditorService } from './interface/EditorContext.tsx'

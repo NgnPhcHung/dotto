@@ -7,7 +7,7 @@ export const LayerIdSchema = z.string().regex(/^[a-z0-9]{1,12}$/)
 
 const LayerV1Schema = z.strictObject({
   id: LayerIdSchema,
-  name: z.string().min(1).max(32),
+  name: z.string().min(1).max(LIMITS.maxLayerName),
   visible: z.boolean(),
   data: z.base64().max(360_000),
 })
