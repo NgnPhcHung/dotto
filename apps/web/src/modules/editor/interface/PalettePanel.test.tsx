@@ -38,6 +38,16 @@ describe('PalettePanel', () => {
     expect(service.getSnapshot().activeColor).toBe('#00000080')
   })
 
+  it('marks the swatch of the active color as selected', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Add current color' }))
+    expect(
+      screen
+        .getByRole('button', { name: 'Use color #000000ff' })
+        .classList.contains('palette__pick--selected'),
+    ).toBe(true)
+  })
+
   it('disables Add when the color is already in the palette', () => {
     setup()
     const add = screen.getByRole('button', { name: 'Add current color' })

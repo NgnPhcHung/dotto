@@ -30,25 +30,28 @@ export function LayersPanel(): JSX.Element {
 
   return (
     <section aria-label="Layers" className="layers">
-      <div className="layers__actions">
-        <button
-          type="button"
-          className="layers__btn"
-          aria-label="Add layer"
-          disabled={doc.layers.length >= LIMITS.maxLayers}
-          onClick={() => service.addLayer()}
-        >
-          <PlusIcon />
-        </button>
-        <button
-          type="button"
-          className="layers__btn"
-          aria-label="Delete layer"
-          disabled={doc.layers.length <= 1}
-          onClick={() => service.deleteLayer(activeLayerId)}
-        >
-          <TrashIcon />
-        </button>
+      <div className="layers__head">
+        <h2 className="panel-heading">Layers</h2>
+        <div className="layers__actions">
+          <button
+            type="button"
+            className="layers__btn"
+            aria-label="Add layer"
+            disabled={doc.layers.length >= LIMITS.maxLayers}
+            onClick={() => service.addLayer()}
+          >
+            <PlusIcon />
+          </button>
+          <button
+            type="button"
+            className="layers__btn"
+            aria-label="Delete layer"
+            disabled={doc.layers.length <= 1}
+            onClick={() => service.deleteLayer(activeLayerId)}
+          >
+            <TrashIcon />
+          </button>
+        </div>
       </div>
       <ul className="layers__list">
         {layers.map((layer, i) => {
@@ -57,7 +60,13 @@ export function LayersPanel(): JSX.Element {
           return (
             <li
               key={layer.id}
-              className={active ? 'layers__row layers__row--active' : 'layers__row'}
+              className={[
+                'layers__row',
+                active && 'layers__row--active',
+                !layer.visible && 'layers__row--hidden',
+              ]
+                .filter(Boolean)
+                .join(' ')}
               aria-current={active ? 'true' : undefined}
             >
               <button
