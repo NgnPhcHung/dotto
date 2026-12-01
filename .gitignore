@@ -3,7 +3,7 @@ dist
 coverage
 .lighthouseci
 .vercel
-.claude/settings.local.json
+.claude/
 .env*
 graphify-out
 .DS_Store
