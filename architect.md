@@ -8,7 +8,7 @@ Pixel Drawer is a free pixel art editor that runs in the browser. A user draws o
 
 Goals (from the design spec):
 
-- Draw up to 256 x 256 pixels, with up to 8 layers.
+- Draw canvases with width and height each 1 to 2000 pixels, with up to 8 layers.
 - Save to a versioned JSON file, and autosave so a closed tab loses nothing.
 - Export an exact PNG with a scale factor.
 - Let an AI read regions and send draw batches. Each batch is one undo step.
@@ -84,7 +84,7 @@ Dependencies point inward. Not every module has all four folders.
 
 | Module | Layer | Key files | Responsibility |
 |---|---|---|---|
-| editor | domain | `domain/layer.ts`, `color.ts`, `patch.ts`, `history.ts`, `composite.ts`, `geometry.ts`, `tools/*.tool.ts` | Pixel model, patches, undo history, compositing, draw tools. |
+| editor | domain | `domain/layer.ts`, `color.ts`, `patch.ts`, `history.ts`, `composite.ts`, `geometry.ts`, `pixel-tiles.ts`, `tools/*.tool.ts` | Pixel model, sparse tile storage, patches, undo history, compositing, draw tools. |
 | editor | application | `application/editor.service.ts`, `editor.ports.ts` | `EditorService` (the single write path), ports `DocumentStore` and `Renderer`. |
 | editor | infrastructure | `infrastructure/canvas-renderer.adapter.ts`, `camera.ts` | Canvas drawing, zoom and pan. |
 | editor | interface | `interface/CanvasView.tsx`, `Toolbar.tsx`, `PalettePanel.tsx`, `LayersPanel.tsx`, `NewDocumentDialog.tsx`, `EditorContext.tsx`, `use-editor-state.ts` | React UI. |
@@ -124,13 +124,13 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 ## 5. Core domain design
 
-**Document and layers.** `EditorDocument` (`domain/layer.ts`) has `width`, `height`, `layers`, `palette` and `modifiedAt`. A `Layer` has `id`, `name`, `visible` and `pixels`, a flat `Uint8ClampedArray` of RGBA bytes (`width * height * 4`). Layer index 0 is the bottom. Default new document side is 32 (`DEFAULT_SIDE` in `editor.service.ts`).
+**Document and layers.** `EditorDocument` (`domain/layer.ts`) has `width`, `height`, `layers`, `palette` and `modifiedAt`. A `Layer` has `id`, `name`, `visible` and `pixels`, sparse 64x64 RGBA tiles (`PixelTiles`, `domain/pixel-tiles.ts`), allocated on first paint; unpainted pixels read as transparent. Layer index 0 is the bottom. Default new document side is 32 (`DEFAULT_SIDE` in `editor.service.ts`).
 
 **Pixels and color.** In domain code a color (`Rgba`) is one unsigned 32-bit number, `0xRRGGBBAA` (`domain/color.ts`). `parseHex` accepts `#rrggbb` (alpha becomes ff) or `#rrggbbaa` and throws on other input. `toHex` always writes `#rrggbbaa`. Erasing means writing `#00000000`.
 
 **Patches.** A `Patch` (`domain/patch.ts`) holds `layerId` and three typed arrays: `indices`, `before`, `after`. A `PatchBuilder` records the first value seen at each pixel and the last value written. `build()` drops pixels that did not change. `applyPatch` writes `after` (forward) or `before` (backward).
 
-**History.** `createHistory` (`domain/history.ts`) keeps an undo stack and a redo stack. An entry is either pixel patches or a layers snapshot. A new push clears the redo stack. The total size is capped at 64 MiB (the default argument); the oldest entries drop first.
+**History.** `createHistory` (`domain/history.ts`) keeps an undo stack and a redo stack. An entry is either pixel patches or a layers snapshot. A new push clears the redo stack. The total size is capped at 64 MiB (the default argument); the oldest entries drop first, but the newest entry always stays, even if it alone is over the cap.
 
 **One AI batch = one undo step, all-or-nothing.** In `editor.service.ts`, `applyOps` first closes any open stroke, then `runBatch` checks every op (`checkOps`). If any op has an error, it returns the errors and changes nothing. If all pass, it applies the ops, builds one patch per layer, and pushes one history entry (labelled `AI · <n> ops` for the AI). Ops in one batch see the earlier ops (a fill sees earlier pixels).
 
@@ -242,16 +242,16 @@ An empty poll (204) does not change the status. The code comment says an empty p
 
 | Limit | Value |
 |---|---|
-| `maxSide` | 256 |
+| `maxSide` | 2000 |
 | `maxLayers` | 8 |
 | `maxLayerName` | 32 |
 | `maxPalette` | 256 |
 | `maxOps` | 1,000 |
 | `maxPointsPerBatch` | 65,536 |
 | `maxRegionSide` | 64 |
-| `maxFileBytes` | 10,000,000 |
+| `maxFileBytes` | 180,000,000 |
 
-Other caps in code: reply and WebSocket payload 2 MiB; layer `data` max 360,000 characters (`document.schema.ts`); layer id `^[a-z0-9]{1,12}$`; colors `#rrggbb` or `#rrggbbaa`. Schemas use `strictObject`, so unknown keys are rejected.
+Other caps in code: reply and WebSocket payload 2 MiB; layer `data` max 21,400,000 characters (`document.schema.ts`); file max 180 MB (180,000,000 bytes) (`packages/contract/src/limits.ts`); layer id `^[a-z0-9]{1,12}$`; colors `#rrggbb` or `#rrggbbaa`. Schemas use `strictObject`, so unknown keys are rejected.
 
 **Security.**
 
@@ -301,7 +301,7 @@ Other caps in code: reply and WebSocket payload 2 MiB; layer `data` max 360,000 
 - One tab per token in practice: the queue is shared by all tabs with the same token, so which tab gets a call is not defined by the code. The `localStorage` token is the same for tabs of the same browser. (Local mode does replace the older tab, code 4001.)
 - Local helper: 10 s call timeout; one tab at a time.
 - No rate limit: a search of `api/`, `apps/` and `packages/` source found no rate-limit code. Anyone with the token can send calls.
-- Limits from section 7 apply: 1,000 ops and 65,536 points per batch, regions up to 64 x 64, up to 8 layers, 256 x 256 pixels.
+- Limits from section 7 apply: 1,000 ops and 65,536 points per batch, regions up to 64 x 64, up to 8 layers, width and height each 1 to 2000 pixels.
 - Reply bodies over 2 MiB are rejected with 413.
 - Undo history is capped at 64 MiB, so very old steps can be lost.
 - If the browser blocks `localStorage`, the relay token is new on each page load (`loadRelayToken`).

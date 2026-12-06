@@ -15,15 +15,20 @@ const submit = (w: string, h: string) => {
 }
 
 describe('NewDocumentDialog', () => {
-  it('rejects 0 and 257', () => {
+  it('rejects 0 and 2001', () => {
     expect(submit('0', '16')).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('from 1 to 2000')
     cleanup()
-    expect(submit('16', '257')).not.toHaveBeenCalled()
+    expect(submit('16', '2001')).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toContain('from 1 to 2000')
   })
 
   it('accepts 256', () => {
     expect(submit('256', '256')).toHaveBeenCalledWith(256, 256)
+  })
+
+  it('accepts 2000 x 200', () => {
+    expect(submit('2000', '200')).toHaveBeenCalledWith(2000, 200)
   })
 
   it('always shows the replace note', () => {

@@ -11,6 +11,21 @@ export type CanvasRenderer = Renderer & {
 
 const GRID_MIN_ZOOM = 8
 const CHECK = 8
+const CHUNK = 256
+
+export const chunkRect = (rect: Rect): Rect[] => {
+  const out: Rect[] = []
+  for (let y = rect.y; y < rect.y + rect.h; ) {
+    const h = Math.min(CHUNK - (y % CHUNK), rect.y + rect.h - y)
+    for (let x = rect.x; x < rect.x + rect.w; ) {
+      const w = Math.min(CHUNK - (x % CHUNK), rect.x + rect.w - x)
+      out.push({ x, y, w, h })
+      x += w
+    }
+    y += h
+  }
+  return out
+}
 
 export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer => {
   const ctx = canvas.getContext('2d')
@@ -55,13 +70,17 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
       ctx.lineWidth = 1 / dpr
       ctx.beginPath()
       const o = 0.5 / dpr
-      for (let x = 0; x <= doc.width; x++) {
-        ctx.moveTo(panX + x * zoom + o, panY)
-        ctx.lineTo(panX + x * zoom + o, panY + h)
+      const x0 = Math.max(0, Math.floor(-panX / zoom))
+      const x1 = Math.min(doc.width, Math.ceil((cssW - panX) / zoom))
+      const y0 = Math.max(0, Math.floor(-panY / zoom))
+      const y1 = Math.min(doc.height, Math.ceil((cssH - panY) / zoom))
+      for (let x = x0; x <= x1; x++) {
+        ctx.moveTo(panX + x * zoom + o, panY + y0 * zoom)
+        ctx.lineTo(panX + x * zoom + o, panY + y1 * zoom)
       }
-      for (let y = 0; y <= doc.height; y++) {
-        ctx.moveTo(panX, panY + y * zoom + o)
-        ctx.lineTo(panX + w, panY + y * zoom + o)
+      for (let y = y0; y <= y1; y++) {
+        ctx.moveTo(panX + x0 * zoom, panY + y * zoom + o)
+        ctx.lineTo(panX + x1 * zoom, panY + y * zoom + o)
       }
       ctx.stroke()
     }
@@ -83,9 +102,11 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
         dirty === 'all' || resized ? { x: 0, y: 0, w: next.width, h: next.height } : dirty
       const offCtx = offscreen.getContext('2d')
       if (offCtx) {
-        const image = offCtx.createImageData(rect.w, rect.h)
-        image.data.set(compositeLayers(next, rect))
-        offCtx.putImageData(image, rect.x, rect.y)
+        for (const chunk of chunkRect(rect)) {
+          const image = offCtx.createImageData(chunk.w, chunk.h)
+          image.data.set(compositeLayers(next, chunk))
+          offCtx.putImageData(image, chunk.x, chunk.y)
+        }
       }
       draw()
     },

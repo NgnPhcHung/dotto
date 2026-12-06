@@ -9,7 +9,7 @@ const LayerV1Schema = z.strictObject({
   id: LayerIdSchema,
   name: z.string().min(1).max(LIMITS.maxLayerName),
   visible: z.boolean(),
-  data: z.base64().max(360_000),
+  data: z.base64().max(21_400_000),
 })
 
 export const DocumentV1Schema = z

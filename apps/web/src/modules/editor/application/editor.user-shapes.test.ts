@@ -1,6 +1,6 @@
 import type { Op } from '@pixel-drawer/contract'
 import { describe, expect, it } from 'vitest'
-import { readPixel } from '../domain/layer.ts'
+import { readPixel } from '../domain/pixel-tiles.ts'
 import { createEditorService } from './editor.service.ts'
 
 const make = () => {
@@ -21,7 +21,7 @@ const layerOf = (s: ReturnType<typeof make>) => {
   return layer
 }
 const painted = (s: ReturnType<typeof make>, x: number, y: number) =>
-  readPixel(layerOf(s), 4, x, y) !== 0
+  readPixel(layerOf(s).pixels, x, y) !== 0
 
 const rect = (layer: string): Op => ({
   op: 'rect',

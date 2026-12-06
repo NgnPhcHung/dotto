@@ -2,7 +2,7 @@
 import 'vitest-canvas-mock'
 import { describe, expect, it, vi } from 'vitest'
 import { createLayer } from '../domain/layer.ts'
-import { createCanvasRenderer } from './canvas-renderer.adapter.ts'
+import { chunkRect, createCanvasRenderer } from './canvas-renderer.adapter.ts'
 
 const doc = {
   width: 16,
@@ -81,5 +81,28 @@ describe('canvas renderer', () => {
     expect(stroke).not.toHaveBeenCalled()
     renderer.setCamera({ zoom: 8, panX: 0, panY: 0 })
     expect(stroke).toHaveBeenCalledTimes(1)
+  })
+
+  it('draws only grid lines inside the viewport on a 2000x2000 doc', () => {
+    const big = { ...doc, width: 2000, height: 2000, layers: [createLayer('a', 'A', 2000, 2000)] }
+    const { renderer, ctx } = setup()
+    renderer.render(big, 'all')
+    const move = vi.spyOn(ctx, 'moveTo')
+    renderer.setCamera({ zoom: 8, panX: 0, panY: 0 })
+    expect(move.mock.calls.length).toBeLessThan(100)
+  })
+})
+
+describe('chunkRect', () => {
+  it('splits into tile-aligned chunks of at most 256x256 covering the rect', () => {
+    const chunks = chunkRect({ x: 0, y: 0, w: 2000, h: 2000 })
+    expect(chunks).toHaveLength(64)
+    expect(chunks.every((c) => c.w <= 256 && c.h <= 256)).toBe(true)
+    expect(chunks.reduce((n, c) => n + c.w * c.h, 0)).toBe(2000 * 2000)
+    const odd = chunkRect({ x: 250, y: 3, w: 10, h: 2 })
+    expect(odd).toEqual([
+      { x: 250, y: 3, w: 6, h: 2 },
+      { x: 256, y: 3, w: 4, h: 2 },
+    ])
   })
 })

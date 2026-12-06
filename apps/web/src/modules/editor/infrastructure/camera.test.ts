@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitCamera, MAX_ZOOM, MIN_ZOOM, screenToDoc, zoomAt } from './camera.ts'
+import { fitCamera, MAX_ZOOM, MIN_ZOOM, screenToDoc, wheelZoomFactor, zoomAt } from './camera.ts'
 
 const docPoint = (cam: { zoom: number; panX: number; panY: number }, sx: number, sy: number) => ({
   x: (sx - cam.panX) / cam.zoom,
@@ -40,5 +40,30 @@ describe('camera', () => {
     expect(cam.zoom).toBe(4)
     expect(cam.panX).toBe(18)
     expect(cam.panY).toBe(3)
+  })
+
+  it('fitCamera uses power-of-two zoom below 1 and fits 2000x200', () => {
+    const cam = fitCamera(2000, 200, 900, 600)
+    expect(cam.zoom).toBe(0.25)
+    expect(2000 * cam.zoom).toBeLessThanOrEqual(900)
+    expect(fitCamera(100000, 100000, 100, 100).zoom).toBe(MIN_ZOOM)
+  })
+
+  it('wheel steps halve/double below 1 and cross 1 both ways', () => {
+    expect(wheelZoomFactor(0.25, -1)).toBe(2)
+    expect(wheelZoomFactor(0.25, 1)).toBe(0.5)
+    expect(wheelZoomFactor(MIN_ZOOM, 1)).toBe(1)
+    expect(wheelZoomFactor(0.5, -1) * 0.5).toBe(1)
+    expect(wheelZoomFactor(1, 1) * 1).toBe(0.5)
+    expect(wheelZoomFactor(4, -1) * 4).toBe(5)
+  })
+
+  it('screenToDoc is right with fractional zoom', () => {
+    expect(
+      screenToDoc({ zoom: 0.25, panX: 10, panY: 0 }, 10 + 7 * 0.25 + 0.1, 2 * 0.25 + 0.1),
+    ).toEqual({
+      x: 7,
+      y: 2,
+    })
   })
 })

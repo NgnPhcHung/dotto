@@ -10,7 +10,7 @@ import { err, ok, type Result } from '../../../shared/result.ts'
 import { parseHex, type Rgba, toHex } from '../domain/color.ts'
 import { inBounds, type Point, type Rect, unionRect } from '../domain/geometry.ts'
 import { createHistory, type HistoryEntry, type LayersSnapshot } from '../domain/history.ts'
-import { createLayer, type EditorDocument, type Layer, readPixel } from '../domain/layer.ts'
+import { createLayer, type EditorDocument, type Layer } from '../domain/layer.ts'
 import {
   applyPatch,
   createPatchBuilder,
@@ -18,6 +18,7 @@ import {
   type PatchBuilder,
   patchBounds,
 } from '../domain/patch.ts'
+import { readPixel, writePixel } from '../domain/pixel-tiles.ts'
 import { fillTool } from '../domain/tools/fill.tool.ts'
 import { linePoints, lineTool } from '../domain/tools/line.tool.ts'
 import { pencilTool } from '../domain/tools/pencil.tool.ts'
@@ -437,11 +438,7 @@ export const createEditorService = (
     for (const p of linePoints(from, to)) {
       if (!inBounds(doc.width, doc.height, p)) continue
       builder.set(p.x, p.y, color)
-      const o = (p.y * doc.width + p.x) * 4
-      layer.pixels[o] = color >>> 24
-      layer.pixels[o + 1] = (color >>> 16) & 0xff
-      layer.pixels[o + 2] = (color >>> 8) & 0xff
-      layer.pixels[o + 3] = color & 0xff
+      writePixel(layer.pixels, p.x, p.y, color)
       const r = { x: p.x, y: p.y, w: 1, h: 1 }
       bounds = bounds ? unionRect(bounds, r) : r
     }
@@ -475,7 +472,7 @@ export const createEditorService = (
   const pickColor = (p: Point): void => {
     const layer = findLayer(activeLayerId)
     if (!layer || !inBounds(doc.width, doc.height, p)) return
-    setActiveColor(toHex(readPixel(layer, doc.width, p.x, p.y)))
+    setActiveColor(toHex(readPixel(layer.pixels, p.x, p.y)))
   }
 
   const replay = (entry: HistoryEntry, direction: 'forward' | 'backward'): void => {
@@ -582,7 +579,7 @@ export const createEditorService = (
     if (!isRegionInside(doc, args)) return err('region is outside the canvas')
     const rows = Array.from({ length: args.h }, (_, r) =>
       Array.from({ length: args.w }, (_, c) =>
-        toHex(readPixel(layer, doc.width, args.x + c, args.y + r)),
+        toHex(readPixel(layer.pixels, args.x + c, args.y + r)),
       ),
     )
     return ok(rows)

@@ -1,7 +1,8 @@
 import type { Rgba } from '../color.ts'
 import { inBounds, type Point } from '../geometry.ts'
-import { type Layer, readPixel } from '../layer.ts'
+import type { Layer } from '../layer.ts'
 import { createPatchBuilder, type Patch } from '../patch.ts'
+import { readPixel } from '../pixel-tiles.ts'
 
 export const fillTool = (
   layer: Layer,
@@ -12,21 +13,22 @@ export const fillTool = (
   const pb = createPatchBuilder(layer, width, height)
   const { at, color } = args
   if (!inBounds(width, height, at)) return pb.build()
-  const target = readPixel(layer, width, at.x, at.y)
+  const target = readPixel(layer.pixels, at.x, at.y)
   if (target === color >>> 0) return pb.build()
-  const size = width * height
-  const seen = new Uint8Array(size)
-  // Each pixel is pushed at most once, so `size` slots are enough.
-  const stack = new Uint32Array(size)
-  let top = 0
+  // 1 bit per pixel; the stack grows with the filled area, not with the document.
+  const seen = new Uint8Array(Math.ceil((width * height) / 8))
+  const stack: number[] = []
   const visit = (j: number): void => {
-    if (seen[j] === 1) return
-    seen[j] = 1
-    if (readPixel(layer, width, j % width, (j - (j % width)) / width) === target) stack[top++] = j
+    const byte = j >>> 3
+    const bit = 1 << (j & 7)
+    const marks = seen[byte] ?? 0
+    if ((marks & bit) !== 0) return
+    seen[byte] = marks | bit
+    const x = j % width
+    if (readPixel(layer.pixels, x, (j - x) / width) === target) stack.push(j)
   }
   visit(at.y * width + at.x)
-  while (top > 0) {
-    const i = stack[--top] ?? 0
+  for (let i = stack.pop(); i !== undefined; i = stack.pop()) {
     const x = i % width
     const y = (i - x) / width
     pb.set(x, y, color)

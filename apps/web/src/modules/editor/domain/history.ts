@@ -1,5 +1,6 @@
 import type { Layer } from './layer.ts'
 import type { Patch } from './patch.ts'
+import { tileBytes } from './pixel-tiles.ts'
 
 export type LayersSnapshot = { readonly layers: readonly Layer[]; readonly activeLayerId: string }
 
@@ -25,7 +26,7 @@ const sizeOf = (entry: HistoryEntry): number => {
   const kept = new Set(entry.after.layers.map((l) => l.id))
   return entry.before.layers
     .filter((l) => !kept.has(l.id))
-    .reduce((sum, l) => sum + l.pixels.byteLength, 0)
+    .reduce((sum, l) => sum + tileBytes(l.pixels), 0)
 }
 
 export const createHistory = (maxBytes = 64 * 1024 * 1024): History => {
@@ -39,11 +40,8 @@ export const createHistory = (maxBytes = 64 * 1024 * 1024): History => {
       const size = sizeOf(entry)
       undos.push({ entry, size })
       total += size
-      while (total > maxBytes) {
-        const dropped = undos.shift()
-        if (!dropped) break
-        total -= dropped.size
-      }
+      // The newest entry always stays, even alone over the cap, so every action can be undone.
+      while (total > maxBytes && undos.length > 1) total -= undos.shift()?.size ?? 0
     },
     undo() {
       const item = undos.pop()

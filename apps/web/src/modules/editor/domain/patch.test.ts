@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createLayer } from './layer.ts'
 import { applyPatch, createPatchBuilder, patchBounds } from './patch.ts'
+import { readPixel, toDense, writePixel } from './pixel-tiles.ts'
 
 describe('patch', () => {
   it('skips out-of-bounds points', () => {
@@ -25,7 +26,7 @@ describe('patch', () => {
 
   it('sorts indices ascending with aligned values when most pixels are touched', () => {
     const layer = createLayer('a', 'A', 4, 4)
-    layer.pixels.set([0, 0, 0, 7], 7 * 4)
+    writePixel(layer.pixels, 3, 1, 0x00000007)
     const b = createPatchBuilder(layer, 4, 4)
     for (let i = 15; i >= 1; i--) b.set(i % 4, (i - (i % 4)) / 4, i)
     const p = b.build()
@@ -47,16 +48,16 @@ describe('patch', () => {
 
   it('forward then backward restores exact bytes', () => {
     const layer = createLayer('a', 'A', 4, 4)
-    const original = layer.pixels.slice()
+    const original = toDense(layer.pixels)
     const b = createPatchBuilder(layer, 4, 4)
     b.set(0, 0, 0xff0000ff)
     b.set(3, 3, 0x00ff00ff)
     const p = b.build()
     applyPatch(layer, p, 'forward')
-    expect(layer.pixels[0]).toBe(0xff)
-    expect(layer.pixels).not.toEqual(original)
+    expect(readPixel(layer.pixels, 0, 0)).toBe(0xff0000ff)
+    expect(toDense(layer.pixels)).not.toEqual(original)
     applyPatch(layer, p, 'backward')
-    expect(layer.pixels).toEqual(original)
+    expect(toDense(layer.pixels)).toEqual(original)
   })
 
   it('computes bounds', () => {
@@ -81,7 +82,7 @@ describe('patch', () => {
 
   it('painting the same opaque high-red color gives an empty patch', () => {
     const layer = createLayer('a', 'A', 2, 1)
-    layer.pixels.set([0xff, 0x00, 0x00, 0xff])
+    writePixel(layer.pixels, 0, 0, 0xff0000ff)
     const b = createPatchBuilder(layer, 2, 1)
     b.set(0, 0, 0xff0000ff)
     expect(b.build().indices.length).toBe(0)
@@ -116,9 +117,38 @@ describe('patch', () => {
 
   it('treats the signed form of an opaque color as unchanged', () => {
     const layer = createLayer('a', 'A', 2, 1)
-    layer.pixels.set([0xff, 0x00, 0x00, 0xff])
+    writePixel(layer.pixels, 0, 0, 0xff0000ff)
     const b = createPatchBuilder(layer, 2, 1)
     b.set(0, 0, -16776961)
     expect(b.build().indices.length).toBe(0)
+  })
+
+  it('one pixel on an empty 2000x2000 layer allocates one tile in the builder and the layer', () => {
+    const layer = createLayer('a', 'A', 2000, 2000)
+    const b = createPatchBuilder(layer, 2000, 2000)
+    b.set(1999, 1999, 0xff0000ff)
+    expect(b.tileCount()).toBe(1)
+    applyPatch(layer, b.build(), 'forward')
+    expect(layer.pixels.tiles.filter((t) => t !== undefined)).toHaveLength(1)
+  })
+
+  it('builds indices in ascending document order across tiles', () => {
+    const layer = createLayer('a', 'A', 200, 200)
+    const b = createPatchBuilder(layer, 200, 200)
+    b.set(0, 64, 4)
+    b.set(130, 0, 3)
+    b.set(5, 1, 2)
+    b.set(70, 0, 1)
+    const p = b.build()
+    expect([...p.indices]).toEqual([70, 130, 205, 12_800])
+    expect([...p.after]).toEqual([1, 3, 2, 4])
+  })
+
+  it('erasing an unpainted pixel gives an empty patch and allocates no tile', () => {
+    const layer = createLayer('a', 'A', 200, 200)
+    const b = createPatchBuilder(layer, 200, 200)
+    b.set(150, 150, 0)
+    expect(b.build().indices.length).toBe(0)
+    expect(layer.pixels.tiles.every((t) => t === undefined)).toBe(true)
   })
 })
