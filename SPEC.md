@@ -54,10 +54,10 @@ Full design: `docs/superpowers/specs/2026-11-28-pixel-drawer-design.md`
 
 | Area          | Decision                                                                                              |
 | ------------- | ----------------------------------------------------------------------------------------------------- |
-| Canvas size   | User picks width and height, each 1-256                                                               |
+| Canvas size   | User picks width and height, each 1-2000                                                              |
 | Layers        | Max 8; add, delete, rename, hide/show, reorder                                                        |
 | Colors        | Free colors (`#rrggbb` / `#rrggbbaa`); user builds own palette                                        |
-| Pixel storage | One flat RGBA buffer per layer                                                                        |
+| Pixel storage | Sparse 64x64 RGBA tiles per layer, allocated on first paint                                           |
 | Saved file    | JSON v1; each layer is `base64(deflate(RGBA))`                                                        |
 | AI (MCP)      | Live drawing in the open tab via a local companion server (`npx`, stdio MCP + `ws://127.0.0.1`)       |
 | AI tools      | `get_document_info`, `get_region` (max 64x64, hex), `apply_ops` (all-or-nothing batch, one undo step) |
