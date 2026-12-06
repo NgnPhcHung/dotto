@@ -30,7 +30,7 @@ type Gesture =
 
 type Viewport = {
   resize(width: number, height: number, dpr: number): void
-  render(doc: EditorDocument, dirty: Rect | 'all', revision: number): void
+  render(doc: EditorDocument, dirty: Rect | 'all', revision: number, reveal?: Uint32Array): void
   panBy(dx: number, dy: number): void
   zoomWheel(sx: number, sy: number, deltaY: number): void
   toDoc(sx: number, sy: number): Point
@@ -77,12 +77,13 @@ const createViewport = (
       renderer.resize(width, height, dpr)
       fitIfNeeded()
     },
-    render(next, dirty, revision) {
+    render(next, dirty, revision, reveal) {
       // The renderer only redraws the rect it is given, so a skipped revision needs a full redraw.
       const isNextRevision = lastRevision !== undefined && revision === lastRevision + 1
       lastRevision = revision
       doc = next
-      renderer.render(next, isNextRevision ? dirty : 'all')
+      if (isNextRevision && reveal) renderer.reveal(next, reveal)
+      else renderer.render(next, isNextRevision ? dirty : 'all')
       fitIfNeeded()
     },
     panBy(dx, dy) {
@@ -116,6 +117,7 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     document: doc,
     dirty,
     revision,
+    reveal,
     activeTool,
     activeLayerId,
     activeColor,
@@ -131,7 +133,8 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     const canvas = canvasRef.current
     const container = containerRef.current
     if (!canvas || !container) return
-    const viewport = createViewport(createCanvasRenderer(canvas), onZoomChange)
+    const renderer = createCanvasRenderer(canvas)
+    const viewport = createViewport(renderer, onZoomChange)
     viewportRef.current = viewport
     const {
       document: current,
@@ -158,12 +161,13 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
       observer.disconnect()
       canvas.removeEventListener('wheel', handleWheel)
       viewportRef.current = null
+      renderer.dispose()
     }
   }, [service, onZoomChange])
 
   useEffect(() => {
-    viewportRef.current?.render(doc, dirty, revision)
-  }, [doc, dirty, revision])
+    viewportRef.current?.render(doc, dirty, revision, reveal)
+  }, [doc, dirty, revision, reveal])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent): void => {

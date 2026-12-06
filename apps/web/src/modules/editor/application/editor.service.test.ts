@@ -245,6 +245,142 @@ describe('createEditorService', () => {
     expect(service.getSnapshot().canUndo).toBe(false)
   })
 
+  it('applyOps: an AI batch without the reveal option leaves reveal undefined', () => {
+    const service = makeService()
+
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }], 'ai')
+
+    expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it('applyOps: reveal lists pixels points in the given order without duplicates', () => {
+    const service = makeService()
+    const points = [
+      { x: 2, y: 0 },
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0, y: 0 },
+    ]
+
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points }], 'ai', { reveal: true })
+
+    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([2, 0, 1])
+  })
+
+  it('applyOps: reveal grows past its initial capacity and keeps every index in order', () => {
+    const service = createEditorService(makeDeps(), { width: 64, height: 64 })
+
+    service.applyOps([{ op: 'fill', layer: 'l1', color: RED, at: { x: 0, y: 0 } }], 'ai', {
+      reveal: true,
+    })
+
+    const reveal = service.getSnapshot().reveal
+    expect(reveal?.length).toBe(4096)
+    expect(reveal?.every((j, i) => j === i)).toBe(true)
+  })
+
+  it('applyOps: reveal puts points first, then the rect indices ascending, dropping duplicates', () => {
+    const service = makeService()
+    const ops: Op[] = [
+      {
+        op: 'pixels',
+        layer: 'l1',
+        color: RED,
+        points: [
+          { x: 1, y: 1 },
+          { x: 0, y: 0 },
+        ],
+      },
+      {
+        op: 'rect',
+        layer: 'l1',
+        color: '#00ff00',
+        from: { x: 0, y: 0 },
+        to: { x: 1, y: 1 },
+        filled: true,
+      },
+    ]
+
+    service.applyOps(ops, 'ai', { reveal: true })
+
+    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([9, 0, 1, 8])
+  })
+
+  it('applyOps: reveal is cleared by undo and by a user batch', () => {
+    const service = makeService()
+    const ops: Op[] = [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }]
+
+    service.applyOps(ops, 'ai', { reveal: true })
+    service.undo()
+    expect(service.getSnapshot().reveal).toBeUndefined()
+
+    service.applyOps(ops, 'ai', { reveal: true })
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 3, y: 3 }] }], 'user')
+    expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it('applyOps: a user batch cannot reveal even when asked to', () => {
+    const service = makeService()
+
+    service.applyOps(
+      [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }],
+      'user',
+      {
+        reveal: true,
+      },
+    )
+
+    expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it('applyOps: reveal lists a pixel changed on two layers once, in first-touch order', () => {
+    const service = makeService()
+    const added = service.addLayer('Ink')
+    if (!added.ok) throw new Error(added.error)
+    const ops: Op[] = [
+      {
+        op: 'pixels',
+        layer: 'l1',
+        color: RED,
+        points: [
+          { x: 3, y: 0 },
+          { x: 1, y: 0 },
+        ],
+      },
+      { op: 'pixels', layer: added.value, color: RED, points: [{ x: 3, y: 0 }] },
+    ]
+
+    service.applyOps(ops, 'ai', { reveal: true })
+
+    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([3, 1])
+  })
+
+  it('applyOps: an AI batch with reveal that changes nothing makes no commit', () => {
+    const service = makeService()
+    const ops: Op[] = [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }]
+    service.applyOps(ops, 'user')
+    const revision = service.getSnapshot().revision
+
+    service.applyOps(ops, 'ai', { reveal: true })
+
+    expect(service.getSnapshot().revision).toBe(revision)
+    expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it('applyOps: an invalid batch with reveal returns errors and keeps the revision', () => {
+    const service = makeService()
+
+    const result = service.applyOps(
+      [{ op: 'pixels', layer: 'nope', color: RED, points: [{ x: 0, y: 0 }] }],
+      'ai',
+      { reveal: true },
+    )
+
+    expect(result.ok).toBe(false)
+    expect(service.getSnapshot().revision).toBe(0)
+    expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
   it('applyOps: bumps revision and sets dirty to the patch bounds and modifiedAt to now', () => {
     const service = makeService()
     const before = service.getSnapshot()

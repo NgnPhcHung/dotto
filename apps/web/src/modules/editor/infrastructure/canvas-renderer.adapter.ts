@@ -2,16 +2,22 @@ import type { Renderer } from '../application/editor.ports.ts'
 import { compositeLayers } from '../domain/composite.ts'
 import type { Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
+import { TILE } from '../domain/pixel-tiles.ts'
 import type { Camera } from './camera.ts'
 
 export type CanvasRenderer = Renderer & {
   setCamera(cam: Camera): void
   resize(cssW: number, cssH: number, dpr: number): void
+  reveal(doc: EditorDocument, order: Uint32Array): void
+  dispose(): void
 }
 
 const GRID_MIN_ZOOM = 8
 const CHECK = 8
 const CHUNK = 256
+const REVEAL_PX_PER_SEC = 400
+const REVEAL_MAX_MS = 4000
+const FIRST_FRAME_MS = 1000 / 60
 
 export const chunkRect = (rect: Rect): Rect[] => {
   const out: Rect[] = []
@@ -89,27 +95,122 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     ctx.strokeRect(panX - 0.5, panY - 0.5, w + 1, h + 1)
   }
 
-  return {
-    render(next: EditorDocument, dirty: Rect | 'all'): void {
-      const resized = offscreen.width !== next.width || offscreen.height !== next.height
-      if (resized) {
-        offscreen = document.createElement('canvas')
-        offscreen.width = next.width
-        offscreen.height = next.height
+  // -- Reveal queue --
+  let queue: Uint32Array[] = []
+  let readOffset = 0
+  let queued = 0
+  let deadline = 0
+  let pending: number | null = null
+  let lastFrame: number | null = null
+
+  const clearQueue = (): void => {
+    if (pending !== null) window.cancelAnimationFrame(pending)
+    pending = null
+    lastFrame = null
+    queue = []
+    readOffset = 0
+    queued = 0
+  }
+
+  const take = (n: number): number[] => {
+    const out: number[] = []
+    while (out.length < n) {
+      const seg = queue[0]
+      if (!seg) break
+      out.push(seg[readOffset] ?? 0)
+      readOffset++
+      if (readOffset >= seg.length) {
+        queue.shift()
+        readOffset = 0
       }
-      doc = next
-      const rect =
-        dirty === 'all' || resized ? { x: 0, y: 0, w: next.width, h: next.height } : dirty
-      const offCtx = offscreen.getContext('2d')
-      if (offCtx) {
-        for (const chunk of chunkRect(rect)) {
-          const image = offCtx.createImageData(chunk.w, chunk.h)
-          image.data.set(compositeLayers(next, chunk))
-          offCtx.putImageData(image, chunk.x, chunk.y)
+    }
+    queued -= out.length
+    return out
+  }
+
+  const frame = (t: number): void => {
+    pending = null
+    const dt = lastFrame === null ? FIRST_FRAME_MS : t - lastFrame
+    lastFrame = t
+    const offCtx = offscreen.getContext('2d')
+    if (doc && offCtx) {
+      if (t >= deadline) {
+        render(doc, 'all')
+        return
+      }
+      const n = Math.min(
+        queued,
+        Math.max(
+          Math.ceil((REVEAL_PX_PER_SEC * dt) / 1000),
+          Math.ceil(queued / Math.max(1, (deadline - t) / dt)),
+        ),
+      )
+      const { width, height } = doc
+      const cols = Math.ceil(width / TILE)
+      const byTile = new Map<number, number[]>()
+      for (const index of take(n)) {
+        const key = Math.floor(index / width / TILE) * cols + Math.floor((index % width) / TILE)
+        const list = byTile.get(key)
+        if (list) list.push(index)
+        else byTile.set(key, [index])
+      }
+      for (const [key, indices] of byTile) {
+        const x = (key % cols) * TILE
+        const y = Math.floor(key / cols) * TILE
+        const rect = { x, y, w: Math.min(TILE, width - x), h: Math.min(TILE, height - y) }
+        const fresh = compositeLayers(doc, rect)
+        const shown = offCtx.getImageData(rect.x, rect.y, rect.w, rect.h)
+        for (const index of indices) {
+          const o = (((index / width) | 0) - rect.y) * rect.w * 4 + ((index % width) - rect.x) * 4
+          shown.data[o] = fresh[o] ?? 0
+          shown.data[o + 1] = fresh[o + 1] ?? 0
+          shown.data[o + 2] = fresh[o + 2] ?? 0
+          shown.data[o + 3] = fresh[o + 3] ?? 0
         }
+        offCtx.putImageData(shown, rect.x, rect.y)
       }
       draw()
+    }
+    if (queued > 0) pending = window.requestAnimationFrame(frame)
+    else lastFrame = null
+  }
+
+  const render = (next: EditorDocument, dirty: Rect | 'all'): void => {
+    const resized = offscreen.width !== next.width || offscreen.height !== next.height
+    if (resized) {
+      offscreen = document.createElement('canvas')
+      offscreen.width = next.width
+      offscreen.height = next.height
+    }
+    doc = next
+    if (resized || dirty === 'all') clearQueue()
+    const rect = dirty === 'all' || resized ? { x: 0, y: 0, w: next.width, h: next.height } : dirty
+    const offCtx = offscreen.getContext('2d')
+    if (offCtx) {
+      for (const chunk of chunkRect(rect)) {
+        const image = offCtx.createImageData(chunk.w, chunk.h)
+        image.data.set(compositeLayers(next, chunk))
+        offCtx.putImageData(image, chunk.x, chunk.y)
+      }
+    }
+    draw()
+  }
+
+  return {
+    render,
+    reveal(next: EditorDocument, order: Uint32Array): void {
+      if (offscreen.width !== next.width || offscreen.height !== next.height) {
+        render(next, 'all')
+        return
+      }
+      doc = next
+      if (order.length === 0) return
+      queue.push(order)
+      queued += order.length
+      deadline = performance.now() + REVEAL_MAX_MS
+      if (pending === null) pending = window.requestAnimationFrame(frame)
     },
+    dispose: clearQueue,
     setCamera(next: Camera): void {
       cam = next
       draw()
