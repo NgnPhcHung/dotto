@@ -13,6 +13,7 @@ import './connect-ai.css'
 
 type Mode = 'relay' | 'local'
 type CopyState = 'idle' | 'copied' | 'failed'
+type DrawMode = 'blast' | 'realtime'
 
 const LABELS: Record<BridgeStatus, string> = {
   disconnected: 'Not connected',
@@ -23,6 +24,8 @@ const LABELS: Record<BridgeStatus, string> = {
 }
 const RELAY_ERROR_LABEL = 'Lost the link to the AI. Try again.'
 const RELAY_WAITING_LABEL = 'Waiting for AI'
+const DRAW_MODE_STORAGE_KEY = 'pixel-drawer.ai-draw-mode'
+const DRAW_MODE_LABELS: Record<DrawMode, string> = { blast: 'Blast', realtime: 'Realtime' }
 
 const COPY_LABELS: Record<CopyState, string> = {
   idle: 'Copy link',
@@ -30,8 +33,35 @@ const COPY_LABELS: Record<CopyState, string> = {
   failed: 'Copy failed. Select the link and copy it.',
 }
 
-const createBridge = (mode: Mode, service: EditorService, token: string): WsBridge => {
-  const onMessage = (raw: unknown) => handleBridgeRequest(service, raw)
+// -- Draw mode --
+
+const loadDrawMode = (): DrawMode => {
+  try {
+    return localStorage.getItem(DRAW_MODE_STORAGE_KEY) === 'realtime' ? 'realtime' : 'blast'
+  } catch {
+    // Storage is blocked by the browser: fall back to the default.
+    return 'blast'
+  }
+}
+
+const saveDrawMode = (drawMode: DrawMode): void => {
+  try {
+    localStorage.setItem(DRAW_MODE_STORAGE_KEY, drawMode)
+  } catch {
+    // Storage is blocked by the browser: the choice lasts for this page load only.
+  }
+}
+
+// -- Bridge --
+
+// The draw mode is read per message, so changing it never reconnects the bridge.
+const createBridge = (
+  mode: Mode,
+  service: EditorService,
+  token: string,
+  isRealtime: () => boolean,
+): WsBridge => {
+  const onMessage = (raw: unknown) => handleBridgeRequest(service, raw, { reveal: isRealtime() })
 
   return mode === 'relay'
     ? createRelayBridge({ token, onMessage })
@@ -101,9 +131,11 @@ export function ConnectAiButton(): JSX.Element {
   const [mode, setMode] = useState<Mode>('relay')
   const [status, setStatus] = useState<BridgeStatus>('disconnected')
   const [helpOpen, setHelpOpen] = useState(false)
+  const [drawMode, setDrawMode] = useState<DrawMode>(loadDrawMode)
+  const drawModeRef = useRef(drawMode)
 
   useEffect(() => {
-    const bridge = createBridge(mode, service, token)
+    const bridge = createBridge(mode, service, token, () => drawModeRef.current === 'realtime')
     bridgeRef.current = bridge
     const unsubscribe = bridge.subscribe(setStatus)
     setStatus(bridge.getStatus())
@@ -120,6 +152,12 @@ export function ConnectAiButton(): JSX.Element {
     connecting: RELAY_WAITING_LABEL,
   }
   const label = (mode === 'relay' ? relayLabels[status] : undefined) ?? LABELS[status]
+
+  const changeDrawMode = (next: DrawMode): void => {
+    drawModeRef.current = next
+    setDrawMode(next)
+    saveDrawMode(next)
+  }
 
   const toggleConnection = (): void => {
     if (live) {
@@ -177,6 +215,22 @@ export function ConnectAiButton(): JSX.Element {
             />
             Use the local helper app (Claude Code)
           </label>
+          <fieldset className="connect-ai__draw-mode">
+            <legend>AI drawing</legend>
+            {(['blast', 'realtime'] as const).map((option) => (
+              <label key={option} className="connect-ai__mode">
+                <input
+                  type="radio"
+                  name="ai-draw-mode"
+                  value={option}
+                  checked={drawMode === option}
+                  onChange={() => changeDrawMode(option)}
+                />
+                {DRAW_MODE_LABELS[option]}
+              </label>
+            ))}
+            <p>Blast shows the result at once. Realtime shows each pixel as the AI paints it.</p>
+          </fieldset>
         </div>
       )}
     </section>
