@@ -27,7 +27,6 @@
   margin: 0;
   width: 100%;
   min-width: 0;
-  accent-color: var(--color-accent);
 }
 
 .palette__color {
