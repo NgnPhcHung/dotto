@@ -3,6 +3,7 @@ import { CanvasView } from './modules/editor/interface/CanvasView.tsx'
 import { LayersPanel } from './modules/editor/interface/LayersPanel.tsx'
 import { PalettePanel } from './modules/editor/interface/PalettePanel.tsx'
 import { Toolbar } from './modules/editor/interface/Toolbar.tsx'
+import { ToolRail } from './modules/editor/interface/ToolRail.tsx'
 import { useEditorState } from './modules/editor/interface/use-editor-state.ts'
 import { ConnectAiButton } from './modules/mcp/interface/ConnectAiButton.tsx'
 
@@ -27,6 +28,9 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <Toolbar />
         <ConnectAiButton />
       </header>
+      <div className="app__rail">
+        <ToolRail />
+      </div>
       <main aria-label="Canvas" className="app__canvas">
         <CanvasView onZoomChange={setZoom} />
       </main>

@@ -48,9 +48,9 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
   tile.height = CHECK * 2
   const tileCtx = tile.getContext('2d')
   if (tileCtx) {
-    tileCtx.fillStyle = '#ffffff'
+    tileCtx.fillStyle = '#9e9ea4'
     tileCtx.fillRect(0, 0, CHECK * 2, CHECK * 2)
-    tileCtx.fillStyle = '#cccccc'
+    tileCtx.fillStyle = '#85858b'
     tileCtx.fillRect(CHECK, 0, CHECK, CHECK)
     tileCtx.fillRect(0, CHECK, CHECK, CHECK)
   }
@@ -66,7 +66,7 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     const h = doc.height * zoom
     ctx.save()
     ctx.translate(panX, panY)
-    ctx.fillStyle = pattern ?? '#ffffff'
+    ctx.fillStyle = pattern ?? '#9e9ea4'
     ctx.fillRect(0, 0, w, h)
     ctx.restore()
     ctx.imageSmoothingEnabled = false
@@ -90,7 +90,7 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
       }
       ctx.stroke()
     }
-    ctx.strokeStyle = 'rgba(17,17,17,0.12)'
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'
     ctx.lineWidth = 1
     ctx.strokeRect(panX - 0.5, panY - 0.5, w + 1, h + 1)
   }
