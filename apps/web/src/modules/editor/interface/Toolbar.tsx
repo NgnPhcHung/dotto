@@ -1,6 +1,6 @@
 import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react'
 import { exportDocumentFile, importDocumentFile } from '../../document/document.public.ts'
-import { exportPngFile } from '../../export/export.public.ts'
+import { exportPngFile, MAX_PNG_SIDE } from '../../export/export.public.ts'
 import type { Tool } from '../application/editor.service.ts'
 import { useEditorService } from './EditorContext.tsx'
 import {
@@ -30,7 +30,7 @@ const TOOLS: readonly { tool: Tool; label: string; key: string; icon: ReactNode 
   { tool: 'picker', label: 'Color picker', key: 'I', icon: <PickerIcon /> },
 ]
 
-// All five fit: the largest side (256) times 16 is exactly the 4096 PNG limit.
+// Scales over the PNG size limit are disabled per document.
 const SCALES = [1, 2, 4, 8, 16]
 
 const isTypingTarget = (target: EventTarget | null): boolean =>
@@ -43,6 +43,11 @@ export function Toolbar(): JSX.Element {
   const [showNew, setShowNew] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [scale, setScale] = useState('1')
+  const longSide = Math.max(state.document.width, state.document.height)
+  // A chosen scale that no longer fits the current document falls back to the largest one that does.
+  const shownScale = String(
+    Math.max(...SCALES.filter((s) => longSide * s <= MAX_PNG_SIDE && s <= Number(scale))),
+  )
   const fileInput = useRef<HTMLInputElement>(null)
   const newButton = useRef<HTMLButtonElement>(null)
 
@@ -83,7 +88,7 @@ export function Toolbar(): JSX.Element {
   }
 
   const onExport = async (): Promise<void> => {
-    const result = await exportPngFile(state.document, Number(scale))
+    const result = await exportPngFile(state.document, Number(shownScale))
     setMessage(result.ok ? null : result.error)
   }
 
@@ -163,9 +168,9 @@ export function Toolbar(): JSX.Element {
       <div className="toolbar__group">
         <label className="toolbar__label">
           Scale
-          <select value={scale} onChange={(e) => setScale(e.target.value)}>
+          <select value={shownScale} onChange={(e) => setScale(e.target.value)}>
             {SCALES.map((s) => (
-              <option key={s} value={s}>
+              <option key={s} value={s} disabled={longSide * s > MAX_PNG_SIDE}>
                 {s}
               </option>
             ))}

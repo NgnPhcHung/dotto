@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createLayer, readPixel } from './layer.ts'
+import { createLayer } from './layer.ts'
+import { tileBytes } from './pixel-tiles.ts'
 
 describe('layer', () => {
-  it('readPixel returns a positive value for high-bit channels', () => {
-    const layer = createLayer('a', 'A', 1, 1)
-    layer.pixels.set([0xff, 0x80, 0x01, 0x80])
-    expect(readPixel(layer, 1, 0, 0)).toBe(0xff800180)
+  it('createLayer: a new 2000x2000 layer holds 0 tile bytes', () => {
+    const layer = createLayer('a', 'A', 2000, 2000)
+    expect(tileBytes(layer.pixels)).toBe(0)
   })
 })

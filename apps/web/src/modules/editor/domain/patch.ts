@@ -1,6 +1,7 @@
 import type { Rgba } from './color.ts'
 import { inBounds, type Rect } from './geometry.ts'
-import { type Layer, readPixel } from './layer.ts'
+import type { Layer } from './layer.ts'
+import { readPixel, TILE, tileIndexOf, writePixel } from './pixel-tiles.ts'
 
 export type Patch = {
   readonly layerId: string
@@ -9,40 +10,83 @@ export type Patch = {
   readonly after: Uint32Array
 }
 
-// A scan of `seen` is O(size); sorting is O(k log k). Pick the cheaper one for k touched pixels.
-const touchedAscending = (seen: Uint8Array, touched: readonly number[]): Uint32Array => {
-  const isFewTouched = touched.length * Math.log2(seen.length + 1) < seen.length
-  if (isFewTouched) return Uint32Array.from(touched).sort()
-  const order = new Uint32Array(touched.length)
-  let n = 0
-  for (let i = 0; i < seen.length; i++) if (seen[i] === 1) order[n++] = i
-  return order
+export type PatchBuilder = {
+  set(x: number, y: number, c: Rgba): void
+  build(): Patch
+  tileCount(): number
 }
 
-export type PatchBuilder = { set(x: number, y: number, c: Rgba): void; build(): Patch }
+// Per-tile typed arrays: memory scales with the touched tiles, not with the document.
+type Chunk = { seen: Uint8Array; before: Uint32Array; after: Uint32Array }
+type TileChunk = { key: number; chunk: Chunk }
 
-// Pixel-indexed typed arrays: no per-pixel objects, and build() needs no Map copy.
+const CHUNK_PIXELS = TILE * TILE
+
+const createChunk = (): Chunk => ({
+  seen: new Uint8Array(CHUNK_PIXELS),
+  before: new Uint32Array(CHUNK_PIXELS),
+  after: new Uint32Array(CHUNK_PIXELS),
+})
+
+const isChanged = (chunk: Chunk, local: number): boolean =>
+  chunk.seen[local] === 1 && chunk.before[local] !== chunk.after[local]
+
+// Chunks grouped by tile row (top-down), each group left to right.
+const tileRowsOf = (chunks: ReadonlyMap<number, Chunk>, cols: number): TileChunk[][] => {
+  const rows = new Map<number, TileChunk[]>()
+  const keys = [...chunks.keys()].sort((a, b) => a - b)
+  for (const key of keys) {
+    const chunk = chunks.get(key)
+    if (!chunk) continue
+    const row = Math.floor(key / cols)
+    rows.set(row, [...(rows.get(row) ?? []), { key, chunk }])
+  }
+  return [...rows.values()]
+}
+
+// Visits changed pixels in ascending document index without sorting the pixels themselves.
+const forEachChanged = (
+  chunks: ReadonlyMap<number, Chunk>,
+  tiles: { cols: number; width: number },
+  visit: (index: number, chunk: Chunk, local: number) => void,
+): void => {
+  const { cols, width } = tiles
+  for (const group of tileRowsOf(chunks, cols)) {
+    for (let r = 0; r < TILE; r++) {
+      for (const { key, chunk } of group) {
+        const rowStart = (Math.floor(key / cols) * TILE + r) * width + (key % cols) * TILE
+        for (let c = 0; c < TILE; c++) {
+          const local = r * TILE + c
+          if (isChanged(chunk, local)) visit(rowStart + c, chunk, local)
+        }
+      }
+    }
+  }
+}
+
 export const createPatchBuilder = (layer: Layer, width: number, height: number): PatchBuilder => {
-  const size = width * height
-  const seen = new Uint8Array(size)
-  const before = new Uint32Array(size)
-  const after = new Uint32Array(size)
-  const touched: number[] = []
+  const chunks = new Map<number, Chunk>()
   return {
     set(x: number, y: number, c: Rgba): void {
       if (!inBounds(width, height, { x, y })) return
-      const index = y * width + x
-      if (seen[index] === 0) {
-        seen[index] = 1
-        before[index] = readPixel(layer, width, x, y)
-        touched.push(index)
+      const key = tileIndexOf(layer.pixels, x, y)
+      let chunk = chunks.get(key)
+      if (!chunk) {
+        chunk = createChunk()
+        chunks.set(key, chunk)
       }
-      after[index] = c
+      const local = (y % TILE) * TILE + (x % TILE)
+      if (chunk.seen[local] === 0) {
+        chunk.seen[local] = 1
+        chunk.before[local] = readPixel(layer.pixels, x, y)
+      }
+      chunk.after[local] = c
     },
     build(): Patch {
-      const order = touchedAscending(seen, touched)
       let count = 0
-      for (const i of order) if (before[i] !== after[i]) count++
+      forEachChanged(chunks, layer.pixels, () => {
+        count++
+      })
       const patch = {
         layerId: layer.id,
         indices: new Uint32Array(count),
@@ -50,29 +94,25 @@ export const createPatchBuilder = (layer: Layer, width: number, height: number):
         after: new Uint32Array(count),
       }
       let n = 0
-      for (const i of order) {
-        if (before[i] === after[i]) continue
-        patch.indices[n] = i
-        patch.before[n] = before[i] ?? 0
-        patch.after[n] = after[i] ?? 0
+      forEachChanged(chunks, layer.pixels, (index, chunk, local) => {
+        patch.indices[n] = index
+        patch.before[n] = chunk.before[local] ?? 0
+        patch.after[n] = chunk.after[local] ?? 0
         n++
-      }
+      })
       return patch
     },
+    tileCount: () => chunks.size,
   }
 }
 
 export const applyPatch = (layer: Layer, patch: Patch, direction: 'forward' | 'backward'): void => {
   if (patch.layerId !== layer.id) throw new Error('patch layer mismatch')
   const values = direction === 'forward' ? patch.after : patch.before
-  const p = layer.pixels
+  const { pixels } = layer
   patch.indices.forEach((index, n) => {
-    const c = values[n] ?? 0
-    const o = index * 4
-    p[o] = c >>> 24
-    p[o + 1] = (c >>> 16) & 0xff
-    p[o + 2] = (c >>> 8) & 0xff
-    p[o + 3] = c & 0xff
+    const x = index % pixels.width
+    writePixel(pixels, x, (index - x) / pixels.width, values[n] ?? 0)
   })
 }
 

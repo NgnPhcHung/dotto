@@ -37,8 +37,8 @@ describe('DocumentV1Schema', () => {
     expect(r.success).toBe(false)
     expect(r.error?.issues[0]?.path).toEqual(['layers'])
   })
-  it('rejects width 257', () => {
-    const r = DocumentV1Schema.safeParse({ ...doc(), width: 257 })
+  it('rejects width 2001', () => {
+    const r = DocumentV1Schema.safeParse({ ...doc(), width: 2001 })
     expect(r.success).toBe(false)
     expect(r.error?.issues[0]?.path).toEqual(['width'])
   })
@@ -62,8 +62,8 @@ describe('DocumentV1Schema', () => {
     expect(r.success).toBe(false)
     expect(r.error?.issues[0]?.path).toEqual(['layers', 0, 'data'])
   })
-  it('rejects layer data over 360,000 chars', () => {
-    const layers = [{ ...layer('a'), data: 'A'.repeat(360_004) }]
+  it('rejects layer data over 21,400,000 chars', () => {
+    const layers = [{ ...layer('a'), data: 'A'.repeat(21_400_004) }]
     const r = DocumentV1Schema.safeParse({ ...doc(), layers })
     expect(r.success).toBe(false)
     expect(r.error?.issues[0]?.path).toEqual(['layers', 0, 'data'])

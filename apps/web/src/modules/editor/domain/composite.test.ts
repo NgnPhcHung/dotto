@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { parseHex, unpack } from './color.ts'
 import { compositeLayers } from './composite.ts'
-import type { EditorDocument, Layer } from './layer.ts'
+import { createLayer, type EditorDocument, type Layer } from './layer.ts'
+import { fromDense, writePixel } from './pixel-tiles.ts'
 
-const layer = (id: string, colors: string[], visible = true): Layer => ({
+const layer = (id: string, colors: string[], visible = true, width = 2): Layer => ({
   id,
   name: id,
   visible,
-  pixels: new Uint8ClampedArray(colors.flatMap((c) => unpack(parseHex(c)))),
+  pixels: fromDense(
+    new Uint8Array(colors.flatMap((c) => unpack(parseHex(c)))),
+    width,
+    colors.length / width,
+  ),
 })
 
 const doc = (layers: Layer[]): EditorDocument => ({
@@ -55,7 +60,7 @@ describe('compositeLayers', () => {
     expect([...out]).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
   })
 
-  const grid = (colors: string[], layers = [layer('a', colors)]): EditorDocument => ({
+  const grid = (colors: string[], layers = [layer('a', colors, true, 3)]): EditorDocument => ({
     ...doc(layers),
     width: 3,
     height: 3,
@@ -94,5 +99,21 @@ describe('compositeLayers', () => {
       doc([layer('a', ['#0000ff80', '#00000000']), layer('b', ['#ff000080', '#00000000'])]),
     )
     expect([...out.slice(0, 4)]).toEqual([170, 0, 85, 192])
+  })
+
+  it('blends across tile borders and skips tiles no layer painted', () => {
+    const bottom = createLayer('a', 'a', 130, 70)
+    const top = createLayer('b', 'b', 130, 70)
+    writePixel(bottom.pixels, 63, 0, 0x0000ffff)
+    writePixel(bottom.pixels, 64, 0, 0x0000ffff)
+    writePixel(top.pixels, 64, 0, 0x00ff00ff)
+    writePixel(top.pixels, 129, 69, 0xff0000ff)
+    const big = { ...doc([bottom, top]), width: 130, height: 70 }
+    const out = compositeLayers(big, { x: 62, y: 0, w: 4, h: 1 })
+    expect([...out]).toEqual([0, 0, 0, 0, 0, 0, 255, 255, 0, 255, 0, 255, 0, 0, 0, 0])
+    const full = compositeLayers(big)
+    expect(full.length).toBe(130 * 70 * 4)
+    expect([...full.slice(-4)]).toEqual([255, 0, 0, 255])
+    expect(full.reduce((n, v) => n + (v === 0 ? 0 : 1), 0)).toBe(2 + 2 + 2)
   })
 })

@@ -4,8 +4,14 @@ import { HexSchema, LayerIdSchema } from './document.schema.ts'
 import { LIMITS } from './limits.ts'
 
 export const PointSchema = z.strictObject({
-  x: z.int().min(0).max(255),
-  y: z.int().min(0).max(255),
+  x: z
+    .int()
+    .min(0)
+    .max(LIMITS.maxSide - 1),
+  y: z
+    .int()
+    .min(0)
+    .max(LIMITS.maxSide - 1),
 })
 
 export const OpSchema = z.discriminatedUnion('op', [
@@ -49,8 +55,14 @@ export const ApplyOpsArgsSchema = z
 
 export const RegionArgsSchema = z.strictObject({
   layer: LayerIdSchema,
-  x: z.int().min(0).max(255),
-  y: z.int().min(0).max(255),
+  x: z
+    .int()
+    .min(0)
+    .max(LIMITS.maxSide - 1),
+  y: z
+    .int()
+    .min(0)
+    .max(LIMITS.maxSide - 1),
   w: z.int().min(1).max(LIMITS.maxRegionSide),
   h: z.int().min(1).max(LIMITS.maxRegionSide),
 })

@@ -86,12 +86,12 @@ The MCP tools:
 
 Main limits:
 
-- Canvas: up to 256 x 256 pixels.
+- Canvas: width and height each 1 to 2000 (any mix, such as 2000 x 200). A layer's `data` is up to 21,400,000 characters and a file is up to 180 MB.
 - Layers: up to 8. Layer name: up to 32 characters.
 - Palette: up to 256 colors.
 - One `apply_ops` batch: up to 1,000 operations and 65,536 points in total.
 - `get_region`: up to 64 x 64 pixels.
-- File size limit: 10,000,000 bytes.
+- File size limit: 180,000,000 bytes.
 
 ## Development
 
