@@ -95,6 +95,52 @@ describe('CanvasView', () => {
     expect(lastPutSize()).toEqual([32, 32])
   })
 
+  it('AI batch with reveal on the next revision: queues a reveal frame instead of a dirty render', () => {
+    const putImageData = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1)
+    const { service } = setup()
+    const layer = service.getSnapshot().activeLayerId
+    putImageData.mockClear()
+
+    act(() => {
+      service.applyOps([{ ...paintAt(3, 3), layer }], 'ai', { reveal: true })
+    })
+
+    expect(putImageData).not.toHaveBeenCalled()
+    expect(requestFrame).toHaveBeenCalledTimes(1)
+  })
+
+  it('skipped revision with reveal: redraws all, no reveal frame', () => {
+    const putImageData = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1)
+    const { service } = setup()
+    const layer = service.getSnapshot().activeLayerId
+    putImageData.mockClear()
+
+    act(() => {
+      service.applyOps([{ ...paintAt(0, 0), layer }], 'ai', { reveal: true })
+      service.applyOps([{ ...paintAt(5, 5), layer }], 'ai', { reveal: true })
+    })
+    const image = putImageData.mock.calls.at(-1)?.[0]
+
+    expect([image?.width, image?.height]).toEqual([32, 32])
+    expect(requestFrame).not.toHaveBeenCalled()
+  })
+
+  it('unmount during a reveal: cancels the pending frame', () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(7)
+    const cancelFrame = vi.spyOn(window, 'cancelAnimationFrame')
+    const { service } = setup()
+    const layer = service.getSnapshot().activeLayerId
+    act(() => {
+      service.applyOps([{ ...paintAt(3, 3), layer }], 'ai', { reveal: true })
+    })
+
+    cleanup()
+
+    expect(cancelFrame).toHaveBeenCalledWith(7)
+  })
+
   it('wheel: ten small deltas and one notch are each exactly one zoom step', () => {
     const onZoom = vi.fn()
     const { canvas } = setup(onZoom)

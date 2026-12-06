@@ -93,6 +93,25 @@ describe('handleBridgeRequest', () => {
     expect(service.getSnapshot().canUndo).toBe(false)
   })
 
+  it('apply_ops with reveal: the batch is marked for a reveal in paint order', () => {
+    const service = makeService()
+    const ops = [{ op: 'pixels', layer: 'l1', color: '#ff0000', points: [{ x: 2, y: 3 }] }]
+
+    handleBridgeRequest(service, { id: 'r10', tool: 'apply_ops', args: { ops } }, { reveal: true })
+
+    expect(service.getSnapshot().reveal).toEqual(Uint32Array.from([3 * 8 + 2]))
+  })
+
+  it('apply_ops without options: the batch is not revealed', () => {
+    const service = makeService()
+    const ops = [{ op: 'pixels', layer: 'l1', color: '#ff0000', points: [{ x: 2, y: 3 }] }]
+
+    handleBridgeRequest(service, { id: 'r11', tool: 'apply_ops', args: { ops } })
+
+    expect(service.getSnapshot().revision).toBe(1)
+    expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
   it('get_region inside the canvas: returns the rows', () => {
     const response = handleBridgeRequest(makeService(), {
       id: 'r6',
