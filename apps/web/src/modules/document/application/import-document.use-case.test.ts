@@ -2,6 +2,7 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { LIMITS } from '@pixel-drawer/contract'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { fromDense } from '../../editor/editor.public.ts'
 import { toDocumentV1 } from './document.mapper.ts'
 import { importDocumentFile } from './import-document.use-case.ts'
 
@@ -27,7 +28,9 @@ it('round trips a valid file', async () => {
   const doc = {
     width: 1,
     height: 1,
-    layers: [{ id: 'l1', name: 'L', visible: true, pixels: new Uint8ClampedArray([1, 2, 3, 4]) }],
+    layers: [
+      { id: 'l1', name: 'L', visible: true, pixels: fromDense(Uint8Array.of(1, 2, 3, 4), 1, 1) },
+    ],
     palette: ['#ff0000ff'],
     modifiedAt: new Date(5).toISOString(),
   }

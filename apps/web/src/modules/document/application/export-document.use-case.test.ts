@@ -2,6 +2,7 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { downloadBlob } from '../../../shared/download.ts'
+import { createLayer } from '../../editor/editor.public.ts'
 import { toDocumentV1 } from './document.mapper.ts'
 import { exportDocumentFile } from './export-document.use-case.ts'
 
@@ -20,7 +21,7 @@ it('downloads a json blob named drawing.pixel.json', async () => {
   const doc = {
     width: 1,
     height: 1,
-    layers: [{ id: 'l1', name: 'L', visible: true, pixels: new Uint8ClampedArray(4) }],
+    layers: [createLayer('l1', 'L', 1, 1)],
     palette: [],
     modifiedAt: new Date(1).toISOString(),
   }
