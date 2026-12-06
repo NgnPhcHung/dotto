@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { IDBDatabase as FakeDatabase, forceCloseDatabase } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
-import type { EditorDocument } from '../../editor/editor.public.ts'
+import { type EditorDocument, fromDense } from '../../editor/editor.public.ts'
 import { createIndexedDbStore } from './indexeddb-store.adapter.ts'
 
 const gate = vi.hoisted(() => ({
@@ -40,7 +40,11 @@ const doc: EditorDocument = {
     id,
     name: `Layer ${id}`,
     visible: true,
-    pixels: Uint8ClampedArray.from({ length: 1024 }, (_, k) => (k * 7 + i * 31) % 256),
+    pixels: fromDense(
+      Uint8Array.from({ length: 1024 }, (_, k) => (k * 7 + i * 31) % 256),
+      16,
+      16,
+    ),
   })),
 }
 
@@ -76,7 +80,7 @@ describe('indexeddb store', () => {
     expect(res.document.palette).toEqual(doc.palette)
     expect(res.document.layers.map((l) => l.name)).toEqual(['Layer a', 'Layer b'])
     res.document.layers.forEach((l, i) => {
-      expect([...l.pixels]).toEqual([...(doc.layers[i]?.pixels ?? [])])
+      expect(l.pixels).toEqual(doc.layers[i]?.pixels)
     })
   })
 

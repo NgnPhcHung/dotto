@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createLayer } from '../layer.ts'
+import { applyPatch } from '../patch.ts'
+import { tileBytes, toDense, writePixel } from '../pixel-tiles.ts'
 import { fillTool } from './fill.tool.ts'
 import { linePoints, lineTool } from './line.tool.ts'
 import { pencilTool } from './pencil.tool.ts'
@@ -32,9 +34,7 @@ describe('tools', () => {
   it('fill closed border and big layer', () => {
     const l = createLayer('a', 'a', 5, 5)
     const border = rectTool(l, 5, 5, { color: RED, from: p(0, 0), to: p(4, 4), filled: false })
-    border.indices.forEach((i) => {
-      l.pixels.set([255, 0, 0, 255], i * 4)
-    })
+    applyPatch(l, border, 'forward')
     expect(fillTool(l, 5, 5, { color: 0x0000ffff, at: p(2, 2) }).indices.length).toBe(9)
     expect(fillTool(l, 5, 5, { color: RED, at: p(0, 0) }).indices.length).toBe(0)
     expect(fillTool(l, 5, 5, { color: RED, at: p(9, 9) }).indices.length).toBe(0)
@@ -47,7 +47,7 @@ describe('tools', () => {
     const patch = pencilTool(l, 3, 3, { color: RED, points: [p(0, 0), p(5, 5), p(-1, 0)] })
     expect(patch.indices.length).toBe(1)
     lineTool(l, 3, 3, { color: RED, from: p(0, 0), to: p(2, 2) })
-    expect(l.pixels.every((v) => v === 0)).toBe(true)
+    expect(tileBytes(l.pixels)).toBe(0)
   })
 
   it('linePoints rejects non-integers', () => {
@@ -80,10 +80,12 @@ describe('tools', () => {
 
   it('fill is 4-connected, exact RGBA, bounds-guarded', () => {
     const l = createLayer('a', 'a', 3, 3)
-    for (const i of [1, 3]) l.pixels.set([255, 0, 0, 255], i * 4)
+    writePixel(l.pixels, 1, 0, 0xff0000ff)
+    writePixel(l.pixels, 0, 1, 0xff0000ff)
     expect(fillTool(l, 3, 3, { color: 0x00ff00ff, at: p(0, 0) }).indices.length).toBe(1)
     const m = createLayer('m', 'm', 2, 1)
-    m.pixels.set([255, 0, 0, 255, 255, 0, 0, 128])
+    writePixel(m.pixels, 0, 0, 0xff0000ff)
+    writePixel(m.pixels, 1, 0, 0xff000080)
     expect(fillTool(m, 2, 1, { color: 0x00ff00ff, at: p(0, 0) }).indices.length).toBe(1)
     const empty = createLayer('e', 'e', 3, 3)
     expect(fillTool(empty, 3, 3, { color: 0x00ff00ff, at: p(-1, 2) }).indices.length).toBe(0)
@@ -91,12 +93,12 @@ describe('tools', () => {
 
   it('no tool mutates layer.pixels', () => {
     const l = createLayer('a', 'a', 4, 4)
-    l.pixels.set([1, 2, 3, 4], 8)
-    const before = l.pixels.slice()
+    writePixel(l.pixels, 2, 0, 0x01020304)
+    const before = toDense(l.pixels)
     pencilTool(l, 4, 4, { color: RED, points: [p(0, 0), p(1, 1)] })
     lineTool(l, 4, 4, { color: RED, from: p(0, 0), to: p(3, 3) })
     rectTool(l, 4, 4, { color: RED, from: p(0, 0), to: p(3, 3), filled: true })
     fillTool(l, 4, 4, { color: RED, at: p(0, 0) })
-    expect(l.pixels).toEqual(before)
+    expect(toDense(l.pixels)).toEqual(before)
   })
 })

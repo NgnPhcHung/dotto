@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { createHistory, type HistoryEntry } from './history.ts'
-import { createLayer } from './layer.ts'
+import { createLayer, type Layer } from './layer.ts'
+import { tileBytes, writePixel } from './pixel-tiles.ts'
+
+const paintedLayer = (id: string): Layer => {
+  const layer = createLayer(id, id, 4, 4)
+  writePixel(layer.pixels, 1, 1, 0xff0000ff)
+  return layer
+}
 
 const px = (label: string): HistoryEntry => ({
   kind: 'pixels',
@@ -48,11 +55,11 @@ describe('history', () => {
   })
 
   it('counts pixel bytes of deleted layers', () => {
-    const layer = createLayer('b', 'B', 4, 4)
-    const keep = createLayer('c', 'C', 4, 4)
+    const layer = paintedLayer('b')
+    const keep = paintedLayer('c')
     const before = { layers: [layer, keep], activeLayerId: 'b' }
     const after = { layers: [keep], activeLayerId: 'c' }
-    const h = createHistory(layer.pixels.byteLength)
+    const h = createHistory(tileBytes(layer.pixels))
     h.push({ kind: 'layers', label: 'del', before, after })
     expect(h.canUndo()).toBe(true)
     h.push({ kind: 'layers', label: 'del2', before, after })
@@ -82,19 +89,23 @@ describe('history', () => {
   })
 
   it('sizes layers by the deleted layer only', () => {
-    const gone = createLayer('b', 'B', 4, 4)
-    const keep = createLayer('c', 'C', 2, 2)
+    const gone = paintedLayer('b')
+    const keep = paintedLayer('c')
     const entry: HistoryEntry = {
       kind: 'layers',
       label: 'del',
       before: { layers: [gone, keep], activeLayerId: 'b' },
       after: { layers: [keep], activeLayerId: 'c' },
     }
-    const fits = createHistory(gone.pixels.byteLength)
+    const fits = createHistory(2 * tileBytes(gone.pixels))
     fits.push(entry)
+    fits.push(entry)
+    fits.undo()
     expect(fits.canUndo()).toBe(true)
-    const over = createHistory(gone.pixels.byteLength - 1)
+    const over = createHistory(2 * tileBytes(gone.pixels) - 1)
     over.push(entry)
+    over.push(entry)
+    over.undo()
     expect(over.canUndo()).toBe(false)
   })
 
@@ -123,5 +134,13 @@ describe('history', () => {
     h.clear()
     expect(h.canUndo()).toBe(false)
     expect(h.canRedo()).toBe(false)
+  })
+
+  it('keeps the newest entry even when it alone is over the cap', () => {
+    const h = createHistory(1)
+    h.push(px('1'))
+    h.push(px('2'))
+    expect(h.undo()?.label).toBe('2')
+    expect(h.undo()).toBeUndefined()
   })
 })

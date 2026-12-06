@@ -6,9 +6,9 @@ import type { EditorDocument } from '../domain/layer.ts'
 import {
   type Camera,
   fitCamera,
-  MIN_ZOOM,
   panBy,
   screenToDoc,
+  wheelZoomFactor,
   zoomAt,
 } from '../infrastructure/camera.ts'
 import {
@@ -44,14 +44,6 @@ const LEFT_BUTTON = 0
 const MIDDLE_BUTTON = 1
 const WHEEL_NOTCH = 100
 const IDLE: Gesture = { kind: 'idle' }
-
-// Integer zoom steps keep every doc pixel the same size on screen.
-const wheelZoomFactor = (zoom: number, deltaY: number): number => {
-  const current = Math.round(zoom)
-  const step = Math.max(1, Math.round(current / 4))
-  const target = deltaY < 0 ? current + step : Math.max(current - step, MIN_ZOOM)
-  return target / zoom
-}
 
 const createViewport = (
   renderer: CanvasRenderer,

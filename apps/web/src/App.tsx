@@ -39,6 +39,9 @@ export function App({ startupWarning }: AppProps): JSX.Element {
   )
 }
 
+export const formatZoom = (zoom: number): string =>
+  zoom >= 1 ? `${Math.round(zoom)}×` : `1/${Math.round(1 / zoom)}×`
+
 // Its own component so a redraw on every stroke point re-renders only the status bar.
 function StatusBar({ zoom }: { zoom: number }): JSX.Element {
   const { document: doc, saveError } = useEditorState()
@@ -48,7 +51,7 @@ function StatusBar({ zoom }: { zoom: number }): JSX.Element {
       <span>
         {doc.width} × {doc.height}
       </span>
-      <span>{Math.round(zoom)}×</span>
+      <span>{formatZoom(zoom)}</span>
       <span aria-live="polite" className="app__status-warning">
         {saveError && 'Autosave failed'}
       </span>

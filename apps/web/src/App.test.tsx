@@ -2,7 +2,7 @@
 import 'vitest-canvas-mock'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { App } from './App.tsx'
+import { App, formatZoom } from './App.tsx'
 import { restoreEditor } from './main.tsx'
 import { createEditorService } from './modules/editor/editor.public.ts'
 import { EditorProvider } from './modules/editor/interface/EditorContext.tsx'
@@ -35,6 +35,11 @@ it('App: renders the tools, canvas, palette, layers and AI connection regions', 
   for (const label of ['Tools', 'Canvas', 'Palette', 'Layers', 'AI connection']) {
     expect(screen.getByLabelText(label)).toBeTruthy()
   }
+})
+
+it('formatZoom: shows zoom below 1 as a fraction', () => {
+  expect(formatZoom(0.25)).toBe('1/4×')
+  expect(formatZoom(2)).toBe('2×')
 })
 
 it('App: shows the startup warning as an alert until it is dismissed', () => {
