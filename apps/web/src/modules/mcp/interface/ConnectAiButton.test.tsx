@@ -7,6 +7,7 @@ import { ConnectAiButton } from './ConnectAiButton.tsx'
 type FakeSocket = {
   onopen: (() => void) | null
   onclose: ((e: { code: number }) => void) | null
+  onmessage: ((e: { data: string }) => void) | null
   close: ReturnType<typeof vi.fn>
 }
 const sockets: FakeSocket[] = []
@@ -35,11 +36,12 @@ const setup = () => {
     setTimer: () => 0,
     clearTimer: () => undefined,
   })
-  return render(
+  const view = render(
     <EditorProvider service={service}>
       <ConnectAiButton />
     </EditorProvider>,
   )
+  return { ...view, service }
 }
 
 // The hosted relay is the default; these tests cover the local helper path.
@@ -48,11 +50,19 @@ const useLocalHelper = () => {
   fireEvent.click(screen.getByRole('checkbox', { name: /Use the local helper app/ }))
 }
 
+const openHelp = () => fireEvent.click(screen.getByRole('button', { name: 'Help: connect AI' }))
+
+const isChecked = (name: string): boolean => {
+  const radio = screen.getByRole('radio', { name })
+  return radio instanceof HTMLInputElement && radio.checked
+}
+
 afterEach(() => {
   cleanup()
   localStorage.clear()
   sockets.length = 0
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('ConnectAiButton', () => {
@@ -103,4 +113,88 @@ describe('ConnectAiButton', () => {
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
     expect(writeText).toHaveBeenCalledWith(link)
   })
+
+  it('AI drawing: Blast by default', () => {
+    setup()
+    openHelp()
+
+    expect(screen.getByRole('group', { name: 'AI drawing' })).toBeTruthy()
+    expect(isChecked('Blast')).toBe(true)
+    expect(isChecked('Realtime')).toBe(false)
+  })
+
+  it('AI drawing: an unknown stored value shows Blast', () => {
+    localStorage.setItem('pixel-drawer.ai-draw-mode', 'REALTIME')
+    setup()
+    openHelp()
+
+    expect(isChecked('Blast')).toBe(true)
+    expect(isChecked('Realtime')).toBe(false)
+  })
+
+  it('AI drawing: the choice is kept after a remount', () => {
+    setup()
+    openHelp()
+    fireEvent.click(screen.getByRole('radio', { name: 'Realtime' }))
+    cleanup()
+
+    setup()
+    openHelp()
+
+    expect(localStorage.getItem('pixel-drawer.ai-draw-mode')).toBe('realtime')
+    expect(isChecked('Realtime')).toBe(true)
+  })
+
+  it('AI drawing: storage that throws shows Blast and switching still works', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    setup()
+    openHelp()
+    const isBlastFirst = isChecked('Blast')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Realtime' }))
+
+    expect(isBlastFirst).toBe(true)
+    expect(isChecked('Realtime')).toBe(true)
+    expect(setItem).toHaveBeenCalledWith('pixel-drawer.ai-draw-mode', 'realtime')
+  })
+
+  it('AI drawing: switching the mode does not reconnect the bridge', () => {
+    setup()
+    useLocalHelper()
+    act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Realtime' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Blast' }))
+
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0]?.close).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { drawMode: 'Blast', isRevealed: false },
+    { drawMode: 'Realtime', isRevealed: true },
+  ])(
+    'AI drawing $drawMode: a bridge apply_ops is revealed: $isRevealed',
+    ({ drawMode, isRevealed }) => {
+      const { service } = setup()
+      useLocalHelper()
+      act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+      fireEvent.click(screen.getByRole('radio', { name: drawMode }))
+      const ops = [{ op: 'pixels', layer: 'a', color: '#ff0000', points: [{ x: 1, y: 1 }] }]
+
+      act(() =>
+        sockets[0]?.onmessage?.({
+          data: JSON.stringify({ id: 'r1', tool: 'apply_ops', args: { ops } }),
+        }),
+      )
+
+      expect(service.getSnapshot().revision).toBe(1)
+      expect(service.getSnapshot().reveal !== undefined).toBe(isRevealed)
+    },
+  )
 })

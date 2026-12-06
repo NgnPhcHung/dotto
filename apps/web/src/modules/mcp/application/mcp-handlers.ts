@@ -9,6 +9,7 @@ import {
 import type { EditorService } from '../../editor/editor.public.ts'
 
 type Issue = { readonly path: ReadonlyArray<PropertyKey>; readonly message: string }
+type BridgeRequestOptions = { readonly reveal?: boolean }
 
 // A batch of 65k bad points must not become a reply bigger than the server's 2 MiB payload cap.
 const MAX_ERRORS = 50
@@ -41,7 +42,11 @@ const readRequestId = (raw: unknown): string => {
 
 // -- Tools --
 
-const runTool = (service: EditorService, request: BridgeRequest): BridgeResponse => {
+const runTool = (
+  service: EditorService,
+  request: BridgeRequest,
+  options: BridgeRequestOptions | undefined,
+): BridgeResponse => {
   const { id } = request
 
   switch (request.tool) {
@@ -59,7 +64,7 @@ const runTool = (service: EditorService, request: BridgeRequest): BridgeResponse
     case 'apply_ops': {
       const args = ApplyOpsArgsSchema.safeParse(request.args)
       if (!args.success) return failure(id, toOpErrors(args.error.issues))
-      const applied = service.applyOps(args.data.ops, 'ai')
+      const applied = service.applyOps(args.data.ops, 'ai', options)
 
       return applied.ok
         ? { id, ok: true, result: { applied: applied.applied } }
@@ -69,12 +74,16 @@ const runTool = (service: EditorService, request: BridgeRequest): BridgeResponse
 }
 
 /** Runs one bridge request against the editor. Never throws: every failure is an `ok: false` reply. */
-export const handleBridgeRequest = (service: EditorService, raw: unknown): BridgeResponse => {
+export const handleBridgeRequest = (
+  service: EditorService,
+  raw: unknown,
+  options?: BridgeRequestOptions,
+): BridgeResponse => {
   const request = BridgeRequestSchema.safeParse(raw)
   if (!request.success) return failure(readRequestId(raw), toOpErrors(request.error.issues))
 
   try {
-    return runTool(service, request.data)
+    return runTool(service, request.data, options)
   } catch {
     // A bug in the editor must not leak its stack to the AI client; the reply stays generic.
     return failure(request.data.id, [{ path: '', message: INTERNAL_ERROR_MESSAGE }])
