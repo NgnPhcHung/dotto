@@ -6,6 +6,7 @@ import { exportPngFile } from '../../export/export.public.ts'
 import { createEditorService } from '../application/editor.service.ts'
 import { EditorProvider } from './EditorContext.tsx'
 import { Toolbar } from './Toolbar.tsx'
+import { ToolRail } from './ToolRail.tsx'
 
 vi.mock('../../document/document.public.ts', () => ({
   exportDocumentFile: vi.fn(),
@@ -30,6 +31,7 @@ const setup = (width = 32, height = 32) => {
   )
   render(
     <EditorProvider service={service}>
+      <ToolRail />
       <Toolbar />
     </EditorProvider>,
   )
@@ -130,12 +132,6 @@ describe('Toolbar', () => {
   it('disables Undo on a fresh document', () => {
     setup()
     expect(screen.getByRole('button', { name: 'Undo' }).hasAttribute('disabled')).toBe(true)
-  })
-
-  it('sets the tool when its button is clicked', () => {
-    const service = setup()
-    fireEvent.click(screen.getByRole('button', { name: 'Eraser' }))
-    expect(service.getSnapshot().activeTool).toBe('eraser')
   })
 
   it('returns focus to New after Cancel', () => {

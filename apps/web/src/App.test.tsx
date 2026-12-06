@@ -25,14 +25,14 @@ const createService = () => {
   })
 }
 
-it('App: renders the tools, canvas, palette, layers and AI connection regions', () => {
+it('App: renders the tools, document, canvas, palette, layers and AI connection regions', () => {
   render(
     <EditorProvider service={createService()}>
       <App startupWarning={null} />
     </EditorProvider>,
   )
 
-  for (const label of ['Tools', 'Canvas', 'Palette', 'Layers', 'AI connection']) {
+  for (const label of ['Tools', 'Document', 'Canvas', 'Palette', 'Layers', 'AI connection']) {
     expect(screen.getByLabelText(label)).toBeTruthy()
   }
 })
