@@ -39,6 +39,8 @@ export type EditorState = {
   readonly revision: number
   readonly dirty: Rect | 'all'
   readonly saveError: boolean
+  // Paint order of the last AI batch, only when it asked for a reveal.
+  readonly reveal: Uint32Array | undefined
 }
 
 export type EditorDeps = {
@@ -56,7 +58,11 @@ export type ApplyOpsResult = { ok: true; applied: number } | { ok: false; errors
 export type EditorService = {
   subscribe(listener: () => void): () => void
   getSnapshot(): EditorState
-  applyOps(ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult
+  applyOps(
+    ops: readonly Op[],
+    source: 'user' | 'ai',
+    options?: { readonly reveal?: boolean },
+  ): ApplyOpsResult
   addLayer(name?: string): Result<string>
   deleteLayer(id: string): Result<void>
   renameLayer(id: string, name: string): Result<void>
@@ -228,6 +234,7 @@ export const createEditorService = (
   let revision = 0
   let dirty: Rect | 'all' = 'all'
   let saveError = false
+  let reveal: Uint32Array | undefined
   let saveTimer: unknown
   let saveSeq = 0
   let stroke: OpenStroke | undefined
@@ -242,6 +249,7 @@ export const createEditorService = (
     revision,
     dirty,
     saveError,
+    reveal,
   })
   let snapshot = buildSnapshot()
 
@@ -275,16 +283,25 @@ export const createEditorService = (
     publish()
   }
 
-  const replaceDocument = (next: EditorDocument, nextDirty: Rect | 'all'): void => {
+  const replaceDocument = (
+    next: EditorDocument,
+    nextDirty: Rect | 'all',
+    nextReveal?: Uint32Array,
+  ): void => {
     doc = next
+    reveal = nextReveal
     revision += 1
     dirty = nextDirty
     scheduleSave()
     publish()
   }
 
-  const commitDocument = (next: EditorDocument, nextDirty: Rect | 'all'): void => {
-    replaceDocument({ ...next, modifiedAt: deps.now().toISOString() }, nextDirty)
+  const commitDocument = (
+    next: EditorDocument,
+    nextDirty: Rect | 'all',
+    nextReveal?: Uint32Array,
+  ): void => {
+    replaceDocument({ ...next, modifiedAt: deps.now().toISOString() }, nextDirty, nextReveal)
   }
 
   const findLayer = (id: string): Layer | undefined => doc.layers.find((l) => l.id === id)
@@ -382,19 +399,42 @@ export const createEditorService = (
   // An op batch (AI or user) first closes the open stroke. The stroke entry is pushed before the
   // batch entry, so each patch's `before` is the state right before it ran and undo is exact.
   // The drag then goes on as a new stroke, so the rest of it is its own undo entry.
-  const applyOps = (ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult => {
+  const applyOps = (
+    ops: readonly Op[],
+    source: 'user' | 'ai',
+    options?: { readonly reveal?: boolean },
+  ): ApplyOpsResult => {
     const open = stroke
     endStroke()
-    const result = runBatch(ops, source)
+    const result = runBatch(ops, source, source === 'ai' && options?.reveal === true)
     if (open) resumeStroke(open)
     return result
   }
 
-  const runBatch = (ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult => {
+  const runBatch = (
+    ops: readonly Op[],
+    source: 'user' | 'ai',
+    wantReveal: boolean,
+  ): ApplyOpsResult => {
     const errors = checkOps(doc, ops, source)
     if (errors.length > 0) return { ok: false, errors }
     // One builder per layer for the whole batch keeps the cost linear in the pixels changed.
     const builders = new Map<string, PatchBuilder>()
+    const seen = wantReveal ? new Uint8Array(Math.ceil((doc.width * doc.height) / 8)) : undefined
+    let order = new Uint32Array(1024)
+    let count = 0
+    const mark = (j: number): void => {
+      const bit = 1 << (j & 7)
+      const marks = seen?.[j >>> 3] ?? 0
+      if (!seen || (marks & bit) !== 0) return
+      seen[j >>> 3] = marks | bit
+      if (count === order.length) {
+        const grown = new Uint32Array(order.length * 2)
+        grown.set(order)
+        order = grown
+      }
+      order[count++] = j
+    }
     for (const op of ops) {
       const layer = findLayer(op.layer)
       if (!layer) continue
@@ -405,12 +445,20 @@ export const createEditorService = (
       recordPatch(builder, patch, doc.width)
       // Applied at once so a later op in the batch (e.g. fill) sees the earlier ones.
       applyPatch(layer, patch, 'forward')
+      if (seen) {
+        if (op.op === 'pixels') for (const p of op.points) mark(p.y * doc.width + p.x)
+        else for (const j of patch.indices) mark(j)
+      }
     }
     const patches = [...builders.values()].map((b) => b.build()).filter((p) => p.indices.length > 0)
     if (patches.length > 0) {
       const label = source === 'ai' ? `AI · ${ops.length} ops` : 'Draw'
       history.push({ kind: 'pixels', label, patches })
-      commitDocument(doc, patchesDirty(patches, doc.width))
+      commitDocument(
+        doc,
+        patchesDirty(patches, doc.width),
+        seen ? order.slice(0, count) : undefined,
+      )
     }
     return { ok: true, applied: ops.length }
   }
