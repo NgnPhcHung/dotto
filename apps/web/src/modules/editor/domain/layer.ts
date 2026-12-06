@@ -1,10 +1,10 @@
-import type { Rgba } from './color.ts'
+import { createPixelTiles, type PixelTiles } from './pixel-tiles.ts'
 
 export type Layer = {
   readonly id: string
   readonly name: string
   readonly visible: boolean
-  readonly pixels: Uint8ClampedArray
+  readonly pixels: PixelTiles
 }
 
 export type EditorDocument = {
@@ -19,13 +19,5 @@ export const createLayer = (id: string, name: string, width: number, height: num
   id,
   name,
   visible: true,
-  pixels: new Uint8ClampedArray(width * height * 4),
+  pixels: createPixelTiles(width, height),
 })
-
-export const readPixel = (layer: Layer, width: number, x: number, y: number): Rgba => {
-  const o = (y * width + x) * 4
-  const p = layer.pixels
-  return (
-    (((p[o] ?? 0) << 24) | ((p[o + 1] ?? 0) << 16) | ((p[o + 2] ?? 0) << 8) | (p[o + 3] ?? 0)) >>> 0
-  )
-}

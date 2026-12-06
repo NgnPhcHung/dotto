@@ -4,7 +4,7 @@ import { compositeLayers, type EditorDocument } from '../editor/editor.public.ts
 import { encodePng, scalePixels } from './png-encoder.ts'
 
 const MAX_PNG_SCALE = 16
-const MAX_PNG_SIDE = 4096
+export const MAX_PNG_SIDE = 4096
 
 const validateScale = (width: number, height: number, scale: number): Result<number> => {
   if (!Number.isInteger(scale) || scale < 1 || scale > MAX_PNG_SCALE) {

@@ -59,3 +59,15 @@ describe('RegionArgsSchema', () => {
     expect(bad.error?.issues[0]?.path).toEqual(['w'])
   })
 })
+
+describe('point bounds', () => {
+  it('accepts x=1999 and rejects x=2000', () => {
+    expect(OpSchema.safeParse({ ...fill, at: { x: 1999, y: 1999 } }).success).toBe(true)
+    expect(OpSchema.safeParse({ ...fill, at: { x: 2000, y: 0 } }).success).toBe(false)
+  })
+  it('bounds region x and y the same way', () => {
+    const r = { layer: 'a', x: 1999, y: 1999, w: 1, h: 1 }
+    expect(RegionArgsSchema.safeParse(r).success).toBe(true)
+    expect(RegionArgsSchema.safeParse({ ...r, y: 2000 }).success).toBe(false)
+  })
+})

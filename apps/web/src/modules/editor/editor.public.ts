@@ -12,6 +12,14 @@ export { compositeLayers } from './domain/composite.ts'
 export type { Point, Rect } from './domain/geometry.ts'
 export { createLayer, type EditorDocument, type Layer } from './domain/layer.ts'
 export {
+  clonePixelTiles,
+  fromDense,
+  type PixelTiles,
+  tileBytes,
+  toDense,
+  writePixel,
+} from './domain/pixel-tiles.ts'
+export {
   type Camera,
   fitCamera,
   MAX_ZOOM,

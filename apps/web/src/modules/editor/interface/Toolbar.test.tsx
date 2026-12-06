@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exportDocumentFile } from '../../document/document.public.ts'
 import { exportPngFile } from '../../export/export.public.ts'
@@ -12,7 +12,10 @@ vi.mock('../../document/document.public.ts', () => ({
   importDocumentFile: vi.fn(async () => ({ ok: false, error: 'Not a pixel drawing file.' })),
 }))
 
-vi.mock('../../export/export.public.ts', () => ({ exportPngFile: vi.fn() }))
+vi.mock('../../export/export.public.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../export/export.public.ts')>()),
+  exportPngFile: vi.fn(),
+}))
 
 const setup = (width = 32, height = 32) => {
   let nextId = 0
@@ -56,6 +59,33 @@ describe('Toolbar', () => {
     const select = screen.getByLabelText('Scale')
     const values = [...select.querySelectorAll('option')].map((o) => o.value)
     expect(values).toEqual(['1', '2', '4', '8', '16'])
+  })
+
+  it('disables scales over the PNG limit for a 2000 wide document', () => {
+    setup(2000, 200)
+    const options = [...screen.getByLabelText('Scale').querySelectorAll('option')]
+    expect(options.map((o) => [o.value, o.disabled])).toEqual([
+      ['1', false],
+      ['2', false],
+      ['4', true],
+      ['8', true],
+      ['16', true],
+    ])
+  })
+
+  it('keeps the default scale of 1 on a fresh 32x32 document', () => {
+    setup()
+    expect(screen.getByLabelText<HTMLSelectElement>('Scale').value).toBe('1')
+  })
+
+  it('falls back to the largest allowed scale when the document grows', () => {
+    const service = setup()
+    const select = screen.getByLabelText<HTMLSelectElement>('Scale')
+    fireEvent.change(select, { target: { value: '16' } })
+    act(() => service.newDocument(2000, 2000))
+    expect(select.value).toBe('2')
+    fireEvent.click(screen.getByRole('button', { name: /export png/i }))
+    expect(vi.mocked(exportPngFile).mock.calls.at(-1)?.[1]).toBe(2)
   })
 
   it('shows an import error in the alert', async () => {
