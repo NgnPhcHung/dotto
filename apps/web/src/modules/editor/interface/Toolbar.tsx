@@ -1,34 +1,12 @@
-import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type JSX, useEffect, useRef, useState } from 'react'
 import { exportDocumentFile, importDocumentFile } from '../../document/document.public.ts'
 import { exportPngFile, MAX_PNG_SIDE } from '../../export/export.public.ts'
-import type { Tool } from '../application/editor.service.ts'
 import { useEditorService } from './EditorContext.tsx'
-import {
-  EraserIcon,
-  ExportIcon,
-  FillIcon,
-  LineIcon,
-  NewIcon,
-  OpenIcon,
-  PencilIcon,
-  PickerIcon,
-  RectIcon,
-  RedoIcon,
-  SaveIcon,
-  UndoIcon,
-} from './icons.tsx'
+import { ExportIcon, NewIcon, OpenIcon, RedoIcon, SaveIcon, UndoIcon } from './icons.tsx'
 import { NewDocumentDialog } from './NewDocumentDialog.tsx'
+import { TOOLS } from './ToolRail.tsx'
 import { useEditorState } from './use-editor-state.ts'
 import './toolbar.css'
-
-const TOOLS: readonly { tool: Tool; label: string; key: string; icon: ReactNode }[] = [
-  { tool: 'pencil', label: 'Pencil', key: 'B', icon: <PencilIcon /> },
-  { tool: 'eraser', label: 'Eraser', key: 'E', icon: <EraserIcon /> },
-  { tool: 'line', label: 'Line', key: 'L', icon: <LineIcon /> },
-  { tool: 'rect', label: 'Rectangle', key: 'R', icon: <RectIcon /> },
-  { tool: 'fill', label: 'Fill', key: 'F', icon: <FillIcon /> },
-  { tool: 'picker', label: 'Color picker', key: 'I', icon: <PickerIcon /> },
-]
 
 // Scales over the PNG size limit are disabled per document.
 const SCALES = [1, 2, 4, 8, 16]
@@ -97,22 +75,7 @@ export function Toolbar(): JSX.Element {
   }
 
   return (
-    <section aria-label="Tools" className="toolbar">
-      <div className="toolbar__group">
-        {TOOLS.map(({ tool, label, key, icon }) => (
-          <button
-            key={tool}
-            type="button"
-            className="toolbar__button"
-            aria-pressed={state.activeTool === tool}
-            aria-label={label}
-            title={`${label} (${key})`}
-            onClick={() => service.setActiveTool(tool)}
-          >
-            {icon}
-          </button>
-        ))}
-      </div>
+    <section aria-label="Document" className="toolbar">
       <div className="toolbar__group">
         <button
           type="button"
