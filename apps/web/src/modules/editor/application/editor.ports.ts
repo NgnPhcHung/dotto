@@ -12,4 +12,9 @@ export type DocumentStore = {
   load(): Promise<StoreLoadResult>
 }
 
+export type RecentColorsStore = {
+  load(): readonly string[]
+  save(colors: readonly string[]): void
+}
+
 export type Renderer = { render(doc: EditorDocument, dirty: Rect | 'all', view: FrameView): void }

@@ -1,77 +1,344 @@
-import type { JSX } from 'react'
+import { LIMITS } from '@pixel-drawer/contract'
+import {
+  type ChangeEvent,
+  type CSSProperties,
+  type JSX,
+  type KeyboardEvent,
+  useId,
+  useRef,
+  useState,
+} from 'react'
+import { flushSync } from 'react-dom'
+import { ColorPicker } from '../../../shared/color-picker/ColorPicker.tsx'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { useEditorService } from './EditorContext.tsx'
 import { RemoveIcon } from './icons.tsx'
 import { useEditorState } from './use-editor-state.ts'
 import './palette-panel.css'
 
+type Tab = 'palette' | 'recent'
+
+const TABS: readonly { id: Tab; label: string }[] = [
+  { id: 'palette', label: 'Palette' },
+  { id: 'recent', label: 'Recent' },
+]
+
+/** Six digits keep the current alpha; eight digits (`RRGGBBAA`) set it too. */
+const HEX_INPUT = /^#?([0-9a-f]{6}(?:[0-9a-f]{2})?)$/i
+
+const HEX_ERROR = 'Use 6 hex digits, like #1A2B3C'
+
+/**
+ * Text typed in the Hex field that is not applied yet. `base` is the active RGB the edit belongs
+ * to: once the field is blurred and the active color moves away from it, the edit is dropped.
+ */
+type HexEdit = { text: string; base: string; invalid: boolean }
+
+const toAlphaHex = (alpha: number): string => alpha.toString(16).padStart(2, '0')
+
+const swatchStyle = (hex: string): CSSProperties => ({ '--swatch': hex }) as CSSProperties
+
+type SwatchProps = { hex: string; selected: boolean; onPick: () => void }
+
+const Swatch = ({ hex, selected, onPick }: SwatchProps): JSX.Element => (
+  <Tooltip content={hex} placement="top">
+    <button
+      type="button"
+      className={selected ? 'palette__pick palette__pick--selected' : 'palette__pick'}
+      aria-label={`Use color ${hex}`}
+      style={swatchStyle(hex)}
+      onClick={onPick}
+    />
+  </Tooltip>
+)
+
+const nextTab = (key: string, current: Tab): Tab | undefined => {
+  const index = TABS.findIndex((t) => t.id === current)
+  if (key === 'ArrowRight') return TABS[(index + 1) % TABS.length]?.id
+  if (key === 'ArrowLeft') return TABS[(index - 1 + TABS.length) % TABS.length]?.id
+  if (key === 'Home') return TABS[0]?.id
+  if (key === 'End') return TABS.at(-1)?.id
+  return undefined
+}
+
 export function PalettePanel(): JSX.Element {
   const service = useEditorService()
-  const { activeColor, document: doc } = useEditorState()
+  const { activeColor, document: doc, recentColors } = useEditorState()
   const rgb = activeColor.slice(0, 7)
-  const alpha = Number.parseInt(activeColor.slice(7, 9), 16)
+  const alphaHex = activeColor.slice(7, 9)
+  const alpha = Number.parseInt(alphaHex, 16)
+
+  const id = useId()
+  const hexErrorId = `${id}-hex-error`
+  const tabId = (tab: Tab): string => `${id}-tab-${tab}`
+  const panelId = (tab: Tab): string => `${id}-panel-${tab}`
+
+  const [hexEdit, setHexEdit] = useState<HexEdit | null>(null)
+  const [hexFocused, setHexFocused] = useState(false)
+  const [alphaDraft, setAlphaDraft] = useState<string | null>(null)
+  const [tab, setTab] = useState<Tab>('palette')
+  const [confirmingClear, setConfirmingClear] = useState(false)
+
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
+  const addRef = useRef<HTMLButtonElement>(null)
+  const clearRef = useRef<HTMLButtonElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+
+  if (hexEdit && !hexFocused && hexEdit.base !== rgb) setHexEdit(null)
+  if (confirmingClear && doc.palette.length === 0) setConfirmingClear(false)
+  const hexInvalid = hexEdit?.invalid ?? false
+
+  /** Sets the active color from a control other than the Hex field, dropping any pending edit. */
+  const pick = (hex: string): void => {
+    setHexEdit(null)
+    service.setActiveColor(hex)
+  }
+
+  const setAlpha = (value: number): void => {
+    pick(`${rgb}${toAlphaHex(value)}`)
+  }
+
+  const commitHex = (): void => {
+    if (!hexEdit) return
+    const match = HEX_INPUT.exec(hexEdit.text.trim())
+    if (!match) {
+      setHexEdit({ ...hexEdit, base: rgb, invalid: true })
+      return
+    }
+    const digits = match[1] ?? ''
+    service.setActiveColor(digits.length === 8 ? `#${digits}` : `#${digits}${alphaHex}`)
+    setHexEdit(null)
+  }
+
+  const onHexKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      commitHex()
+    } else if (event.key === 'Escape') {
+      setHexEdit(null)
+    }
+  }
+
+  const onAlphaChange = (event: ChangeEvent<HTMLInputElement>): void => {
+    const text = event.target.value
+    setAlphaDraft(text)
+    const value = Number(text)
+    if (text !== '' && Number.isInteger(value) && value >= 0 && value <= 255) setAlpha(value)
+  }
+
+  const onAlphaBlur = (): void => {
+    if (alphaDraft === null) return
+    const value = Number(alphaDraft)
+    if (alphaDraft.trim() !== '' && Number.isFinite(value)) {
+      setAlpha(Math.min(255, Math.max(0, Math.round(value))))
+    }
+    setAlphaDraft(null)
+  }
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    const next = nextTab(event.key, tab)
+    if (!next) return
+    event.preventDefault()
+    setTab(next)
+    tabRefs.current[next]?.focus()
+  }
+
+  const openConfirm = (): void => {
+    flushSync(() => setConfirmingClear(true))
+    cancelRef.current?.focus()
+  }
+
+  /** Returns focus to Clear, or to Add when Clear is disabled because the palette is empty. */
+  const closeConfirm = (): void => {
+    flushSync(() => setConfirmingClear(false))
+    const clear = clearRef.current
+    const target = clear && !clear.disabled ? clear : addRef.current
+    target?.focus()
+  }
+
+  const confirmClear = (): void => {
+    service.clearPalette()
+    closeConfirm()
+  }
+
+  /** Removing the last swatch unmounts its button, so focus moves to Add instead of the page. */
+  const removeColor = (hex: string): void => {
+    const last = doc.palette.length === 1
+    flushSync(() => service.removePaletteColor(hex))
+    if (last) addRef.current?.focus()
+  }
+
+  const onConfirmKeyDown = (event: KeyboardEvent<HTMLFieldSetElement>): void => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    closeConfirm()
+  }
 
   return (
-    <section aria-label="Palette" className="palette">
-      <h2 className="panel-heading">Color</h2>
-      <div className="palette__row">
-        <input
-          type="color"
-          className="palette__color"
-          aria-label="Color"
-          value={rgb}
-          onChange={(e) => service.setActiveColor(`${e.target.value}${activeColor.slice(7, 9)}`)}
-        />
-        <label className="palette__label palette__label--grow">
-          Alpha
+    <section aria-labelledby={`${id}-heading`} className="palette">
+      <h2 id={`${id}-heading`} className="panel-heading">
+        Color
+      </h2>
+      <ColorPicker value={rgb} onChange={(hex) => pick(`${hex}${alphaHex}`)} />
+
+      <div className="palette__fields">
+        <span className="palette__preview" aria-hidden="true" style={swatchStyle(activeColor)} />
+        <label className="palette__field palette__field--hex">
+          <span className="palette__caption">Hex</span>
           <input
-            type="range"
+            type="text"
+            className="palette__input"
+            aria-label="Hex"
+            aria-invalid={hexInvalid}
+            aria-describedby={hexInvalid ? hexErrorId : undefined}
+            spellCheck={false}
+            autoComplete="off"
+            value={hexEdit?.text ?? rgb.toUpperCase()}
+            onFocus={() => setHexFocused(true)}
+            onChange={(event) =>
+              setHexEdit({
+                text: event.target.value,
+                base: hexEdit?.base ?? rgb,
+                invalid: false,
+              })
+            }
+            onKeyDown={onHexKeyDown}
+            onBlur={() => {
+              setHexFocused(false)
+              commitHex()
+            }}
+          />
+        </label>
+        <label className="palette__field palette__field--alpha">
+          <span className="palette__caption">Alpha</span>
+          <input
+            type="number"
+            className="palette__input"
+            aria-label="Alpha"
             min={0}
             max={255}
             step={1}
-            value={alpha}
-            onChange={(e) =>
-              service.setActiveColor(
-                `${rgb}${Number(e.target.value).toString(16).padStart(2, '0')}`,
-              )
-            }
+            value={alphaDraft ?? String(alpha)}
+            onChange={onAlphaChange}
+            onBlur={onAlphaBlur}
           />
         </label>
-        <span className="palette__value">{alpha}</span>
       </div>
-      <button
-        type="button"
-        className="btn palette__add"
-        disabled={doc.palette.includes(activeColor)}
-        onClick={() => service.addPaletteColor(activeColor)}
-      >
-        Add current color
-      </button>
-      <ul className="palette__swatches">
-        {doc.palette.map((hex) => (
-          <li key={hex} className="palette__swatch">
-            <Tooltip content={hex} placement="top">
-              <button
-                type="button"
-                className={
-                  hex === activeColor ? 'palette__pick palette__pick--selected' : 'palette__pick'
-                }
-                aria-label={`Use color ${hex}`}
-                style={{ background: hex }}
-                onClick={() => service.setActiveColor(hex)}
-              />
-            </Tooltip>
-            <button
-              type="button"
-              className="palette__remove"
-              aria-label={`Remove color ${hex}`}
-              onClick={() => service.removePaletteColor(hex)}
-            >
-              <RemoveIcon />
-            </button>
-          </li>
+      {hexInvalid && (
+        <p id={hexErrorId} role="alert" className="palette__error">
+          {HEX_ERROR}
+        </p>
+      )}
+
+      <div className="palette__tabs" role="tablist" aria-label="Swatches">
+        {TABS.map(({ id: tabKey, label }) => (
+          <button
+            key={tabKey}
+            ref={(node) => {
+              tabRefs.current[tabKey] = node
+            }}
+            type="button"
+            role="tab"
+            id={tabId(tabKey)}
+            className="palette__tab"
+            aria-selected={tab === tabKey}
+            aria-controls={panelId(tabKey)}
+            tabIndex={tab === tabKey ? 0 : -1}
+            onClick={() => setTab(tabKey)}
+            onKeyDown={onTabKeyDown}
+          >
+            {label}
+          </button>
         ))}
-      </ul>
+      </div>
+
+      <div
+        className="palette__tabpanel"
+        role="tabpanel"
+        id={panelId('palette')}
+        aria-labelledby={tabId('palette')}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the ARIA tabs pattern makes a tabpanel focusable
+        tabIndex={0}
+        hidden={tab !== 'palette'}
+      >
+        <button
+          ref={addRef}
+          type="button"
+          className="btn palette__add"
+          disabled={doc.palette.includes(activeColor) || doc.palette.length >= LIMITS.maxPalette}
+          onClick={() => service.addPaletteColor(activeColor)}
+        >
+          Add current color
+        </button>
+        {doc.palette.length > 0 && (
+          <ul className="palette__swatches">
+            {doc.palette.map((hex) => (
+              <li key={hex} className="palette__swatch">
+                <Swatch hex={hex} selected={hex === activeColor} onPick={() => pick(hex)} />
+                <button
+                  type="button"
+                  className="palette__remove"
+                  aria-label={`Remove color ${hex}`}
+                  onClick={() => removeColor(hex)}
+                >
+                  <RemoveIcon />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {confirmingClear ? (
+          <fieldset
+            className="palette__footer palette__confirm"
+            aria-labelledby={`${id}-clear-question`}
+            onKeyDown={onConfirmKeyDown}
+          >
+            <span id={`${id}-clear-question`} className="palette__question">
+              Clear palette? This cannot be undone.
+            </span>
+            <button type="button" className="btn palette__danger" onClick={confirmClear}>
+              Yes
+            </button>
+            <button ref={cancelRef} type="button" className="btn" onClick={closeConfirm}>
+              Cancel
+            </button>
+          </fieldset>
+        ) : (
+          <div className="palette__footer">
+            <button
+              ref={clearRef}
+              type="button"
+              className="btn"
+              disabled={doc.palette.length === 0}
+              onClick={openConfirm}
+            >
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div
+        className="palette__tabpanel"
+        role="tabpanel"
+        id={panelId('recent')}
+        aria-labelledby={tabId('recent')}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: the ARIA tabs pattern makes a tabpanel focusable
+        tabIndex={0}
+        hidden={tab !== 'recent'}
+      >
+        {recentColors.length === 0 ? (
+          <p className="palette__empty">Colors you draw with show here.</p>
+        ) : (
+          <ul className="palette__swatches">
+            {recentColors.map((hex) => (
+              <li key={hex} className="palette__swatch">
+                <Swatch hex={hex} selected={hex === activeColor} onPick={() => pick(hex)} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   )
 }

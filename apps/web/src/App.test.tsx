@@ -38,7 +38,7 @@ it('App: renders the tools, document, canvas, palette, layers, timeline and AI c
     'Tools',
     'Document',
     'Canvas',
-    'Palette',
+    'Color',
     'Layers',
     'Timeline',
     'AI connection',
