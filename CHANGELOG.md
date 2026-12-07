@@ -11,6 +11,8 @@ All notable changes to Pixel Drawer are listed here. Versions follow Semantic Ve
 - The pixel font VT323 is now used in the whole app.
 - A Remove button in the Color panel.
 - Press Delete or Backspace on a palette color to remove it.
+- Pinch with two fingers on a phone or tablet to zoom. Move both fingers to move the canvas.
+- Swipe with two fingers on a trackpad to move the canvas.
 
 ### Changed
 
@@ -25,6 +27,7 @@ All notable changes to Pixel Drawer are listed here. Versions follow Semantic Ve
 - The hue slider is a flat bar with a box handle.
 - The Connect AI help (?) opens in a centered window over a blurred background. Press Esc or click outside to close it.
 - In the Connect AI help, Claude app and Claude Code are now tabs.
+- To zoom with a mouse wheel, hold Ctrl (Cmd on a Mac). The wheel alone now moves the canvas.
 
 ### Fixed
 
@@ -32,6 +35,10 @@ All notable changes to Pixel Drawer are listed here. Versions follow Semantic Ve
 - The Hex error now says that 6 or 8 digits work.
 - The Alpha field ignores text that is not a plain number.
 - Keyboard shortcuts no longer change the tool while the Connect AI help is open.
+- Pinch to zoom on a trackpad now works every time. Before, it often did nothing.
+- The zoom no longer skips a wheel step or zooms by itself from an old scroll.
+- Releasing Space after a Space + drag no longer presses the button you clicked last.
+- Two fingers on the canvas no longer draw pixels.
 
 ## [1.6.0] - 2026-12-07
 

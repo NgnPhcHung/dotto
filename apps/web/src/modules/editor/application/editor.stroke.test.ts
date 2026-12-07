@@ -228,4 +228,29 @@ describe('strokes', () => {
     s.pickColor({ x: 99, y: 0 })
     expect(s.getSnapshot().activeColor).toBe('#abcdefff')
   })
+
+  it('cancelStroke restores pixels, adds no undo step and no recent color', () => {
+    const s = make()
+    s.beginStroke({ x: 1, y: 1 }) // a finished stroke first, so a painted pixel is under the new one
+    s.endStroke()
+    const before = bytes(s)
+    const recentBefore = s.getSnapshot().recentColors
+    s.setActiveColor('#00ff00ff')
+    s.beginStroke({ x: 0, y: 1 })
+    s.strokeTo({ x: 3, y: 1 })
+    s.strokeTo({ x: 3, y: 2 })
+    s.cancelStroke()
+    expect(bytes(s)).toEqual(before)
+    expect(s.getSnapshot().dirty).toEqual({ x: 0, y: 1, w: 4, h: 2 })
+    expect(s.getSnapshot().recentColors).toEqual(recentBefore)
+    expect(s.undo()).toBe(true) // only the first stroke
+    expect(s.undo()).toBe(false)
+  })
+
+  it('cancelStroke without an open stroke does nothing', () => {
+    const s = make()
+    const { revision } = s.getSnapshot()
+    s.cancelStroke()
+    expect(s.getSnapshot().revision).toBe(revision)
+  })
 })
