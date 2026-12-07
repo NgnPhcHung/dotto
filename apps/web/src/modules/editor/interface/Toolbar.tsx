@@ -1,4 +1,5 @@
 import { type JSX, useEffect, useRef, useState } from 'react'
+import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { exportDocumentFile, importDocumentFile } from '../../document/document.public.ts'
 import { exportPngFile, exportSpriteSheetFile, MAX_PNG_SIDE } from '../../export/export.public.ts'
 import { frameCount } from '../domain/layer.ts'
@@ -86,26 +87,28 @@ export function Toolbar(): JSX.Element {
   return (
     <section aria-label="Document" className="toolbar">
       <div className="toolbar__group">
-        <button
-          type="button"
-          className="toolbar__button"
-          aria-label="Undo"
-          title="Undo (Ctrl+Z)"
-          disabled={!state.canUndo}
-          onClick={() => service.undo()}
-        >
-          <UndoIcon />
-        </button>
-        <button
-          type="button"
-          className="toolbar__button"
-          aria-label="Redo"
-          title="Redo (Ctrl+Shift+Z)"
-          disabled={!state.canRedo}
-          onClick={() => service.redo()}
-        >
-          <RedoIcon />
-        </button>
+        <Tooltip content="Undo" shortcut="Ctrl+Z" placement="bottom">
+          <button
+            type="button"
+            className="toolbar__button"
+            aria-label="Undo"
+            disabled={!state.canUndo}
+            onClick={() => service.undo()}
+          >
+            <UndoIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Redo" shortcut="Ctrl+Shift+Z" placement="bottom">
+          <button
+            type="button"
+            className="toolbar__button"
+            aria-label="Redo"
+            disabled={!state.canRedo}
+            onClick={() => service.redo()}
+          >
+            <RedoIcon />
+          </button>
+        </Tooltip>
       </div>
       <div className="toolbar__group">
         <button ref={newButton} type="button" className="btn" onClick={() => setShowNew(true)}>

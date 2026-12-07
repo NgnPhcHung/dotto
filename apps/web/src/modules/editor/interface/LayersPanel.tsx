@@ -1,5 +1,6 @@
 import { LIMITS } from '@pixel-drawer/contract'
 import { type JSX, useRef, useState } from 'react'
+import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { useEditorService } from './EditorContext.tsx'
 import { DownIcon, EyeIcon, EyeOffIcon, PlusIcon, TrashIcon, UpIcon } from './icons.tsx'
 import { useEditorState } from './use-editor-state.ts'
@@ -95,26 +96,27 @@ export function LayersPanel(): JSX.Element {
                   }}
                 />
               ) : (
-                <button
-                  type="button"
-                  className="layers__name"
-                  ref={(el) => {
-                    if (el && refocusId.current === layer.id) {
-                      refocusId.current = null
-                      el.focus()
-                    }
-                  }}
-                  data-testid="layer-name"
-                  aria-keyshortcuts="F2"
-                  title="Double-click or F2 to rename"
-                  onClick={() => service.setActiveLayer(layer.id)}
-                  onDoubleClick={() => startEdit(layer.id, layer.name)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'F2') startEdit(layer.id, layer.name)
-                  }}
-                >
-                  {layer.name}
-                </button>
+                <Tooltip content="Double-click or F2 to rename" placement="left">
+                  <button
+                    type="button"
+                    className="layers__name"
+                    ref={(el) => {
+                      if (el && refocusId.current === layer.id) {
+                        refocusId.current = null
+                        el.focus()
+                      }
+                    }}
+                    data-testid="layer-name"
+                    aria-keyshortcuts="F2"
+                    onClick={() => service.setActiveLayer(layer.id)}
+                    onDoubleClick={() => startEdit(layer.id, layer.name)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'F2') startEdit(layer.id, layer.name)
+                    }}
+                  >
+                    {layer.name}
+                  </button>
+                </Tooltip>
               )}
               <button
                 type="button"

@@ -229,10 +229,18 @@ describe('Timeline', () => {
     expect(screen.getByRole('button', { name: 'Play' }).getAttribute('aria-pressed')).toBe('false')
   })
 
-  it('names the keys in the prev/next titles', () => {
+  it('exposes the prev/next keys and shows them in the tooltip', () => {
     setup(1)
-    expect(screen.getByTitle('Previous frame (,)')).toBeTruthy()
-    expect(screen.getByTitle('Next frame (.)')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Previous frame' }).getAttribute('aria-keyshortcuts'),
+    ).toBe(',')
+    expect(
+      screen.getByRole('button', { name: 'Next frame' }).getAttribute('aria-keyshortcuts'),
+    ).toBe('.')
+    act(() => screen.getByRole('button', { name: 'Previous frame' }).focus())
+    const tooltip = screen.getByRole('tooltip')
+    expect(tooltip.textContent).toContain('Previous frame')
+    expect(tooltip.textContent).toContain(',')
   })
 
   it('scrolls the new active cell into view', () => {
