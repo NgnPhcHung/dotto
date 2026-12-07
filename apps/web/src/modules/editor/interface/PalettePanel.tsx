@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { useEditorService } from './EditorContext.tsx'
 import { RemoveIcon } from './icons.tsx'
 import { useEditorState } from './use-editor-state.ts'
@@ -49,16 +50,17 @@ export function PalettePanel(): JSX.Element {
       <ul className="palette__swatches">
         {doc.palette.map((hex) => (
           <li key={hex} className="palette__swatch">
-            <button
-              type="button"
-              className={
-                hex === activeColor ? 'palette__pick palette__pick--selected' : 'palette__pick'
-              }
-              aria-label={`Use color ${hex}`}
-              title={hex}
-              style={{ background: hex }}
-              onClick={() => service.setActiveColor(hex)}
-            />
+            <Tooltip content={hex} placement="top">
+              <button
+                type="button"
+                className={
+                  hex === activeColor ? 'palette__pick palette__pick--selected' : 'palette__pick'
+                }
+                aria-label={`Use color ${hex}`}
+                style={{ background: hex }}
+                onClick={() => service.setActiveColor(hex)}
+              />
+            </Tooltip>
             <button
               type="button"
               className="palette__remove"

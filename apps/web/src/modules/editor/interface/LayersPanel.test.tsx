@@ -175,4 +175,10 @@ describe('LayersPanel', () => {
     expect(document.activeElement).toBe(other)
     other.remove()
   })
+
+  it('shows the rename hint in a tooltip on keyboard focus', () => {
+    setup(0)
+    act(() => screen.getByTestId('layer-name').focus())
+    expect(screen.getByRole('tooltip').textContent).toBe('Double-click or F2 to rename')
+  })
 })

@@ -39,9 +39,25 @@ const setup = (width = 32, height = 32) => {
   return service
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe('Toolbar', () => {
+  it('shows a tooltip with the label and shortcut on Undo hover', () => {
+    vi.useFakeTimers()
+    setup()
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    expect(undo.hasAttribute('title')).toBe(false)
+    fireEvent.pointerEnter(undo, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(400))
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('Undo')
+    expect(tip.textContent).toContain('Ctrl+Z')
+    expect(undo.getAttribute('aria-keyshortcuts')).toBe('Control+Z Meta+Z')
+  })
+
   it('sets the rect tool on R', () => {
     const service = setup()
     fireEvent.keyDown(window, { key: 'r' })
