@@ -1,6 +1,6 @@
 # Architecture
 
-This page is for an engineer who is new to the repo. For user steps (draw, save, connect an AI), see [README.md](README.md). The original intent and decisions are in [SPEC.md](SPEC.md) and [the design spec](docs/superpowers/specs/2026-11-28-pixel-drawer-design.md).
+This page is for an engineer who is new to the repo. For user steps (draw, save, connect an AI), see [README.md](README.md).
 
 ## 1. Overview
 
@@ -78,7 +78,6 @@ Dependencies point inward. Not every module has all four folders.
 | `.github/workflows/ci.yml` | CI. |
 | `vercel.json` | Build, rewrite, function and header settings. |
 | `.dependency-cruiser.cjs`, `biome.json` | Architecture rules, lint and format rules. |
-| `docs/superpowers/` | Design spec and plan. |
 
 ## 4. Web app modules
 
@@ -316,4 +315,3 @@ Other caps in code: reply and WebSocket payload 2 MiB; one cel (v1 layer `data`)
 - `api/_lib/handlers.test.ts` calls `handleMcpPost`, `handlePoll` and `handleReply` directly. This is fine, but it is not a full end-to-end test of the relay with Redis (not checked further).
 - Left out because it could not be verified from code: why the 25 s poll wait and 20 s reply wait were chosen, the behaviour of a browser-slept tab, `eraser` and `picker` tool details, Lighthouse thresholds, and Sonar settings.
 - The relay adapter file was changed while this page was written (an earlier read showed `connect()` setting `connected` at once). The state diagram follows the latest read: `connecting` until the first answered call.
-- The `.claude/` files, `CLAUDE.md`, `CLAUDE_FLOW_SPEC.md` and `.env` files were not used.
