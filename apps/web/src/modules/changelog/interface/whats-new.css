@@ -1,0 +1,16 @@
+.whats-new {
+  text-decoration: none;
+}
+
+.whats-new__version {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-min);
+}
+
+.whats-new__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
