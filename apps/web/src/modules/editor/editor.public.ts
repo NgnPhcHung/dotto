@@ -8,11 +8,18 @@ export {
   type Tool,
 } from './application/editor.service.ts'
 export { parseHex, type Rgba, toHex } from './domain/color.ts'
-export { compositeLayers } from './domain/composite.ts'
+export { compositeLayers, type FrameView } from './domain/composite.ts'
 export type { Point, Rect } from './domain/geometry.ts'
-export { createLayer, type EditorDocument, type Layer } from './domain/layer.ts'
+export {
+  createLayer,
+  DEFAULT_FPS,
+  type EditorDocument,
+  frameCount,
+  type Layer,
+} from './domain/layer.ts'
 export {
   clonePixelTiles,
+  createPixelTiles,
   fromDense,
   type PixelTiles,
   tileBytes,

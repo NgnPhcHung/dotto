@@ -1,0 +1,169 @@
+.timeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+/* Wide layout: the controls dissolve so the strip sits between the groups. */
+.timeline__rest {
+  display: contents;
+}
+
+.timeline__group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.timeline__btn,
+.timeline__cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  cursor: pointer;
+  transition: var(--transition-color);
+}
+
+.timeline__btn:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+  opacity: 0.5;
+}
+
+.timeline__btn[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
+}
+
+.timeline__strip {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  /* room for the focus ring and the 1px pressed shift */
+  padding: 3px;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.timeline__cell {
+  width: 32px;
+  flex: none;
+  font-family: var(--font-mono);
+}
+
+.timeline__cell[aria-current="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
+}
+
+.timeline__fps {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+}
+
+.timeline__fps input {
+  width: 56px;
+  height: 32px;
+  padding: 0 var(--space-1);
+}
+
+.timeline__count {
+  flex: none;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-min);
+}
+
+.timeline__error {
+  flex: 0 0 100%;
+  color: var(--color-danger);
+  font-size: var(--font-size-min);
+}
+
+/* Empty live region stays in the accessibility tree but takes no layout space. */
+.timeline__error:empty {
+  position: absolute;
+}
+
+.timeline__btn:focus-visible,
+.timeline__cell:focus-visible,
+.timeline__fps input:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 1px;
+}
+
+.timeline__btn:hover:not(:disabled, [aria-pressed="true"]),
+.timeline__cell:hover:not([aria-current="true"]) {
+  background: var(--color-surface-2);
+}
+
+@media (max-width: 820px) {
+  .timeline {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "strip strip"
+      "transport rest";
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .timeline__strip {
+    grid-area: strip;
+  }
+
+  .timeline__transport {
+    grid-area: transport;
+  }
+
+  .timeline__rest {
+    display: flex;
+    grid-area: rest;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    /* room for the focus ring and the 1px pressed shift */
+    padding: 3px;
+    overflow-x: auto;
+  }
+
+  /* Own row under the controls, outside the scrolling rest row. */
+  .timeline__error {
+    grid-column: 1 / -1;
+  }
+
+  .timeline__btn {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .timeline__fps input {
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline__btn,
+  .timeline__cell {
+    transition: none;
+  }
+}

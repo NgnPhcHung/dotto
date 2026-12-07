@@ -52,6 +52,54 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('CanvasView frame view', () => {
+  const spyRender = () => vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+
+  it('switching the active frame redraws all with the new view', () => {
+    const put = spyRender()
+    const { service } = setup()
+    act(() => {
+      service.addFrame()
+    })
+    put.mockClear()
+    act(() => {
+      service.setActiveFrame(0)
+    })
+    const image = put.mock.calls.at(-1)?.[0]
+    expect([image?.width, image?.height]).toEqual([32, 32])
+    expect(service.getSnapshot().activeFrame).toBe(0)
+  })
+
+  it('onion toggle redraws all', () => {
+    const put = spyRender()
+    const { service } = setup()
+    put.mockClear()
+    act(() => {
+      service.setOnionSkin(true)
+    })
+    const image = put.mock.calls.at(-1)?.[0]
+    expect([image?.width, image?.height]).toEqual([32, 32])
+  })
+  it('passes the live frame and onion state to the renderer', () => {
+    const put = spyRender()
+    const { service } = setup()
+    const layer = service.getSnapshot().activeLayerId
+    const alphaAt33 = () => put.mock.calls.at(-1)?.[0].data[(3 * 32 + 3) * 4 + 3]
+    act(() => {
+      service.applyOps([{ ...paintAt(3, 3), layer }], 'user')
+    })
+    act(() => {
+      service.addFrame()
+    })
+    expect(alphaAt33()).toBe(0)
+    act(() => {
+      service.setOnionSkin(true)
+    })
+    // onion ghost: round(255 * 0.3) = round(76.5) = 77
+    expect(alphaAt33()).toBe(77)
+  })
+})
+
 describe('CanvasView', () => {
   it('pencil drag: down, move, up is one undo step with integer doc points', () => {
     const { service, canvas } = setup()

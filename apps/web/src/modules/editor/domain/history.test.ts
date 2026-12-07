@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createHistory, type HistoryEntry } from './history.ts'
-import { createLayer, type Layer } from './layer.ts'
+import { celOf, createLayer, type Layer } from './layer.ts'
 import { tileBytes, writePixel } from './pixel-tiles.ts'
 
 const paintedLayer = (id: string): Layer => {
   const layer = createLayer(id, id, 4, 4)
-  writePixel(layer.pixels, 1, 1, 0xff0000ff)
+  writePixel(celOf(layer, 0).pixels, 1, 1, 0xff0000ff)
   return layer
 }
 
@@ -15,6 +15,7 @@ const px = (label: string): HistoryEntry => ({
   patches: [
     {
       layerId: 'a',
+      frame: 0,
       indices: Uint32Array.of(1, 2),
       before: Uint32Array.of(0, 0),
       after: Uint32Array.of(1, 1),
@@ -57,9 +58,9 @@ describe('history', () => {
   it('counts pixel bytes of deleted layers', () => {
     const layer = paintedLayer('b')
     const keep = paintedLayer('c')
-    const before = { layers: [layer, keep], activeLayerId: 'b' }
-    const after = { layers: [keep], activeLayerId: 'c' }
-    const h = createHistory(tileBytes(layer.pixels))
+    const before = { layers: [layer, keep], activeLayerId: 'b', activeFrame: 0 }
+    const after = { layers: [keep], activeLayerId: 'c', activeFrame: 0 }
+    const h = createHistory(tileBytes(celOf(layer, 0).pixels))
     h.push({ kind: 'layers', label: 'del', before, after })
     expect(h.canUndo()).toBe(true)
     h.push({ kind: 'layers', label: 'del2', before, after })
@@ -94,15 +95,15 @@ describe('history', () => {
     const entry: HistoryEntry = {
       kind: 'layers',
       label: 'del',
-      before: { layers: [gone, keep], activeLayerId: 'b' },
-      after: { layers: [keep], activeLayerId: 'c' },
+      before: { layers: [gone, keep], activeLayerId: 'b', activeFrame: 0 },
+      after: { layers: [keep], activeLayerId: 'c', activeFrame: 0 },
     }
-    const fits = createHistory(2 * tileBytes(gone.pixels))
+    const fits = createHistory(2 * tileBytes(celOf(gone, 0).pixels))
     fits.push(entry)
     fits.push(entry)
     fits.undo()
     expect(fits.canUndo()).toBe(true)
-    const over = createHistory(2 * tileBytes(gone.pixels) - 1)
+    const over = createHistory(2 * tileBytes(celOf(gone, 0).pixels) - 1)
     over.push(entry)
     over.push(entry)
     over.undo()
@@ -116,10 +117,41 @@ describe('history', () => {
     h.push({
       kind: 'layers',
       label: 'add',
-      before: { layers: [a], activeLayerId: 'a' },
-      after: { layers: [a, b], activeLayerId: 'b' },
+      before: { layers: [a], activeLayerId: 'a', activeFrame: 0 },
+      after: { layers: [a, b], activeLayerId: 'b', activeFrame: 0 },
     })
     expect(h.canUndo()).toBe(true)
+  })
+
+  it('sizeOf: given a deleted frame, counts only the bytes of its cels', () => {
+    const a = createLayer('a', 'A', 4, 4, 2)
+    const b = createLayer('b', 'B', 4, 4, 2)
+    for (const layer of [a, b]) {
+      for (const cel of layer.cels) writePixel(cel, 0, 0, 0xff0000ff)
+    }
+    const oneCel = tileBytes(celOf(a, 1).pixels)
+    const entry: HistoryEntry = {
+      kind: 'layers',
+      label: 'Delete frame',
+      before: { layers: [a, b], activeLayerId: 'a', activeFrame: 1 },
+      after: {
+        layers: [a, b].map((l) => ({ ...l, cels: l.cels.toSpliced(1, 1) })),
+        activeLayerId: 'a',
+        activeFrame: 0,
+      },
+    }
+
+    const fits = createHistory(2 * 2 * oneCel)
+    fits.push(entry)
+    fits.push(entry)
+    fits.undo()
+    const over = createHistory(2 * 2 * oneCel - 1)
+    over.push(entry)
+    over.push(entry)
+    over.undo()
+
+    expect(fits.canUndo()).toBe(true)
+    expect(over.canUndo()).toBe(false)
   })
 
   it('reports canUndo/canRedo and clears', () => {

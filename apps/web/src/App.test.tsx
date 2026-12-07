@@ -15,6 +15,8 @@ vi.stubGlobal(
   },
 )
 
+Element.prototype.scrollIntoView = vi.fn()
+
 const createService = () => {
   let nextId = 0
   return createEditorService({
@@ -25,14 +27,22 @@ const createService = () => {
   })
 }
 
-it('App: renders the tools, document, canvas, palette, layers and AI connection regions', () => {
+it('App: renders the tools, document, canvas, palette, layers, timeline and AI connection regions', () => {
   render(
     <EditorProvider service={createService()}>
       <App startupWarning={null} />
     </EditorProvider>,
   )
 
-  for (const label of ['Tools', 'Document', 'Canvas', 'Palette', 'Layers', 'AI connection']) {
+  for (const label of [
+    'Tools',
+    'Document',
+    'Canvas',
+    'Palette',
+    'Layers',
+    'Timeline',
+    'AI connection',
+  ]) {
     expect(screen.getByLabelText(label)).toBeTruthy()
   }
 })

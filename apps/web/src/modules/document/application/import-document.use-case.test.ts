@@ -3,7 +3,7 @@ import { Blob as NodeBlob } from 'node:buffer'
 import { LIMITS } from '@pixel-drawer/contract'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fromDense } from '../../editor/editor.public.ts'
-import { toDocumentV1 } from './document.mapper.ts'
+import { toDocumentV2 } from './document.mapper.ts'
 import { importDocumentFile } from './import-document.use-case.ts'
 
 beforeEach(() => {
@@ -29,12 +29,21 @@ it('round trips a valid file', async () => {
     width: 1,
     height: 1,
     layers: [
-      { id: 'l1', name: 'L', visible: true, pixels: fromDense(Uint8Array.of(1, 2, 3, 4), 1, 1) },
+      {
+        id: 'l1',
+        name: 'L',
+        visible: true,
+        cels: [
+          fromDense(Uint8Array.of(1, 2, 3, 4), 1, 1),
+          fromDense(Uint8Array.of(5, 6, 7, 8), 1, 1),
+        ],
+      },
     ],
     palette: ['#ff0000ff'],
+    fps: 12,
     modifiedAt: new Date(5).toISOString(),
   }
-  const file = new File([JSON.stringify(await toDocumentV1(doc))], 'a.json')
+  const file = new File([JSON.stringify(await toDocumentV2(doc))], 'a.json')
   const r = await importDocumentFile(file)
   expect(r).toEqual({ ok: true, value: doc })
 })
