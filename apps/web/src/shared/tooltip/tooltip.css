@@ -1,0 +1,86 @@
+.tooltip {
+  --tooltip-bg: #0b0b0c;
+  --tooltip-border: rgb(255 255 255 / 0.12);
+
+  position: fixed;
+  z-index: 20;
+  max-width: 280px;
+  padding: 4px 8px;
+  border: 1px solid var(--tooltip-border);
+  border-radius: var(--radius-md);
+  background: var(--tooltip-bg);
+  box-shadow: var(--shadow-pop);
+  color: var(--color-text);
+  font-size: var(--font-size-min);
+  line-height: 1.4;
+  width: max-content;
+  white-space: normal;
+  pointer-events: none;
+  animation: tooltip-fade-in 120ms ease-out;
+}
+
+.tooltip__kbd {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+/** A rotated square: its two outer borders form the 6px arrow tip. */
+.tooltip__arrow {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border: 0 solid var(--tooltip-border);
+  background: var(--tooltip-bg);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.tooltip--top .tooltip__arrow,
+.tooltip--bottom .tooltip__arrow {
+  left: calc(var(--tooltip-arrow, 50%) - 1px);
+}
+
+.tooltip--left .tooltip__arrow,
+.tooltip--right .tooltip__arrow {
+  top: calc(var(--tooltip-arrow, 50%) - 1px);
+}
+
+.tooltip--top .tooltip__arrow {
+  top: calc(100% + 1px);
+  border-width: 0 1px 1px 0;
+}
+
+.tooltip--bottom .tooltip__arrow {
+  top: -1px;
+  border-width: 1px 0 0 1px;
+}
+
+.tooltip--left .tooltip__arrow {
+  left: calc(100% + 1px);
+  border-width: 1px 1px 0 0;
+}
+
+.tooltip--right .tooltip__arrow {
+  left: -1px;
+  border-width: 0 0 1px 1px;
+}
+
+@keyframes tooltip-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation: none;
+  }
+}

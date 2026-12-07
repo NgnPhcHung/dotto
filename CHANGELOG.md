@@ -2,6 +2,19 @@
 
 All notable changes to Pixel Drawer are listed here. Versions follow Semantic Versioning.
 
+## [1.5.0] - 2026-12-07
+
+### Added
+
+- New tooltips on the tool rail, toolbar, timeline, palette and layer names: a dark box with an arrow that points at the button.
+- Tooltips show the keyboard shortcut in a small key box, for example Ctrl+Z.
+- Tooltips also open when you move to a button with the keyboard, and close with Escape.
+
+### Changed
+
+- The browser's own tooltips are replaced by the new tooltips.
+- On small screens, the tool rail tooltips open below the tools.
+
 ## [1.4.1] - 2026-12-07
 
 ### Changed
@@ -80,6 +93,7 @@ All notable changes to Pixel Drawer are listed here. Versions follow Semantic Ve
 - Local helper app for Claude Code users.
 - Layout works on small screens (820 px and less).
 
+[1.5.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.2.0...v1.3.0

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEditorService } from '../application/editor.service.ts'
 import { EditorProvider } from './EditorContext.tsx'
 import { PalettePanel } from './PalettePanel.tsx'
@@ -62,5 +62,20 @@ describe('PalettePanel', () => {
       service.setActiveColor('#112233ff')
     })
     expect(screen.getByDisplayValue('#112233')).toBeTruthy()
+  })
+
+  it('shows the hex in a tooltip after hovering a swatch', () => {
+    vi.useFakeTimers()
+    try {
+      setup()
+      fireEvent.click(screen.getByRole('button', { name: 'Add current color' }))
+      fireEvent.pointerEnter(screen.getByRole('button', { name: 'Use color #000000ff' }), {
+        pointerType: 'mouse',
+      })
+      act(() => vi.advanceTimersByTime(400))
+      expect(screen.getByRole('tooltip').textContent).toBe('#000000ff')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

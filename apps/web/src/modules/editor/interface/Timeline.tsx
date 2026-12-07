@@ -1,5 +1,6 @@
 import { type JSX, useEffect, useRef, useState } from 'react'
 import type { Result } from '../../../shared/result.ts'
+import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { frameCount } from '../domain/layer.ts'
 import { useEditorService } from './EditorContext.tsx'
 import {
@@ -63,35 +64,38 @@ export function Timeline(): JSX.Element {
   return (
     <section aria-label="Timeline" className="timeline">
       <div className="timeline__group timeline__transport">
-        <button
-          type="button"
-          className="timeline__btn"
-          aria-label="Play"
-          title="Play"
-          aria-pressed={playing}
-          disabled={n <= 1}
-          onClick={() => setPlaying(!playing)}
-        >
-          {playing ? <PauseIcon /> : <PlayIcon />}
-        </button>
-        <button
-          type="button"
-          className="timeline__btn"
-          aria-label="Previous frame"
-          title="Previous frame (,)"
-          onClick={() => go((activeFrame - 1 + n) % n)}
-        >
-          ‹
-        </button>
-        <button
-          type="button"
-          className="timeline__btn"
-          aria-label="Next frame"
-          title="Next frame (.)"
-          onClick={() => go((activeFrame + 1) % n)}
-        >
-          ›
-        </button>
+        <Tooltip content="Play" placement="top">
+          <button
+            type="button"
+            className="timeline__btn"
+            aria-label="Play"
+            aria-pressed={playing}
+            disabled={n <= 1}
+            onClick={() => setPlaying(!playing)}
+          >
+            {playing ? <PauseIcon /> : <PlayIcon />}
+          </button>
+        </Tooltip>
+        <Tooltip content="Previous frame" placement="top" shortcut=",">
+          <button
+            type="button"
+            className="timeline__btn"
+            aria-label="Previous frame"
+            onClick={() => go((activeFrame - 1 + n) % n)}
+          >
+            ‹
+          </button>
+        </Tooltip>
+        <Tooltip content="Next frame" placement="top" shortcut=".">
+          <button
+            type="button"
+            className="timeline__btn"
+            aria-label="Next frame"
+            onClick={() => go((activeFrame + 1) % n)}
+          >
+            ›
+          </button>
+        </Tooltip>
       </div>
       <ol className="timeline__strip" ref={stripRef}>
         {Array.from({ length: n }, (_, i) => (
@@ -111,66 +115,72 @@ export function Timeline(): JSX.Element {
       </ol>
       <div className="timeline__rest">
         <div className="timeline__group">
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Add frame"
-            title="Add frame"
-            onClick={() => run(service.addFrame())}
-          >
-            <PlusIcon />
-          </button>
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Duplicate frame"
-            title="Duplicate frame"
-            onClick={() => run(service.duplicateFrame())}
-          >
-            <DuplicateIcon />
-          </button>
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Delete frame"
-            title="Delete frame"
-            disabled={n <= 1}
-            onClick={() => run(service.deleteFrame())}
-          >
-            <TrashIcon />
-          </button>
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Move frame left"
-            title="Move frame left"
-            disabled={activeFrame === 0}
-            onClick={() => run(service.moveFrame(-1))}
-          >
-            <FrameLeftIcon />
-          </button>
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Move frame right"
-            title="Move frame right"
-            disabled={activeFrame >= n - 1}
-            onClick={() => run(service.moveFrame(1))}
-          >
-            <FrameRightIcon />
-          </button>
+          <Tooltip content="Add frame" placement="top">
+            <button
+              type="button"
+              className="timeline__btn"
+              aria-label="Add frame"
+              onClick={() => run(service.addFrame())}
+            >
+              <PlusIcon />
+            </button>
+          </Tooltip>
+          <Tooltip content="Duplicate frame" placement="top">
+            <button
+              type="button"
+              className="timeline__btn"
+              aria-label="Duplicate frame"
+              onClick={() => run(service.duplicateFrame())}
+            >
+              <DuplicateIcon />
+            </button>
+          </Tooltip>
+          <Tooltip content="Delete frame" placement="top">
+            <button
+              type="button"
+              className="timeline__btn"
+              aria-label="Delete frame"
+              disabled={n <= 1}
+              onClick={() => run(service.deleteFrame())}
+            >
+              <TrashIcon />
+            </button>
+          </Tooltip>
+          <Tooltip content="Move frame left" placement="top">
+            <button
+              type="button"
+              className="timeline__btn"
+              aria-label="Move frame left"
+              disabled={activeFrame === 0}
+              onClick={() => run(service.moveFrame(-1))}
+            >
+              <FrameLeftIcon />
+            </button>
+          </Tooltip>
+          <Tooltip content="Move frame right" placement="top">
+            <button
+              type="button"
+              className="timeline__btn"
+              aria-label="Move frame right"
+              disabled={activeFrame >= n - 1}
+              onClick={() => run(service.moveFrame(1))}
+            >
+              <FrameRightIcon />
+            </button>
+          </Tooltip>
         </div>
         <div className="timeline__group">
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Onion skin"
-            title="Onion skin"
-            aria-pressed={onionSkin}
-            onClick={() => service.setOnionSkin(!onionSkin)}
-          >
-            <OnionIcon />
-          </button>
+          <Tooltip content="Onion skin" placement="top">
+            <button
+              type="button"
+              className="timeline__btn"
+              aria-label="Onion skin"
+              aria-pressed={onionSkin}
+              onClick={() => service.setOnionSkin(!onionSkin)}
+            >
+              <OnionIcon />
+            </button>
+          </Tooltip>
           <label className="timeline__fps">
             FPS
             <input
