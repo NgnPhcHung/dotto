@@ -2,6 +2,14 @@
 
 All notable changes to Pixel Drawer are listed here. Versions follow Semantic Versioning.
 
+## [1.4.1] - 2026-12-07
+
+### Changed
+
+- Connect AI help now covers every Claude client: the Claude app (claude.ai and Claude Desktop) and Claude Code.
+- Claude Code users get a ready-to-copy command to add the link.
+- The local helper option is now labelled "Use the local helper app instead (advanced)".
+
 ## [1.4.0] - 2026-12-07
 
 ### Added
@@ -72,6 +80,7 @@ All notable changes to Pixel Drawer are listed here. Versions follow Semantic Ve
 - Local helper app for Claude Code users.
 - Layout works on small screens (820 px and less).
 
+[1.4.1]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.1.0...v1.2.0

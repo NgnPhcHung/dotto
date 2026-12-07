@@ -78,6 +78,12 @@
   font-size: var(--font-size-label);
 }
 
+@media (max-width: 820px) {
+  .connect-ai__help {
+    max-height: 60dvh;
+  }
+}
+
 .connect-ai__help p {
   margin: 0 0 var(--space-2);
 }
@@ -98,6 +104,12 @@
   padding-left: var(--space-4);
 }
 
+.connect-ai__help li code {
+  display: inline;
+  margin: 0;
+  padding: 0 var(--space-1);
+}
+
 .connect-ai__help > .btn:not(.btn--primary) {
   background: var(--color-surface-2);
   margin-bottom: var(--space-2);
@@ -115,14 +127,20 @@
   cursor: pointer;
 }
 
-.connect-ai__draw-mode {
+.connect-ai__draw-mode,
+.connect-ai__client {
   margin: var(--space-2) 0 0;
   padding: var(--space-2) 0 0;
   border: 0;
   border-top: var(--border-width) solid var(--color-border);
 }
 
-.connect-ai__draw-mode legend {
+.connect-ai__client {
+  margin-bottom: var(--space-2);
+}
+
+.connect-ai__draw-mode legend,
+.connect-ai__client legend {
   padding: 0;
   font-weight: 500;
 }
