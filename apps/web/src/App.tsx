@@ -1,4 +1,5 @@
 import { type JSX, useState } from 'react'
+import { WhatsNewButton } from './modules/changelog/interface/WhatsNewButton.tsx'
 import { CanvasView } from './modules/editor/interface/CanvasView.tsx'
 import { LayersPanel } from './modules/editor/interface/LayersPanel.tsx'
 import { PalettePanel } from './modules/editor/interface/PalettePanel.tsx'
@@ -26,6 +27,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
       )}
       <header className="app__toolbar">
         <h1 className="app__wordmark">Pixel Drawer</h1>
+        <WhatsNewButton />
         <Toolbar />
         <ConnectAiButton />
       </header>

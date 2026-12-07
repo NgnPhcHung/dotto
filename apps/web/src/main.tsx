@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
+import { isUpdatesPath, UpdatesPage } from './modules/changelog/interface/UpdatesPage.tsx'
 import { createIndexedDbStore } from './modules/document/document.public.ts'
 import {
   createEditorService,
@@ -62,5 +63,17 @@ const start = async (root: HTMLElement): Promise<void> => {
   )
 }
 
+const showUpdates = (root: HTMLElement): void => {
+  document.title = 'Updates · Pixel Drawer'
+  createRoot(root).render(
+    <StrictMode>
+      <UpdatesPage />
+    </StrictMode>,
+  )
+}
+
 const root = document.getElementById('root')
-if (root) void start(root)
+if (root) {
+  if (isUpdatesPath(window.location.pathname)) showUpdates(root)
+  else void start(root)
+}
