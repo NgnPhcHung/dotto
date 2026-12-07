@@ -30,6 +30,8 @@ const hexInput = () => screen.getByLabelText('Hex') as HTMLInputElement
 const alphaInput = () => screen.getByLabelText('Alpha') as HTMLInputElement
 const tab = (name: string) => screen.getByRole('tab', { name })
 const button = (name: string) => screen.getByRole('button', { name })
+const swatch = (hex: string) => button(`Use color ${hex}`)
+const palette = (service: ReturnType<typeof setup>) => service.getSnapshot().document.palette
 const QUESTION = 'Clear palette? This cannot be undone.'
 
 describe('PalettePanel', () => {
@@ -40,7 +42,7 @@ describe('PalettePanel', () => {
     fireEvent.click(add)
     fireEvent.click(add)
     expect(service.getSnapshot().document.palette).toEqual(['#000000ff'])
-    expect(screen.getAllByRole('button', { name: /^Remove color/ })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /^Use color/ })).toHaveLength(1)
   })
 
   it('has no native color input and no range slider for alpha', () => {
@@ -59,11 +61,86 @@ describe('PalettePanel', () => {
     ).toBe(true)
   })
 
-  it('removes a color from the palette', () => {
-    const service = setup()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove color #d32f2fff' }))
-    expect(service.getSnapshot().document.palette).not.toContain('#d32f2fff')
-    expect(screen.queryByRole('button', { name: 'Use color #d32f2fff' })).toBeNull()
+  it('has no remove button on each swatch', () => {
+    setup()
+    expect(screen.getAllByRole('button', { name: /^Use color/ }).length).toBeGreaterThan(1)
+    expect(screen.getAllByRole('button', { name: /^Remove color/ })).toEqual([
+      button('Remove color'),
+    ])
+  })
+
+  describe('remove button', () => {
+    it('removes the active color and moves focus to Add', () => {
+      const service = setup()
+      fireEvent.click(swatch('#d32f2fff'))
+      const remove = button('Remove color')
+      expect(remove.textContent).toBe('Remove')
+      remove.focus()
+      fireEvent.click(remove)
+      expect(palette(service)).not.toContain('#d32f2fff')
+      expect(screen.queryByRole('button', { name: 'Use color #d32f2fff' })).toBeNull()
+      expect(remove.hasAttribute('disabled')).toBe(true)
+      expect(document.activeElement).toBe(button('Add current color'))
+    })
+
+    it('is disabled when the active color is not in the palette', () => {
+      const service = setup()
+      expect(button('Remove color').hasAttribute('disabled')).toBe(false)
+      act(() => {
+        service.setActiveColor('#12345678')
+      })
+      expect(button('Remove color').hasAttribute('disabled')).toBe(true)
+      fireEvent.click(button('Add current color'))
+      expect(button('Remove color').hasAttribute('disabled')).toBe(false)
+    })
+  })
+
+  describe('delete key on a swatch', () => {
+    it('removes the focused swatch and focuses the one that took its place', () => {
+      const service = setup()
+      const before = palette(service)
+      swatch('#d32f2fff').focus()
+      fireEvent.keyDown(swatch('#d32f2fff'), { key: 'Delete' })
+      expect(palette(service)).toEqual(before.filter((hex) => hex !== '#d32f2fff'))
+      expect(document.activeElement).toBe(swatch('#f57c00ff'))
+    })
+
+    it('removes with Backspace too', () => {
+      const service = setup()
+      swatch('#ffffffff').focus()
+      fireEvent.keyDown(swatch('#ffffffff'), { key: 'Backspace' })
+      expect(palette(service)).not.toContain('#ffffffff')
+      expect(document.activeElement).toBe(swatch('#d32f2fff'))
+    })
+
+    it('focuses the previous swatch when the last one is removed', () => {
+      const service = setup()
+      const last = palette(service).at(-1) ?? ''
+      const previous = palette(service).at(-2) ?? ''
+      swatch(last).focus()
+      fireEvent.keyDown(swatch(last), { key: 'Delete' })
+      expect(palette(service)).not.toContain(last)
+      expect(document.activeElement).toBe(swatch(previous))
+    })
+
+    it('focuses Add when the palette becomes empty', () => {
+      const service = setup()
+      act(() => {
+        service.clearPalette()
+        service.addPaletteColor('#000000ff')
+      })
+      swatch('#000000ff').focus()
+      fireEvent.keyDown(swatch('#000000ff'), { key: 'Delete' })
+      expect(palette(service)).toEqual([])
+      expect(document.activeElement).toBe(button('Add current color'))
+    })
+
+    it('ignores other keys', () => {
+      const service = setup()
+      const before = palette(service)
+      fireEvent.keyDown(swatch('#d32f2fff'), { key: 'Enter' })
+      expect(palette(service)).toEqual(before)
+    })
   })
 
   it('disables Add when the color is already in the palette', () => {
@@ -101,6 +178,33 @@ describe('PalettePanel', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('see-through colors', () => {
+    it('shows the alpha as a percent next to the preview', () => {
+      const service = setup()
+      act(() => {
+        service.setActiveColor('#ff000080')
+      })
+      expect(screen.getByText('50%')).toBeTruthy()
+      expect(document.querySelector('.palette__chip--split')).not.toBeNull()
+    })
+
+    it('shows no percent and no split for an opaque color', () => {
+      setup()
+      expect(screen.queryByText(/^\d+%$/)).toBeNull()
+      expect(document.querySelector('.palette__chip--split')).toBeNull()
+    })
+
+    it('splits a see-through swatch into solid and see-through halves', () => {
+      const service = setup()
+      act(() => service.addPaletteColor('#ff000080'))
+      const split = swatch('#ff000080')
+      expect(split.classList.contains('palette__pick--split')).toBe(true)
+      expect(split.style.getPropertyValue('--swatch-solid')).toBe('#ff0000')
+      expect(split.style.getPropertyValue('--swatch')).toBe('#ff000080')
+      expect(swatch('#d32f2fff').classList.contains('palette__pick--split')).toBe(false)
+    })
   })
 
   describe('picker', () => {
@@ -155,7 +259,7 @@ describe('PalettePanel', () => {
       const errorId = hexInput().getAttribute('aria-describedby')
       expect(errorId).toBeTruthy()
       expect(document.getElementById(errorId ?? '')?.textContent).toBe(
-        'Use 6 hex digits, like #1A2B3C',
+        'Use 6 or 8 hex digits, like #1A2B3C or #1A2B3C80.',
       )
     })
 
@@ -165,7 +269,7 @@ describe('PalettePanel', () => {
       fireEvent.change(hexInput(), { target: { value: '#12345' } })
       fireEvent.keyDown(hexInput(), { key: 'Enter' })
       const alert = screen.getByRole('alert')
-      expect(alert.textContent).toBe('Use 6 hex digits, like #1A2B3C')
+      expect(alert.textContent).toBe('Use 6 or 8 hex digits, like #1A2B3C or #1A2B3C80.')
       expect(hexInput().getAttribute('aria-describedby')).toBe(alert.id)
       fireEvent.keyDown(hexInput(), { key: 'Escape' })
       expect(screen.queryByRole('alert')).toBeNull()
@@ -279,6 +383,14 @@ describe('PalettePanel', () => {
   })
 
   describe('alpha field', () => {
+    it.each(['1e2', ' 12 ', '0x10'])('ignores the non-plain value %j', (value) => {
+      const service = setup()
+      const before = activeColor(service)
+      fireEvent.change(alphaInput(), { target: { value } })
+      fireEvent.blur(alphaInput())
+      expect(activeColor(service)).toBe(before)
+    })
+
     it('sets the alpha from a valid value', () => {
       const service = setup()
       fireEvent.change(alphaInput(), { target: { value: '128' } })
@@ -362,9 +474,20 @@ describe('PalettePanel', () => {
         'Use color #00ff00ff',
         'Use color #ff0000ff',
       ])
-      expect(screen.queryByRole('button', { name: /^Remove color/ })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Use color #ff0000ff' }))
       expect(activeColor(service)).toBe('#ff0000ff')
+    })
+
+    it('does not remove a recent color on Delete or Backspace', () => {
+      const service = setup({ load: () => ['#000000ff'], save: () => undefined })
+      const before = palette(service)
+      fireEvent.click(tab('Recent'))
+      const recent = swatch('#000000ff')
+      recent.focus()
+      fireEvent.keyDown(recent, { key: 'Delete' })
+      fireEvent.keyDown(recent, { key: 'Backspace' })
+      expect(palette(service)).toEqual(before)
+      expect(document.activeElement).toBe(recent)
     })
 
     it('shows the recent colors the service starts with', () => {
@@ -437,9 +560,8 @@ describe('PalettePanel', () => {
       })
       fireEvent.click(button('Clear'))
       expect(screen.getByText(QUESTION)).toBeTruthy()
-      const remove = button('Remove color #000000ff')
-      remove.focus()
-      fireEvent.click(remove)
+      swatch('#000000ff').focus()
+      fireEvent.keyDown(swatch('#000000ff'), { key: 'Delete' })
       expect(service.getSnapshot().document.palette).toEqual([])
       expect(screen.queryByText(QUESTION)).toBeNull()
       expect(button('Clear').hasAttribute('disabled')).toBe(true)

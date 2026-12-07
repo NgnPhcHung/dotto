@@ -1,17 +1,17 @@
 .timeline {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
+  flex-direction: column;
+  gap: var(--space-2);
   min-width: 0;
   padding: var(--space-2) var(--space-3);
-  background: var(--color-bg);
-  border-top: var(--border-width) solid var(--color-border);
+  background: transparent;
 }
 
-/* Wide layout: the controls dissolve so the strip sits between the groups. */
-.timeline__rest {
-  display: contents;
+.timeline__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
 }
 
 .timeline__group {
@@ -31,7 +31,7 @@
   padding: 0;
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-md);
-  background: var(--color-surface);
+  background: var(--color-surface-2);
   color: var(--color-text);
   font-size: var(--font-size-label);
   cursor: pointer;
@@ -52,11 +52,11 @@
 
 .timeline__strip {
   display: flex;
-  flex: 1 1 0;
+  flex: none;
   gap: var(--space-1);
   min-width: 0;
   margin: 0;
-  /* room for the focus ring and the 1px pressed shift */
+  /** Room for the focus ring and the 1px pressed shift. */
   padding: 3px;
   overflow-x: auto;
   list-style: none;
@@ -71,6 +71,37 @@
 .timeline__cell[aria-current="true"] {
   border-color: var(--color-accent);
   background: var(--color-accent-tint);
+}
+
+.timeline__cell--preview {
+  flex-direction: column;
+  gap: 2px;
+  width: auto;
+  height: auto;
+  padding: 3px;
+}
+
+.timeline__cell--preview[aria-current="true"] {
+  box-shadow: 0 0 0 1px var(--color-accent);
+}
+
+/** The canvas buffer is the preview box itself (24-72 x 40), so its intrinsic size is the CSS size. */
+.timeline__preview {
+  display: block;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  image-rendering: pixelated;
+}
+
+.timeline__number {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-min);
+  line-height: 1;
+}
+
+.timeline__cell--preview[aria-current="true"] .timeline__number {
+  color: var(--color-accent);
 }
 
 .timeline__fps {
@@ -95,12 +126,11 @@
 }
 
 .timeline__error {
-  flex: 0 0 100%;
   color: var(--color-danger);
   font-size: var(--font-size-min);
 }
 
-/* Empty live region stays in the accessibility tree but takes no layout space. */
+/** Empty live region stays in the accessibility tree but takes no layout space. */
 .timeline__error:empty {
   position: absolute;
 }
@@ -114,43 +144,10 @@
 
 .timeline__btn:hover:not(:disabled, [aria-pressed="true"]),
 .timeline__cell:hover:not([aria-current="true"]) {
-  background: var(--color-surface-2);
+  background: var(--color-surface-3);
 }
 
 @media (max-width: 820px) {
-  .timeline {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      "strip strip"
-      "transport rest";
-    gap: var(--space-2) var(--space-3);
-  }
-
-  .timeline__strip {
-    grid-area: strip;
-  }
-
-  .timeline__transport {
-    grid-area: transport;
-  }
-
-  .timeline__rest {
-    display: flex;
-    grid-area: rest;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 0;
-    /* room for the focus ring and the 1px pressed shift */
-    padding: 3px;
-    overflow-x: auto;
-  }
-
-  /* Own row under the controls, outside the scrolling rest row. */
-  .timeline__error {
-    grid-column: 1 / -1;
-  }
-
   .timeline__btn {
     min-width: 44px;
     height: 44px;

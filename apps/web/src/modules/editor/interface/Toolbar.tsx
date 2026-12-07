@@ -17,6 +17,9 @@ const isTypingTarget = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable)
 
+/** Any open modal blocks shortcuts, also when a click on its text moved focus to body. */
+const isModalOpen = (): boolean => document.querySelector('[aria-modal="true"]') !== null
+
 export function Toolbar(): JSX.Element {
   const service = useEditorService()
   const state = useEditorState()
@@ -33,7 +36,7 @@ export function Toolbar(): JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (showNew || isTypingTarget(e.target) || e.altKey) return
+      if (showNew || isTypingTarget(e.target) || isModalOpen() || e.altKey) return
       const key = e.key.toLowerCase()
       const mod = e.ctrlKey || e.metaKey
       if (mod) {

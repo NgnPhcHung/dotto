@@ -47,6 +47,22 @@ it('App: renders the tools, document, canvas, palette, layers, timeline and AI c
   }
 })
 
+it('App: puts the Color panel in its own column, before the tools and outside the Layers aside', () => {
+  render(
+    <EditorProvider service={createService()}>
+      <App startupWarning={null} />
+    </EditorProvider>,
+  )
+
+  const color = screen.getByLabelText('Color')
+  const layersAside = screen.getByLabelText('Layers').closest('aside')
+  const tools = screen.getByLabelText('Tools')
+
+  expect(layersAside).not.toBeNull()
+  expect(layersAside?.contains(color)).toBe(false)
+  expect(color.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
 it('formatZoom: shows zoom below 1 as a fraction', () => {
   expect(formatZoom(0.25)).toBe('1/4×')
   expect(formatZoom(2)).toBe('2×')

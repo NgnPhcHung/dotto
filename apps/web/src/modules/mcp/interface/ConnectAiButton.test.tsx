@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEditorService, EditorProvider } from '../../editor/editor.public.ts'
 import { ConnectAiButton } from './ConnectAiButton.tsx'
+import { HelpDialog } from './HelpDialog.tsx'
 
 type FakeSocket = {
   onopen: (() => void) | null
@@ -52,6 +53,9 @@ const useLocalHelper = () => {
 
 const openHelp = () => fireEvent.click(screen.getByRole('button', { name: 'Help: connect AI' }))
 
+const isSelected = (name: string): boolean =>
+  screen.getByRole('tab', { name }).getAttribute('aria-selected') === 'true'
+
 const isChecked = (name: string): boolean => {
   const radio = screen.getByRole('radio', { name })
   return radio instanceof HTMLInputElement && radio.checked
@@ -92,13 +96,151 @@ describe('ConnectAiButton', () => {
     expect(document.activeElement).toBe(help)
   })
 
+  it('help opens a modal dialog with a name, moves focus to Close and locks the page scroll', () => {
+    setup()
+    const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    expect(help.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(help.getAttribute('aria-expanded')).toBe('false')
+
+    openHelp()
+
+    const dialog = screen.getByRole('dialog', { name: 'Connect AI help' })
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(dialog.closest('.connect-ai')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
+    expect(help.getAttribute('aria-expanded')).toBe('true')
+    expect(document.body.style.overflow).toBe('hidden')
+  })
+
+  it('the Close button closes help, returns focus and unlocks the page scroll', () => {
+    setup()
+    openHelp()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help: connect AI' }))
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('a click on the backdrop closes help', () => {
+    setup()
+    openHelp()
+    const backdrop = screen.getByRole('dialog').parentElement as HTMLElement
+
+    fireEvent.pointerDown(backdrop)
+    fireEvent.pointerUp(backdrop)
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help: connect AI' }))
+  })
+
+  it('a click inside, or a drag from inside to the backdrop, keeps help open', () => {
+    setup()
+    openHelp()
+    const dialog = screen.getByRole('dialog')
+    const backdrop = dialog.parentElement as HTMLElement
+
+    fireEvent.pointerDown(dialog)
+    fireEvent.pointerUp(dialog)
+    fireEvent.click(dialog)
+    fireEvent.pointerDown(dialog)
+    fireEvent.pointerUp(backdrop)
+
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('keyboard focus on Close shows a Close tooltip with the Esc shortcut', () => {
+    setup()
+    openHelp()
+    const close = screen.getByRole('button', { name: 'Close' })
+
+    act(() => close.blur())
+    act(() => close.focus())
+
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('Close')
+    expect(tip.textContent).toContain('Esc')
+  })
+
+  it('Tab and Shift+Tab stay inside the dialog', () => {
+    setup()
+    openHelp()
+    const close = screen.getByRole('button', { name: 'Close' })
+    const blast = screen.getByRole('radio', { name: 'Blast' })
+
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(blast)
+
+    fireEvent.keyDown(blast, { key: 'Tab' })
+    expect(document.activeElement).toBe(close)
+  })
+
+  it('after a click on dialog text moves focus to body, Escape closes help', () => {
+    setup()
+    openHelp()
+    const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    const text = screen.getByText(/Keep the link private/)
+
+    const isDefaultKept = fireEvent.mouseDown(text)
+    fireEvent.click(text)
+    act(() => screen.getByRole('button', { name: 'Close' }).blur())
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(isDefaultKept).toBe(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(help)
+  })
+
+  it('with focus on body, Tab moves to the first dialog item and Shift+Tab to the last', () => {
+    setup()
+    openHelp()
+    const close = screen.getByRole('button', { name: 'Close' })
+
+    act(() => close.blur())
+    expect(fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(false)
+    expect(document.activeElement).toBe(close)
+
+    act(() => close.blur())
+    expect(fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })).toBe(false)
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Blast' }))
+  })
+
+  it('Escape with the Close tooltip open closes help and the tooltip', () => {
+    setup()
+    openHelp()
+    const close = screen.getByRole('button', { name: 'Close' })
+    act(() => close.blur())
+    act(() => close.focus())
+    expect(screen.getByRole('tooltip')).toBeTruthy()
+
+    fireEvent.keyDown(close, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('HelpDialog calls onClose once per Escape', () => {
+    const onClose = vi.fn()
+    render(
+      <HelpDialog title="Help" onClose={onClose}>
+        <p>text</p>
+      </HelpDialog>,
+    )
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Close' }), { key: 'Escape' })
+
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it('relay mode by default: Connect AI polls the relay and shows the connector link to copy', async () => {
     const writeText = vi.fn(() => Promise.resolve())
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     setup()
 
     act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
-    const link = screen.getByText(/\/api\/mcp\/[0-9a-f]{32}$/).textContent ?? ''
+    const link = screen.getByText(/^http.*\/api\/mcp\/[0-9a-f]{32}$/).textContent ?? ''
     fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
 
     expect(screen.getByText('Waiting for AI')).toBeTruthy()
@@ -114,18 +256,50 @@ describe('ConnectAiButton', () => {
     expect(writeText).toHaveBeenCalledWith(link)
   })
 
-  it('Use with: Claude app by default, with the connector steps', () => {
+  it('Use with: Claude app tab by default, with the connector steps', () => {
     setup()
     openHelp()
 
-    expect(screen.getByRole('group', { name: 'Use with' })).toBeTruthy()
-    expect(isChecked('Claude app')).toBe(true)
-    expect(isChecked('Claude Code')).toBe(false)
+    expect(screen.getByRole('tablist', { name: 'Use with' })).toBeTruthy()
+    expect(isSelected('Claude app')).toBe(true)
+    expect(isSelected('Claude Code')).toBe(false)
+    const panel = screen.getByRole('tabpanel', { name: 'Claude app' })
+    expect(screen.getByRole('tab', { name: 'Claude app' }).getAttribute('aria-controls')).toBe(
+      panel.id,
+    )
     expect(screen.getByText(/after you click Connect AI/)).toBeTruthy()
     expect(
-      screen.getByText(/Open Customize > Connectors > \+ Add > Add custom connector/),
+      within(panel).getByText(/Open Customize > Connectors > \+ Add > Add custom connector/),
     ).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull()
+  })
+
+  it('Use with tabs: arrows and Home/End move and select, only the selected tab is in the Tab order', () => {
+    setup()
+    openHelp()
+    const app = screen.getByRole('tab', { name: 'Claude app' })
+    const code = screen.getByRole('tab', { name: 'Claude Code' })
+
+    fireEvent.keyDown(app, { key: 'ArrowRight' })
+    expect(isSelected('Claude Code')).toBe(true)
+    expect(document.activeElement).toBe(code)
+    expect(code.tabIndex).toBe(0)
+    expect(app.tabIndex).toBe(-1)
+    expect(screen.getByRole('tabpanel', { name: 'Claude Code' })).toBeTruthy()
+    expect(screen.queryByRole('tabpanel', { name: 'Claude app' })).toBeNull()
+
+    fireEvent.keyDown(code, { key: 'Home' })
+    expect(isSelected('Claude app')).toBe(true)
+    expect(document.activeElement).toBe(app)
+
+    fireEvent.keyDown(app, { key: 'ArrowLeft' })
+    expect(isSelected('Claude Code')).toBe(true)
+
+    fireEvent.keyDown(code, { key: 'ArrowRight' })
+    expect(isSelected('Claude app')).toBe(true)
+
+    fireEvent.keyDown(app, { key: 'End' })
+    expect(isSelected('Claude Code')).toBe(true)
   })
 
   it('Use with Claude Code: shows the command with the link and copies it', async () => {
@@ -136,11 +310,13 @@ describe('ConnectAiButton', () => {
     const link = `${window.location.origin}/api/mcp/${localStorage.getItem('pixel-drawer.relay-token')}`
     const command = `claude mcp add --transport http --scope user pixel-drawer ${link}`
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Claude Code' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Claude Code' }))
     fireEvent.click(screen.getByRole('button', { name: 'Copy command' }))
 
-    expect(screen.getByText(command)).toBeTruthy()
-    expect(screen.queryByText(/Customize > Connectors/)).toBeNull()
+    expect(
+      within(screen.getByRole('tabpanel', { name: 'Claude Code' })).getByText(command),
+    ).toBeTruthy()
+    expect(screen.queryByRole('tabpanel', { name: 'Claude app' })).toBeNull()
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
     expect(writeText).toHaveBeenCalledWith(command)
   })
@@ -151,7 +327,7 @@ describe('ConnectAiButton', () => {
     setup()
     openHelp()
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Claude Code' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Claude Code' }))
     fireEvent.click(screen.getByRole('button', { name: 'Copy command' }))
 
     expect(

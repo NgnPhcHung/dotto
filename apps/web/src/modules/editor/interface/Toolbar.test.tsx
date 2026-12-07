@@ -67,6 +67,40 @@ describe('Toolbar', () => {
     )
   })
 
+  it('ignores shortcuts pressed inside an open modal', () => {
+    const service = setup()
+    const modal = render(
+      <div role="dialog" aria-modal="true">
+        <button type="button">inside</button>
+      </div>,
+    )
+    const inside = screen.getByRole('button', { name: 'inside' })
+    inside.focus()
+    fireEvent.keyDown(inside, { key: 'r' })
+    expect(service.getSnapshot().activeTool).toBe('pencil')
+
+    modal.unmount()
+    fireEvent.keyDown(window, { key: 'r' })
+    expect(service.getSnapshot().activeTool).toBe('rect')
+  })
+
+  it('ignores shortcuts while a modal is open and focus is on body', () => {
+    const service = setup()
+    const modal = render(
+      <div role="dialog" aria-modal="true">
+        <p>text</p>
+      </div>,
+    )
+    act(() => document.body.focus())
+
+    fireEvent.keyDown(document.body, { key: 'r' })
+    expect(service.getSnapshot().activeTool).toBe('pencil')
+
+    modal.unmount()
+    fireEvent.keyDown(document.body, { key: 'r' })
+    expect(service.getSnapshot().activeTool).toBe('rect')
+  })
+
   it('ignores Ctrl+R and leaves the browser default', () => {
     const service = setup()
     expect(fireEvent.keyDown(window, { key: 'r', ctrlKey: true })).toBe(true)
