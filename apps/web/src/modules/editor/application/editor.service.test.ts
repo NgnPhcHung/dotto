@@ -1,5 +1,6 @@
 import type { Op } from '@pixel-drawer/contract'
 import { describe, expect, it, vi } from 'vitest'
+import { DEFAULT_PALETTE } from '../domain/default-palette.ts'
 import { celOf } from '../domain/layer.ts'
 import { readPixel, TILE, tileBytes, toDense } from '../domain/pixel-tiles.ts'
 import { createEditorService, type EditorDeps } from './editor.service.ts'
@@ -38,7 +39,7 @@ describe('createEditorService', () => {
   it('defaults: 32x32, one "Layer 1", black, pencil, clean history', () => {
     const state = createEditorService(makeDeps()).getSnapshot()
 
-    expect(state.document).toMatchObject({ width: 32, height: 32, palette: [] })
+    expect(state.document).toMatchObject({ width: 32, height: 32, palette: DEFAULT_PALETTE })
     expect(state.document.layers.map((l) => l.name)).toEqual(['Layer 1'])
     expect(state).toMatchObject({
       activeLayerId: 'l1',
@@ -523,6 +524,7 @@ describe('createEditorService', () => {
 
   it('palette: no duplicates, removes colors, rejects a bad hex', () => {
     const service = makeService()
+    service.clearPalette()
 
     expect(service.addPaletteColor('#FF0000').ok).toBe(true)
     expect(service.addPaletteColor('#ff0000ff').ok).toBe(false)
@@ -531,6 +533,19 @@ describe('createEditorService', () => {
     service.removePaletteColor('#FF0000')
 
     expect(service.getSnapshot().document.palette).toEqual(['#00ff00ff'])
+  })
+
+  it('clearPalette: empties the palette and is silent when already empty', () => {
+    const service = makeService()
+    const listener = vi.fn()
+    service.subscribe(listener)
+
+    service.clearPalette()
+    expect(service.getSnapshot().document.palette).toEqual([])
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    service.clearPalette()
+    expect(listener).toHaveBeenCalledTimes(1)
   })
 
   // -- Documents --
@@ -548,6 +563,26 @@ describe('createEditorService', () => {
     expect(state.document.layers.map((l) => l.name)).toEqual(['Layer 1'])
     expect(state).toMatchObject({ canUndo: false, canRedo: false, dirty: 'all' })
     expect(service.undo()).toBe(false)
+  })
+
+  it('new drawing and newDocument start with the default palette', () => {
+    const service = makeService()
+    expect(service.getSnapshot().document.palette).toEqual(DEFAULT_PALETTE)
+
+    service.clearPalette()
+    service.newDocument(16, 16)
+
+    expect(service.getSnapshot().document.palette).toEqual(DEFAULT_PALETTE)
+  })
+
+  it('openDocument: keeps an empty palette of the opened document', () => {
+    const service = makeService()
+    const other = createEditorService(makeDeps(), { width: 4, height: 2 })
+    other.clearPalette()
+
+    service.openDocument(other.getSnapshot().document)
+
+    expect(service.getSnapshot().document.palette).toEqual([])
   })
 
   it('openDocument: replaces the document, activates the top layer and resets the history', () => {
@@ -592,6 +627,7 @@ describe('createEditorService', () => {
 
   it('getDocumentInfo: returns size, time, palette and layer summaries', () => {
     const service = makeService()
+    service.clearPalette()
     service.addPaletteColor('#123456')
 
     expect(service.getDocumentInfo()).toEqual({

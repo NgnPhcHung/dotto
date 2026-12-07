@@ -5,6 +5,7 @@ import { isUpdatesPath, UpdatesPage } from './modules/changelog/interface/Update
 import { createIndexedDbStore } from './modules/document/document.public.ts'
 import {
   createEditorService,
+  createLocalRecentColorsStore,
   type DocumentStore,
   type EditorDeps,
   type EditorService,
@@ -48,6 +49,7 @@ const start = async (root: HTMLElement): Promise<void> => {
   const { service, startupWarning } = await restoreEditor(createIndexedDbStore(), {
     now: () => new Date(),
     newId: newShortId,
+    recentColors: createLocalRecentColorsStore(),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (handle) => {
       if (typeof handle === 'number') clearTimeout(handle)

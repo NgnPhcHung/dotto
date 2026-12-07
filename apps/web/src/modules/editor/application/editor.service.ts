@@ -8,6 +8,7 @@ import {
 } from '@pixel-drawer/contract'
 import { err, ok, type Result } from '../../../shared/result.ts'
 import { parseHex, type Rgba, toHex } from '../domain/color.ts'
+import { DEFAULT_PALETTE } from '../domain/default-palette.ts'
 import { inBounds, type Point, type Rect, unionRect } from '../domain/geometry.ts'
 import { createHistory, type HistoryEntry, type LayersSnapshot } from '../domain/history.ts'
 import {
@@ -33,11 +34,12 @@ import {
   readPixel,
   writePixel,
 } from '../domain/pixel-tiles.ts'
+import { MAX_RECENT_COLORS, pushRecentColor } from '../domain/recent-colors.ts'
 import { fillTool } from '../domain/tools/fill.tool.ts'
 import { linePoints, lineTool } from '../domain/tools/line.tool.ts'
 import { pencilTool } from '../domain/tools/pencil.tool.ts'
 import { rectTool } from '../domain/tools/rect.tool.ts'
-import type { DocumentStore } from './editor.ports.ts'
+import type { DocumentStore, RecentColorsStore } from './editor.ports.ts'
 
 // -- Types --
 
@@ -50,6 +52,8 @@ export type EditorState = {
   readonly onionSkin: boolean
   readonly activeColor: string
   readonly activeTool: Tool
+  /** Colors the user painted with, newest first. AI batches, the eraser, the picker and see-through (alpha 0) colors never add. */
+  readonly recentColors: readonly string[]
   readonly canUndo: boolean
   readonly canRedo: boolean
   readonly revision: number
@@ -63,11 +67,19 @@ export type EditorDeps = {
   now(): Date
   newId(): string
   store?: DocumentStore
+  recentColors?: RecentColorsStore
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(handle: unknown): void
 }
 
-type OpenStroke = { builder: PatchBuilder; cel: Cel; color: Rgba; last: Point }
+type OpenStroke = {
+  builder: PatchBuilder
+  cel: Cel
+  color: Rgba
+  last: Point
+  /** The hex to add to the recent colors when the stroke changed pixels; unset for the eraser. */
+  recent: string | undefined
+}
 
 export type ApplyOpsResult = { ok: true; applied: number } | { ok: false; errors: OpError[] }
 
@@ -96,6 +108,7 @@ export type EditorService = {
   setActiveTool(tool: Tool): void
   addPaletteColor(hex: string): Result<void>
   removePaletteColor(hex: string): void
+  clearPalette(): void
   undo(): boolean
   redo(): boolean
   newDocument(width: number, height: number): Result<void>
@@ -120,6 +133,14 @@ const isValidSide = (side: number): boolean =>
 const normalizeHex = (hex: string): Result<string> =>
   HexSchema.safeParse(hex).success ? ok(toHex(parseHex(hex))) : err(`invalid color: ${hex}`)
 
+const loadRecentColors = (store: RecentColorsStore | undefined): readonly string[] => {
+  const valid = (store?.load() ?? []).flatMap((c) => {
+    const color = normalizeHex(c)
+    return color.ok ? [color.value] : []
+  })
+  return [...new Set(valid)].slice(0, MAX_RECENT_COLORS)
+}
+
 const checkLayerName = (name: string): Result<string> => {
   const trimmed = name.trim()
   if (trimmed.length < 1 || trimmed.length > LIMITS.maxLayerName) {
@@ -137,7 +158,7 @@ const createBlankDocument = (args: {
   width: args.width,
   height: args.height,
   layers: [createLayer(args.layerId, 'Layer 1', args.width, args.height)],
-  palette: [],
+  palette: [...DEFAULT_PALETTE],
   fps: DEFAULT_FPS,
   modifiedAt: args.modifiedAt,
 })
@@ -257,6 +278,7 @@ export const createEditorService = (
   let onionSkin = false
   let activeColor = '#000000ff'
   let activeTool: Tool = 'pencil'
+  let recentColors = loadRecentColors(deps.recentColors)
   let revision = 0
   let dirty: Rect | 'all' = 'all'
   let saveError = false
@@ -272,6 +294,7 @@ export const createEditorService = (
     onionSkin,
     activeColor,
     activeTool,
+    recentColors,
     canUndo: history.canUndo(),
     canRedo: history.canRedo(),
     revision,
@@ -330,6 +353,16 @@ export const createEditorService = (
     nextReveal?: Uint32Array,
   ): void => {
     replaceDocument({ ...next, modifiedAt: deps.now().toISOString() }, nextDirty, nextReveal)
+  }
+
+  /** Updates and saves the list, but does not publish: the caller does. */
+  const rememberColors = (hexes: readonly string[]): void => {
+    const next = hexes
+      .filter((hex) => (parseHex(hex) & 0xff) !== 0)
+      .reduce((list, hex) => pushRecentColor(list, hex), recentColors)
+    if (next === recentColors) return
+    recentColors = next
+    deps.recentColors?.save(next)
   }
 
   const findLayer = (id: string): Layer | undefined => doc.layers.find((l) => l.id === id)
@@ -551,6 +584,7 @@ export const createEditorService = (
     const seen = wantReveal ? new Uint8Array(Math.ceil((doc.width * doc.height) / 8)) : undefined
     let order = new Uint32Array(1024)
     let count = 0
+    const painted: string[] = []
     const mark = (j: number): void => {
       const bit = 1 << (j & 7)
       const marks = seen?.[j >>> 3] ?? 0
@@ -574,6 +608,7 @@ export const createEditorService = (
       recordPatch(builder, patch, doc.width)
       // Applied at once so a later op in the batch (e.g. fill) sees the earlier ones.
       applyPatch(cel, patch, 'forward')
+      if (source === 'user') painted.push(toHex(parseHex(op.color)))
       if (seen) {
         if (op.op === 'pixels') for (const p of op.points) mark(p.y * doc.width + p.x)
         else for (const j of patch.indices) mark(j)
@@ -583,6 +618,7 @@ export const createEditorService = (
     if (patches.length > 0) {
       const label = source === 'ai' ? `AI · ${ops.length} ops` : 'Draw'
       history.push({ kind: 'pixels', label, patches })
+      rememberColors(painted)
       commitDocument(
         doc,
         patchesDirty(patches, doc.width),
@@ -592,7 +628,7 @@ export const createEditorService = (
     return { ok: true, applied: ops.length }
   }
 
-  const resumeStroke = ({ cel, color, last }: OpenStroke): void => {
+  const resumeStroke = ({ cel, color, last, recent }: OpenStroke): void => {
     const live = findLayer(cel.layerId)
     if (!live) return
     const liveCel = celOf(live, cel.frame)
@@ -601,6 +637,7 @@ export const createEditorService = (
       cel: liveCel,
       color,
       last,
+      recent,
     }
   }
 
@@ -636,7 +673,13 @@ export const createEditorService = (
     if (!p || color === undefined || !layer) return
     endStroke()
     const cel = celOf(layer, activeFrame)
-    stroke = { builder: createPatchBuilder(cel, doc.width, doc.height), cel, color, last: p }
+    stroke = {
+      builder: createPatchBuilder(cel, doc.width, doc.height),
+      cel,
+      color,
+      last: p,
+      recent: activeTool === 'pencil' ? activeColor : undefined,
+    }
     strokeSegment(p, p)
   }
 
@@ -647,9 +690,13 @@ export const createEditorService = (
 
   function endStroke(): void {
     if (!stroke) return
-    const patch = stroke.builder.build()
+    const { builder, recent } = stroke
+    const patch = builder.build()
     stroke = undefined
-    if (patch.indices.length > 0) history.push({ kind: 'pixels', label: 'Draw', patches: [patch] })
+    if (patch.indices.length > 0) {
+      history.push({ kind: 'pixels', label: 'Draw', patches: [patch] })
+      if (recent) rememberColors([recent])
+    }
     publish()
   }
 
@@ -723,6 +770,11 @@ export const createEditorService = (
     const color = normalizeHex(hex)
     if (!color.ok || !doc.palette.includes(color.value)) return
     commitDocument({ ...doc, palette: doc.palette.filter((c) => c !== color.value) }, 'all')
+  }
+
+  const clearPalette = (): void => {
+    if (doc.palette.length === 0) return
+    commitDocument({ ...doc, palette: [] }, 'all')
   }
 
   // -- Documents --
@@ -809,6 +861,7 @@ export const createEditorService = (
     setActiveTool,
     addPaletteColor,
     removePaletteColor,
+    clearPalette,
     undo,
     redo,
     newDocument,

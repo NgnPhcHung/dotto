@@ -2,6 +2,21 @@
 
 All notable changes to Pixel Drawer are listed here. Versions follow Semantic Versioning.
 
+## [1.6.0] - 2026-12-07
+
+### Added
+
+- A color picker in the Color panel: a square for saturation and brightness, and a hue bar.
+- A Hex field (#RRGGBB) and an Alpha field (0 to 255).
+- A Recent tab with the last 10 colors you drew with. They stay after a reload.
+- New drawings start with 8 colors in the palette.
+- A Clear button empties the palette, so you can make your own.
+
+### Changed
+
+- The Alpha slider and the small system color box are replaced by the new picker and fields.
+- The palette shows colors in a dense grid, and see-through colors show on a checker pattern.
+
 ## [1.5.0] - 2026-12-07
 
 ### Added
@@ -93,6 +108,7 @@ All notable changes to Pixel Drawer are listed here. Versions follow Semantic Ve
 - Local helper app for Claude Code users.
 - Layout works on small screens (820 px and less).
 
+[1.6.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.3.0...v1.4.0
