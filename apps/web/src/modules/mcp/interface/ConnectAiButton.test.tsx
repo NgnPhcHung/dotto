@@ -114,6 +114,61 @@ describe('ConnectAiButton', () => {
     expect(writeText).toHaveBeenCalledWith(link)
   })
 
+  it('Use with: Claude app by default, with the connector steps', () => {
+    setup()
+    openHelp()
+
+    expect(screen.getByRole('group', { name: 'Use with' })).toBeTruthy()
+    expect(isChecked('Claude app')).toBe(true)
+    expect(isChecked('Claude Code')).toBe(false)
+    expect(screen.getByText(/after you click Connect AI/)).toBeTruthy()
+    expect(
+      screen.getByText(/Open Customize > Connectors > \+ Add > Add custom connector/),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull()
+  })
+
+  it('Use with Claude Code: shows the command with the link and copies it', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    setup()
+    openHelp()
+    const link = `${window.location.origin}/api/mcp/${localStorage.getItem('pixel-drawer.relay-token')}`
+    const command = `claude mcp add --transport http --scope user pixel-drawer ${link}`
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Claude Code' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy command' }))
+
+    expect(screen.getByText(command)).toBeTruthy()
+    expect(screen.queryByText(/Customize > Connectors/)).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
+    expect(writeText).toHaveBeenCalledWith(command)
+  })
+
+  it('Use with Claude Code: a failed copy asks to copy the command by hand', async () => {
+    const writeText = vi.fn(() => Promise.reject(new Error('denied')))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    setup()
+    openHelp()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Claude Code' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy command' }))
+
+    expect(
+      await screen.findByRole('button', { name: 'Copy failed. Select the command and copy it.' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy()
+  })
+
+  it('the local helper checkbox says it is the advanced choice', () => {
+    setup()
+    openHelp()
+
+    expect(
+      screen.getByRole('checkbox', { name: 'Use the local helper app instead (advanced)' }),
+    ).toBeTruthy()
+  })
+
   it('AI drawing: Blast by default', () => {
     setup()
     openHelp()

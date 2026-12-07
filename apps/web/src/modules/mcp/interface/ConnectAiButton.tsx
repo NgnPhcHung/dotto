@@ -14,6 +14,7 @@ import './connect-ai.css'
 type Mode = 'relay' | 'local'
 type CopyState = 'idle' | 'copied' | 'failed'
 type DrawMode = 'blast' | 'realtime'
+type Client = 'app' | 'code'
 
 const LABELS: Record<BridgeStatus, string> = {
   disconnected: 'Not connected',
@@ -27,11 +28,17 @@ const RELAY_WAITING_LABEL = 'Waiting for AI'
 const DRAW_MODE_STORAGE_KEY = 'pixel-drawer.ai-draw-mode'
 const DRAW_MODE_LABELS: Record<DrawMode, string> = { blast: 'Blast', realtime: 'Realtime' }
 
-const COPY_LABELS: Record<CopyState, string> = {
+const COPY_LINK_LABELS: Record<CopyState, string> = {
   idle: 'Copy link',
   copied: 'Copied',
   failed: 'Copy failed. Select the link and copy it.',
 }
+const COPY_COMMAND_LABELS: Record<CopyState, string> = {
+  idle: 'Copy command',
+  copied: 'Copied',
+  failed: 'Copy failed. Select the command and copy it.',
+}
+const CLIENT_LABELS: Record<Client, string> = { app: 'Claude app', code: 'Claude Code' }
 
 // -- Draw mode --
 
@@ -68,33 +75,98 @@ const createBridge = (
     : createWsBridge({ url: env.mcpUrl, onMessage })
 }
 
-function RelayHelp({ url }: { url: string }): JSX.Element {
+/** Copies `text` to the clipboard and keeps the result to show on the copy button. */
+const useCopy = (text: string): [CopyState, () => Promise<void>] => {
   const [copyState, setCopyState] = useState<CopyState>('idle')
 
-  const copyUrl = async (): Promise<void> => {
+  const copy = async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(url)
+      await navigator.clipboard.writeText(text)
       setCopyState('copied')
     } catch {
-      // No clipboard access (old browser or denied): the user can still select the link.
+      // No clipboard access (old browser or denied): the user can still select the text.
       setCopyState('failed')
     }
   }
 
+  return [copyState, copy]
+}
+
+function AppSteps(): JSX.Element {
   return (
     <>
-      <p>Connect AI lets Claude on claude.ai draw on this page. Nothing to install.</p>
-      <code>{url}</code>
-      <button type="button" className="btn" onClick={copyUrl}>
-        {COPY_LABELS[copyState]}
-      </button>
       <ol>
-        <li>Click Connect AI on this page.</li>
-        <li>Copy the link above.</li>
-        <li>On claude.ai, open Customize &gt; Connectors and add a custom connector.</li>
-        <li>Paste the link as the URL and save. You do this only once.</li>
+        <li>Open Customize &gt; Connectors &gt; + Add &gt; Add custom connector.</li>
+        <li>
+          Paste the link as the URL. If it asks for a sign-in method, choose No sign-in. Save. You
+          do this only once.
+        </li>
+        <li>In a chat, open + &gt; Connectors and turn Pixel Drawer on.</li>
         <li>Keep this tab open. Ask Claude to draw.</li>
       </ol>
+      <p>
+        Works on claude.ai and in the Claude desktop app. On Team or Enterprise, an Owner adds it in
+        Organization settings &gt; Connectors.
+      </p>
+    </>
+  )
+}
+
+function CodeSteps({ url }: { url: string }): JSX.Element {
+  const command = `claude mcp add --transport http --scope user pixel-drawer ${url}`
+  const [copyState, copyCommand] = useCopy(command)
+
+  return (
+    <>
+      <p>Run this in a terminal:</p>
+      <code>{command}</code>
+      <button type="button" className="btn" onClick={copyCommand}>
+        {COPY_COMMAND_LABELS[copyState]}
+      </button>
+      <ol>
+        <li>
+          Check it with <code>claude mcp list</code>, or <code>/mcp</code> in a session.
+        </li>
+        <li>Keep this tab open. Ask Claude to draw.</li>
+      </ol>
+    </>
+  )
+}
+
+function RelayHelp({ url }: { url: string }): JSX.Element {
+  const [copyState, copyUrl] = useCopy(url)
+  const [client, setClient] = useState<Client>('app')
+
+  return (
+    <>
+      <p>
+        Connect AI lets Claude draw on this page: in the Claude app (web or desktop) or in Claude
+        Code. Nothing to install.
+      </p>
+      <code>{url}</code>
+      <button type="button" className="btn" onClick={copyUrl}>
+        {COPY_LINK_LABELS[copyState]}
+      </button>
+      <p>
+        Claude can draw only after you click Connect AI on this page, and only while this tab stays
+        open.
+      </p>
+      <fieldset className="connect-ai__client">
+        <legend>Use with</legend>
+        {(['app', 'code'] as const).map((option) => (
+          <label key={option} className="connect-ai__mode">
+            <input
+              type="radio"
+              name="ai-client"
+              value={option}
+              checked={client === option}
+              onChange={() => setClient(option)}
+            />
+            {CLIENT_LABELS[option]}
+          </label>
+        ))}
+      </fieldset>
+      {client === 'app' ? <AppSteps /> : <CodeSteps url={url} />}
       <p>Keep the link private: anyone who has it can draw on this page.</p>
     </>
   )
@@ -213,7 +285,7 @@ export function ConnectAiButton(): JSX.Element {
               checked={mode === 'local'}
               onChange={(e) => setMode(e.target.checked ? 'local' : 'relay')}
             />
-            Use the local helper app (Claude Code)
+            Use the local helper app instead (advanced)
           </label>
           <fieldset className="connect-ai__draw-mode">
             <legend>AI drawing</legend>
