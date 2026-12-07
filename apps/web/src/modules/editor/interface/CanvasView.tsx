@@ -1,6 +1,7 @@
 import type { Op } from '@pixel-drawer/contract'
 import { type JSX, type PointerEvent, useEffect, useRef } from 'react'
 import type { Tool } from '../application/editor.service.ts'
+import type { FrameView } from '../domain/composite.ts'
 import type { Point, Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
 import {
@@ -30,7 +31,13 @@ type Gesture =
 
 type Viewport = {
   resize(width: number, height: number, dpr: number): void
-  render(doc: EditorDocument, dirty: Rect | 'all', revision: number, reveal?: Uint32Array): void
+  render(
+    doc: EditorDocument,
+    dirty: Rect | 'all',
+    revision: number,
+    view: FrameView,
+    reveal?: Uint32Array,
+  ): void
   panBy(dx: number, dy: number): void
   zoomWheel(sx: number, sy: number, deltaY: number): void
   toDoc(sx: number, sy: number): Point
@@ -77,13 +84,13 @@ const createViewport = (
       renderer.resize(width, height, dpr)
       fitIfNeeded()
     },
-    render(next, dirty, revision, reveal) {
+    render(next, dirty, revision, frameView, reveal) {
       // The renderer only redraws the rect it is given, so a skipped revision needs a full redraw.
       const isNextRevision = lastRevision !== undefined && revision === lastRevision + 1
       lastRevision = revision
       doc = next
-      if (isNextRevision && reveal) renderer.reveal(next, reveal)
-      else renderer.render(next, isNextRevision ? dirty : 'all')
+      if (isNextRevision && reveal) renderer.reveal(next, reveal, frameView)
+      else renderer.render(next, isNextRevision ? dirty : 'all', frameView)
       fitIfNeeded()
     },
     panBy(dx, dy) {
@@ -121,6 +128,8 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     activeTool,
     activeLayerId,
     activeColor,
+    activeFrame,
+    onionSkin,
   } = useEditorState()
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -140,8 +149,13 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
       document: current,
       dirty: currentDirty,
       revision: currentRevision,
+      activeFrame: currentFrame,
+      onionSkin: currentOnion,
     } = service.getSnapshot()
-    viewport.render(current, currentDirty, currentRevision)
+    viewport.render(current, currentDirty, currentRevision, {
+      frame: currentFrame,
+      onion: currentOnion,
+    })
 
     const observer = new ResizeObserver(([entry]) => {
       if (entry) {
@@ -166,8 +180,14 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
   }, [service, onZoomChange])
 
   useEffect(() => {
-    viewportRef.current?.render(doc, dirty, revision, reveal)
-  }, [doc, dirty, revision, reveal])
+    viewportRef.current?.render(
+      doc,
+      dirty,
+      revision,
+      { frame: activeFrame, onion: onionSkin },
+      reveal,
+    )
+  }, [doc, dirty, revision, reveal, activeFrame, onionSkin])
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent): void => {

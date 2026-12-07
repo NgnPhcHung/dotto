@@ -86,8 +86,10 @@ The MCP tools:
 
 Main limits:
 
-- Canvas: width and height each 1 to 2000 (any mix, such as 2000 x 200). A layer's `data` is up to 21,400,000 characters and a file is up to 180 MB.
+- Canvas: width and height each 1 to 2000 (any mix, such as 2000 x 200). One cel (one layer in one frame) is up to 21,400,000 characters in the file and a file is up to 180 MB.
 - Layers: up to 8. Layer name: up to 32 characters.
+- Frames: up to 64. Frames x width x height is at most 16,777,216, and layers x frames x width x height is at most 32,000,000. FPS: 1 to 30 (default 8).
+- Saved file: JSON format v2 with `fps` and one cel per frame in each layer. A v1 file still opens as 1 frame at 8 FPS.
 - Palette: up to 256 colors.
 - One `apply_ops` batch: up to 1,000 operations and 65,536 points in total.
 - `get_region`: up to 64 x 64 pixels.

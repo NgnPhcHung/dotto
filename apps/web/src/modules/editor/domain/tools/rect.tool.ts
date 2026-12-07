@@ -1,15 +1,15 @@
 import type { Rgba } from '../color.ts'
 import type { Point } from '../geometry.ts'
-import type { Layer } from '../layer.ts'
+import type { Cel } from '../layer.ts'
 import { createPatchBuilder, type Patch } from '../patch.ts'
 
 export const rectTool = (
-  layer: Layer,
+  cel: Cel,
   width: number,
   height: number,
   args: { color: Rgba; from: Point; to: Point; filled: boolean },
 ): Patch => {
-  const pb = createPatchBuilder(layer, width, height)
+  const pb = createPatchBuilder(cel, width, height)
   const { from, to, color, filled } = args
   const x0 = Math.min(from.x, to.x)
   const x1 = Math.max(from.x, to.x)

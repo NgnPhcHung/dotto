@@ -1,3 +1,4 @@
+import type { FrameView } from '../domain/composite.ts'
 import type { Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
 
@@ -11,4 +12,4 @@ export type DocumentStore = {
   load(): Promise<StoreLoadResult>
 }
 
-export type Renderer = { render(doc: EditorDocument, dirty: Rect | 'all'): void }
+export type Renderer = { render(doc: EditorDocument, dirty: Rect | 'all', view: FrameView): void }

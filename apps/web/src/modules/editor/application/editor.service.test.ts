@@ -1,5 +1,6 @@
 import type { Op } from '@pixel-drawer/contract'
 import { describe, expect, it, vi } from 'vitest'
+import { celOf } from '../domain/layer.ts'
 import { readPixel, TILE, tileBytes, toDense } from '../domain/pixel-tiles.ts'
 import { createEditorService, type EditorDeps } from './editor.service.ts'
 
@@ -31,7 +32,7 @@ const firstLayer = (service: ReturnType<typeof makeService>) => {
 }
 
 const pixelAt = (service: ReturnType<typeof makeService>, x: number, y: number): number =>
-  readPixel(firstLayer(service).pixels, x, y)
+  readPixel(celOf(firstLayer(service), 0).pixels, x, y)
 
 describe('createEditorService', () => {
   it('defaults: 32x32, one "Layer 1", black, pencil, clean history', () => {
@@ -104,7 +105,7 @@ describe('createEditorService', () => {
   it('applyOps: an unknown layer id rejects the whole AI batch with ops[i] paths', () => {
     const service = makeService()
     const before = service.getSnapshot()
-    const pixelsBefore = toDense(firstLayer(service).pixels)
+    const pixelsBefore = toDense(celOf(firstLayer(service), 0).pixels)
 
     const result = service.applyOps(
       [
@@ -118,13 +119,13 @@ describe('createEditorService', () => {
       ok: false,
       errors: [{ path: 'ops[1].layer', message: expect.any(String) }],
     })
-    expect(toDense(firstLayer(service).pixels)).toEqual(pixelsBefore)
+    expect(toDense(celOf(firstLayer(service), 0).pixels)).toEqual(pixelsBefore)
     expect(service.getSnapshot()).toBe(before)
   })
 
   it('applyOps: an out-of-bounds point rejects the whole AI batch with ops[i] paths', () => {
     const service = makeService()
-    const pixelsBefore = toDense(firstLayer(service).pixels)
+    const pixelsBefore = toDense(celOf(firstLayer(service), 0).pixels)
 
     const result = service.applyOps(
       [
@@ -157,13 +158,13 @@ describe('createEditorService', () => {
         { path: 'ops[2].to', message: expect.any(String) },
       ],
     })
-    expect(toDense(firstLayer(service).pixels)).toEqual(pixelsBefore)
+    expect(toDense(celOf(firstLayer(service), 0).pixels)).toEqual(pixelsBefore)
     expect(service.getSnapshot().canUndo).toBe(false)
   })
 
   it('applyOps: a bad color in op 1 rejects the whole batch with the ops[1].color path', () => {
     const service = makeService()
-    const pixelsBefore = toDense(firstLayer(service).pixels)
+    const pixelsBefore = toDense(celOf(firstLayer(service), 0).pixels)
 
     const result = service.applyOps(
       [
@@ -177,7 +178,7 @@ describe('createEditorService', () => {
       ok: false,
       errors: [{ path: 'ops[1].color', message: expect.any(String) }],
     })
-    expect(toDense(firstLayer(service).pixels)).toEqual(pixelsBefore)
+    expect(toDense(celOf(firstLayer(service), 0).pixels)).toEqual(pixelsBefore)
     expect(service.getSnapshot().canUndo).toBe(false)
   })
 
@@ -241,7 +242,7 @@ describe('createEditorService', () => {
     expect(service.getSnapshot().dirty).toEqual({ x: 0, y: 0, w: 8, h: 8 })
 
     expect(service.undo()).toBe(true)
-    expect(toDense(firstLayer(service).pixels).every((b) => b === 0)).toBe(true)
+    expect(toDense(celOf(firstLayer(service), 0).pixels).every((b) => b === 0)).toBe(true)
     expect(service.getSnapshot().canUndo).toBe(false)
   })
 
@@ -426,7 +427,7 @@ describe('createEditorService', () => {
     const restored = state.document.layers.find((l) => l.id === added.value)
     expect(state.activeLayerId).toBe(added.value)
     expect(state.dirty).toBe('all')
-    expect(restored && readPixel(restored.pixels, 4, 4)).toBe(0xff0000ff)
+    expect(restored && readPixel(celOf(restored, 0).pixels, 4, 4)).toBe(0xff0000ff)
   })
 
   it('addLayer: puts the new layer above the active one and makes it active', () => {
@@ -631,7 +632,7 @@ describe('createEditorService', () => {
 
     const { layers } = service.getSnapshot().document
     expect(layers).toHaveLength(8)
-    expect(layers.reduce((sum, l) => sum + tileBytes(l.pixels), 0)).toBe(0)
+    expect(layers.reduce((sum, l) => sum + tileBytes(celOf(l, 0).pixels), 0)).toBe(0)
   })
 
   it('beginStroke: one pixel on an empty 2000x2000 layer allocates exactly one 64x64 tile', () => {
@@ -639,7 +640,7 @@ describe('createEditorService', () => {
     service.beginStroke({ x: 1234, y: 1876 })
     service.endStroke()
 
-    expect(tileBytes(firstLayer(service).pixels)).toBe(TILE * TILE * 4)
+    expect(tileBytes(celOf(firstLayer(service), 0).pixels)).toBe(TILE * TILE * 4)
     expect(pixelAt(service, 1234, 1876)).toBe(0x000000ff)
   })
 
@@ -651,7 +652,7 @@ describe('createEditorService', () => {
     expect([pixelAt(service, 0, 0), pixelAt(service, 1999, 1999)]).toEqual([0xff0000ff, 0xff0000ff])
     expect(service.getSnapshot().dirty).toEqual({ x: 0, y: 0, w: 2000, h: 2000 })
     expect(service.undo()).toBe(true)
-    expect(toDense(firstLayer(service).pixels).every((b) => b === 0)).toBe(true)
+    expect(toDense(celOf(firstLayer(service), 0).pixels).every((b) => b === 0)).toBe(true)
     expect(service.getSnapshot().canUndo).toBe(false)
   })
 
@@ -662,7 +663,7 @@ describe('createEditorService', () => {
     expect(service.applyOps([edge], 'ai')).toEqual({ ok: true, applied: 1 })
     expect(pixelAt(service, 1999, 0)).toBe(0xff0000ff)
 
-    const pixelsBefore = toDense(firstLayer(service).pixels)
+    const pixelsBefore = toDense(celOf(firstLayer(service), 0).pixels)
     const result = service.applyOps(
       [
         { op: 'pixels', layer: 'l1', color: RED, points: [{ x: 5, y: 5 }] },
@@ -675,7 +676,7 @@ describe('createEditorService', () => {
       ok: false,
       errors: [{ path: 'ops[1].points[0]', message: expect.any(String) }],
     })
-    expect(toDense(firstLayer(service).pixels)).toEqual(pixelsBefore)
+    expect(toDense(celOf(firstLayer(service), 0).pixels)).toEqual(pixelsBefore)
     expect(service.undo()).toBe(true)
     expect(service.getSnapshot().canUndo).toBe(false)
   })

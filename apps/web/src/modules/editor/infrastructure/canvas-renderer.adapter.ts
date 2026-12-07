@@ -1,5 +1,5 @@
 import type { Renderer } from '../application/editor.ports.ts'
-import { compositeLayers } from '../domain/composite.ts'
+import { compositeLayers, type FrameView } from '../domain/composite.ts'
 import type { Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
 import { TILE } from '../domain/pixel-tiles.ts'
@@ -8,7 +8,7 @@ import type { Camera } from './camera.ts'
 export type CanvasRenderer = Renderer & {
   setCamera(cam: Camera): void
   resize(cssW: number, cssH: number, dpr: number): void
-  reveal(doc: EditorDocument, order: Uint32Array): void
+  reveal(doc: EditorDocument, order: Uint32Array, view: FrameView): void
   dispose(): void
 }
 
@@ -38,6 +38,7 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
   if (!ctx) throw new Error('2d context unavailable')
   let offscreen = document.createElement('canvas')
   let doc: EditorDocument | null = null
+  let view: FrameView = { frame: 0, onion: false }
   let cam: Camera = { zoom: 1, panX: 0, panY: 0 }
   let cssW = canvas.width
   let cssH = canvas.height
@@ -135,7 +136,7 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     const offCtx = offscreen.getContext('2d')
     if (doc && offCtx) {
       if (t >= deadline) {
-        render(doc, 'all')
+        render(doc, 'all', view)
         return
       }
       const n = Math.min(
@@ -158,7 +159,7 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
         const x = (key % cols) * TILE
         const y = Math.floor(key / cols) * TILE
         const rect = { x, y, w: Math.min(TILE, width - x), h: Math.min(TILE, height - y) }
-        const fresh = compositeLayers(doc, rect)
+        const fresh = compositeLayers(doc, view, rect)
         const shown = offCtx.getImageData(rect.x, rect.y, rect.w, rect.h)
         for (const index of indices) {
           const o = (((index / width) | 0) - rect.y) * rect.w * 4 + ((index % width) - rect.x) * 4
@@ -175,7 +176,7 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     else lastFrame = null
   }
 
-  const render = (next: EditorDocument, dirty: Rect | 'all'): void => {
+  const render = (next: EditorDocument, dirty: Rect | 'all', nextView: FrameView): void => {
     const resized = offscreen.width !== next.width || offscreen.height !== next.height
     if (resized) {
       offscreen = document.createElement('canvas')
@@ -183,13 +184,14 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
       offscreen.height = next.height
     }
     doc = next
+    view = nextView
     if (resized || dirty === 'all') clearQueue()
     const rect = dirty === 'all' || resized ? { x: 0, y: 0, w: next.width, h: next.height } : dirty
     const offCtx = offscreen.getContext('2d')
     if (offCtx) {
       for (const chunk of chunkRect(rect)) {
         const image = offCtx.createImageData(chunk.w, chunk.h)
-        image.data.set(compositeLayers(next, chunk))
+        image.data.set(compositeLayers(next, nextView, chunk))
         offCtx.putImageData(image, chunk.x, chunk.y)
       }
     }
@@ -198,12 +200,13 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
 
   return {
     render,
-    reveal(next: EditorDocument, order: Uint32Array): void {
+    reveal(next: EditorDocument, order: Uint32Array, nextView: FrameView): void {
       if (offscreen.width !== next.width || offscreen.height !== next.height) {
-        render(next, 'all')
+        render(next, 'all', nextView)
         return
       }
       doc = next
+      view = nextView
       if (order.length === 0) return
       queue.push(order)
       queued += order.length
