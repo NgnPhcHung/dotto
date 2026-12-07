@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useRef, useState } from 'react'
 import { exportDocumentFile, importDocumentFile } from '../../document/document.public.ts'
-import { exportPngFile, MAX_PNG_SIDE } from '../../export/export.public.ts'
+import { exportPngFile, exportSpriteSheetFile, MAX_PNG_SIDE } from '../../export/export.public.ts'
+import { frameCount } from '../domain/layer.ts'
 import { useEditorService } from './EditorContext.tsx'
 import { ExportIcon, NewIcon, OpenIcon, RedoIcon, SaveIcon, UndoIcon } from './icons.tsx'
 import { NewDocumentDialog } from './NewDocumentDialog.tsx'
@@ -42,6 +43,12 @@ export function Toolbar(): JSX.Element {
         return
       }
       if (e.shiftKey) return
+      if (key === ',' || key === '.') {
+        const { activeFrame, document: doc } = service.getSnapshot()
+        const n = frameCount(doc)
+        service.setActiveFrame((activeFrame + (key === '.' ? 1 : n - 1)) % n)
+        return
+      }
       const found = TOOLS.find((t) => t.key.toLowerCase() === key)
       if (found) service.setActiveTool(found.tool)
     }
@@ -65,8 +72,10 @@ export function Toolbar(): JSX.Element {
     } else setMessage(result.error)
   }
 
-  const onExport = async (): Promise<void> => {
-    const result = await exportPngFile(state.document, Number(shownScale))
+  const onExport = async (sheet: boolean): Promise<void> => {
+    const result = sheet
+      ? await exportSpriteSheetFile(state.document, Number(shownScale))
+      : await exportPngFile(state.document, Number(shownScale), state.activeFrame)
     setMessage(result.ok ? null : result.error)
   }
 
@@ -139,9 +148,13 @@ export function Toolbar(): JSX.Element {
             ))}
           </select>
         </label>
-        <button type="button" className="btn" onClick={() => run(onExport)}>
+        <button type="button" className="btn" onClick={() => run(() => onExport(false))}>
           <ExportIcon />
           Export PNG
+        </button>
+        <button type="button" className="btn" onClick={() => run(() => onExport(true))}>
+          <ExportIcon />
+          Export sheet
         </button>
       </div>
       {message !== null && (

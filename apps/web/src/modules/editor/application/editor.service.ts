@@ -10,7 +10,15 @@ import { err, ok, type Result } from '../../../shared/result.ts'
 import { parseHex, type Rgba, toHex } from '../domain/color.ts'
 import { inBounds, type Point, type Rect, unionRect } from '../domain/geometry.ts'
 import { createHistory, type HistoryEntry, type LayersSnapshot } from '../domain/history.ts'
-import { createLayer, type EditorDocument, type Layer } from '../domain/layer.ts'
+import {
+  type Cel,
+  celOf,
+  createLayer,
+  DEFAULT_FPS,
+  type EditorDocument,
+  frameCount,
+  type Layer,
+} from '../domain/layer.ts'
 import {
   applyPatch,
   createPatchBuilder,
@@ -18,7 +26,13 @@ import {
   type PatchBuilder,
   patchBounds,
 } from '../domain/patch.ts'
-import { readPixel, writePixel } from '../domain/pixel-tiles.ts'
+import {
+  clonePixelTiles,
+  createPixelTiles,
+  type PixelTiles,
+  readPixel,
+  writePixel,
+} from '../domain/pixel-tiles.ts'
 import { fillTool } from '../domain/tools/fill.tool.ts'
 import { linePoints, lineTool } from '../domain/tools/line.tool.ts'
 import { pencilTool } from '../domain/tools/pencil.tool.ts'
@@ -32,6 +46,8 @@ export type Tool = 'pencil' | 'eraser' | 'line' | 'rect' | 'fill' | 'picker'
 export type EditorState = {
   readonly document: EditorDocument
   readonly activeLayerId: string
+  readonly activeFrame: number
+  readonly onionSkin: boolean
   readonly activeColor: string
   readonly activeTool: Tool
   readonly canUndo: boolean
@@ -51,7 +67,7 @@ export type EditorDeps = {
   clearTimer(handle: unknown): void
 }
 
-type OpenStroke = { builder: PatchBuilder; layer: Layer; color: Rgba; last: Point }
+type OpenStroke = { builder: PatchBuilder; cel: Cel; color: Rgba; last: Point }
 
 export type ApplyOpsResult = { ok: true; applied: number } | { ok: false; errors: OpError[] }
 
@@ -69,6 +85,13 @@ export type EditorService = {
   moveLayer(id: string, toIndex: number): Result<void>
   setLayerVisible(id: string, visible: boolean): Result<void>
   setActiveLayer(id: string): Result<void>
+  setActiveFrame(index: number): void
+  addFrame(): Result<void>
+  duplicateFrame(): Result<void>
+  deleteFrame(): Result<void>
+  moveFrame(delta: -1 | 1): Result<void>
+  setFps(fps: number): Result<void>
+  setOnionSkin(on: boolean): void
   setActiveColor(hex: string): Result<void>
   setActiveTool(tool: Tool): void
   addPaletteColor(hex: string): Result<void>
@@ -115,6 +138,7 @@ const createBlankDocument = (args: {
   height: args.height,
   layers: [createLayer(args.layerId, 'Layer 1', args.width, args.height)],
   palette: [],
+  fps: DEFAULT_FPS,
   modifiedAt: args.modifiedAt,
 })
 
@@ -172,18 +196,18 @@ const checkOps = (doc: EditorDocument, ops: readonly Op[], source: 'user' | 'ai'
   return ops.flatMap((op, i) => checkOp(doc, op, i, source))
 }
 
-const runOp = (layer: Layer, doc: EditorDocument, op: Op): Patch => {
+const runOp = (cel: Cel, doc: EditorDocument, op: Op): Patch => {
   const { width, height } = doc
   const color = parseHex(op.color)
   switch (op.op) {
     case 'pixels':
-      return pencilTool(layer, width, height, { color, points: op.points })
+      return pencilTool(cel, width, height, { color, points: op.points })
     case 'line':
-      return lineTool(layer, width, height, { color, from: op.from, to: op.to })
+      return lineTool(cel, width, height, { color, from: op.from, to: op.to })
     case 'rect':
-      return rectTool(layer, width, height, { color, from: op.from, to: op.to, filled: op.filled })
+      return rectTool(cel, width, height, { color, from: op.from, to: op.to, filled: op.filled })
     case 'fill':
-      return fillTool(layer, width, height, { color, at: op.at })
+      return fillTool(cel, width, height, { color, at: op.at })
   }
 }
 
@@ -229,6 +253,8 @@ export const createEditorService = (
     modifiedAt: deps.now().toISOString(),
   })
   let activeLayerId = doc.layers[0]?.id ?? ''
+  let activeFrame = 0
+  let onionSkin = false
   let activeColor = '#000000ff'
   let activeTool: Tool = 'pencil'
   let revision = 0
@@ -242,6 +268,8 @@ export const createEditorService = (
   const buildSnapshot = (): EditorState => ({
     document: doc,
     activeLayerId,
+    activeFrame,
+    onionSkin,
     activeColor,
     activeTool,
     canUndo: history.canUndo(),
@@ -318,25 +346,41 @@ export const createEditorService = (
       return visible === l.visible ? l : { ...l, visible }
     })
     activeLayerId = state.activeLayerId
+    activeFrame = state.activeFrame
     commitDocument({ ...doc, layers }, 'all')
   }
 
-  // `before` holds the live Layer objects, so history counts the bytes of a deleted layer once.
+  // `before` holds the live cels, so history counts the bytes of a deleted layer or frame once.
   const commitLayers = (label: string, after: LayersSnapshot): void => {
     endStroke()
-    history.push({ kind: 'layers', label, before: { layers: doc.layers, activeLayerId }, after })
+    const before = { layers: doc.layers, activeLayerId, activeFrame }
+    history.push({ kind: 'layers', label, before, after })
     restoreLayers(after)
   }
 
+  // How many layers (or frames) of this size fit in maxDocPixels when `n` is the other count.
+  const docPixelCap = (n: number, d: EditorDocument): number =>
+    Math.floor(LIMITS.maxDocPixels / (n * d.width * d.height))
+
+  // The frame cap from the sheet limits alone, before the layers count against maxDocPixels.
+  const sheetCap = (d: EditorDocument): number =>
+    Math.min(LIMITS.maxFrames, Math.floor(LIMITS.maxFramePixels / (d.width * d.height)))
+
   const addLayer = (name?: string): Result<string> => {
-    if (doc.layers.length >= LIMITS.maxLayers) {
-      return err(`a document has at most ${LIMITS.maxLayers} layers`)
+    const frames = frameCount(doc)
+    const pixelCap = docPixelCap(frames, doc)
+    if (doc.layers.length >= Math.min(LIMITS.maxLayers, pixelCap)) {
+      return err(
+        pixelCap < LIMITS.maxLayers
+          ? `a ${doc.width}x${doc.height} document with ${frames} frames has at most ${pixelCap} ${pixelCap === 1 ? 'layer' : 'layers'}`
+          : `a document has at most ${LIMITS.maxLayers} layers`,
+      )
     }
     const checked = checkLayerName(name ?? `Layer ${doc.layers.length + 1}`)
     if (!checked.ok) return checked
-    const layer = createLayer(deps.newId(), checked.value, doc.width, doc.height)
+    const layer = createLayer(deps.newId(), checked.value, doc.width, doc.height, frames)
     const layers = doc.layers.toSpliced(indexOfLayer(activeLayerId) + 1, 0, layer)
-    commitLayers('Add layer', { layers, activeLayerId: layer.id })
+    commitLayers('Add layer', { layers, activeLayerId: layer.id, activeFrame })
     return ok(layer.id)
   }
 
@@ -349,6 +393,7 @@ export const createEditorService = (
     commitLayers('Delete layer', {
       layers,
       activeLayerId: id === activeLayerId ? below : activeLayerId,
+      activeFrame,
     })
     return ok(undefined)
   }
@@ -361,7 +406,7 @@ export const createEditorService = (
     if (!checked.ok) return checked
     if (checked.value === layer.name) return ok(undefined)
     const layers = doc.layers.with(index, { ...layer, name: checked.value })
-    commitLayers('Rename layer', { layers, activeLayerId })
+    commitLayers('Rename layer', { layers, activeLayerId, activeFrame })
     return ok(undefined)
   }
 
@@ -373,7 +418,7 @@ export const createEditorService = (
     if (!isValidIndex) return err(`layer index must be 0 to ${doc.layers.length - 1}`)
     if (toIndex === index) return ok(undefined)
     const layers = doc.layers.toSpliced(index, 1).toSpliced(toIndex, 0, layer)
-    commitLayers('Move layer', { layers, activeLayerId })
+    commitLayers('Move layer', { layers, activeLayerId, activeFrame })
     return ok(undefined)
   }
 
@@ -391,6 +436,89 @@ export const createEditorService = (
     if (id === activeLayerId) return ok(undefined)
     activeLayerId = id
     publish()
+    return ok(undefined)
+  }
+
+  // -- Frames --
+
+  // View-only change: redraws everything, but never saves and never touches modifiedAt.
+  const changeView = (apply: () => void): void => {
+    endStroke()
+    apply()
+    reveal = undefined
+    revision += 1
+    dirty = 'all'
+    publish()
+  }
+
+  const setActiveFrame = (index: number): void => {
+    const isValid = Number.isInteger(index) && index >= 0 && index < frameCount(doc)
+    if (!isValid || index === activeFrame) return
+    changeView(() => {
+      activeFrame = index
+    })
+  }
+
+  const setOnionSkin = (on: boolean): void => {
+    if (on === onionSkin) return
+    changeView(() => {
+      onionSkin = on
+    })
+  }
+
+  // All caps in one number: maxFrames, maxFramePixels for the sheet, maxDocPixels with the layers.
+  const maxFramesOf = (d: EditorDocument): number =>
+    Math.min(sheetCap(d), docPixelCap(d.layers.length, d))
+
+  const insertFrame = (label: string, celFor: (layer: Layer) => PixelTiles): Result<void> => {
+    const max = maxFramesOf(doc)
+    if (frameCount(doc) >= max) {
+      const n = doc.layers.length
+      const withLayers = docPixelCap(n, doc) < sheetCap(doc)
+      return err(
+        `a ${doc.width}x${doc.height} document${withLayers ? ` with ${n} layers` : ''} has at most ${max} ${max === 1 ? 'frame' : 'frames'}`,
+      )
+    }
+    const at = activeFrame + 1
+    const layers = doc.layers.map((l) => ({ ...l, cels: l.cels.toSpliced(at, 0, celFor(l)) }))
+    commitLayers(label, { layers, activeLayerId, activeFrame: at })
+    return ok(undefined)
+  }
+
+  const addFrame = (): Result<void> =>
+    insertFrame('Add frame', () => createPixelTiles(doc.width, doc.height))
+
+  const duplicateFrame = (): Result<void> =>
+    insertFrame('Duplicate frame', (l) => clonePixelTiles(celOf(l, activeFrame).pixels))
+
+  const deleteFrame = (): Result<void> => {
+    const frames = frameCount(doc)
+    if (frames <= 1) return err('cannot delete the only frame')
+    const layers = doc.layers.map((l) => ({ ...l, cels: l.cels.toSpliced(activeFrame, 1) }))
+    commitLayers('Delete frame', {
+      layers,
+      activeLayerId,
+      activeFrame: Math.min(activeFrame, frames - 2),
+    })
+    return ok(undefined)
+  }
+
+  const moveFrame = (delta: -1 | 1): Result<void> => {
+    const to = activeFrame + delta
+    if (to < 0 || to >= frameCount(doc)) return err('the frame is already at the edge')
+    const layers = doc.layers.map((l) => ({
+      ...l,
+      cels: l.cels.with(activeFrame, celOf(l, to).pixels).with(to, celOf(l, activeFrame).pixels),
+    }))
+    commitLayers('Move frame', { layers, activeLayerId, activeFrame: to })
+    return ok(undefined)
+  }
+
+  const setFps = (fps: number): Result<void> => {
+    const isValid = Number.isInteger(fps) && fps >= 1 && fps <= LIMITS.maxFps
+    if (!isValid) return err(`fps must be an integer from 1 to ${LIMITS.maxFps}`)
+    if (fps === doc.fps) return ok(undefined)
+    commitDocument({ ...doc, fps }, 'all')
     return ok(undefined)
   }
 
@@ -438,13 +566,14 @@ export const createEditorService = (
     for (const op of ops) {
       const layer = findLayer(op.layer)
       if (!layer) continue
-      const patch = runOp(layer, doc, op)
+      const cel = celOf(layer, activeFrame)
+      const patch = runOp(cel, doc, op)
       if (patch.indices.length === 0) continue
-      const builder = builders.get(layer.id) ?? createPatchBuilder(layer, doc.width, doc.height)
+      const builder = builders.get(layer.id) ?? createPatchBuilder(cel, doc.width, doc.height)
       builders.set(layer.id, builder)
       recordPatch(builder, patch, doc.width)
       // Applied at once so a later op in the batch (e.g. fill) sees the earlier ones.
-      applyPatch(layer, patch, 'forward')
+      applyPatch(cel, patch, 'forward')
       if (seen) {
         if (op.op === 'pixels') for (const p of op.points) mark(p.y * doc.width + p.x)
         else for (const j of patch.indices) mark(j)
@@ -463,10 +592,16 @@ export const createEditorService = (
     return { ok: true, applied: ops.length }
   }
 
-  const resumeStroke = ({ layer, color, last }: OpenStroke): void => {
-    const live = findLayer(layer.id)
+  const resumeStroke = ({ cel, color, last }: OpenStroke): void => {
+    const live = findLayer(cel.layerId)
     if (!live) return
-    stroke = { builder: createPatchBuilder(live, doc.width, doc.height), layer: live, color, last }
+    const liveCel = celOf(live, cel.frame)
+    stroke = {
+      builder: createPatchBuilder(liveCel, doc.width, doc.height),
+      cel: liveCel,
+      color,
+      last,
+    }
   }
 
   // Pointer input may be fractional; NaN or Infinity is dropped rather than thrown on.
@@ -481,12 +616,12 @@ export const createEditorService = (
 
   const strokeSegment = (from: Point, to: Point): void => {
     if (!stroke) return
-    const { builder, layer, color } = stroke
+    const { builder, cel, color } = stroke
     let bounds: Rect | undefined
     for (const p of linePoints(from, to)) {
       if (!inBounds(doc.width, doc.height, p)) continue
       builder.set(p.x, p.y, color)
-      writePixel(layer.pixels, p.x, p.y, color)
+      writePixel(cel.pixels, p.x, p.y, color)
       const r = { x: p.x, y: p.y, w: 1, h: 1 }
       bounds = bounds ? unionRect(bounds, r) : r
     }
@@ -500,7 +635,8 @@ export const createEditorService = (
     const layer = findLayer(activeLayerId)
     if (!p || color === undefined || !layer) return
     endStroke()
-    stroke = { builder: createPatchBuilder(layer, doc.width, doc.height), layer, color, last: p }
+    const cel = celOf(layer, activeFrame)
+    stroke = { builder: createPatchBuilder(cel, doc.width, doc.height), cel, color, last: p }
     strokeSegment(p, p)
   }
 
@@ -520,7 +656,7 @@ export const createEditorService = (
   const pickColor = (p: Point): void => {
     const layer = findLayer(activeLayerId)
     if (!layer || !inBounds(doc.width, doc.height, p)) return
-    setActiveColor(toHex(readPixel(layer.pixels, p.x, p.y)))
+    setActiveColor(toHex(readPixel(celOf(layer, activeFrame).pixels, p.x, p.y)))
   }
 
   const replay = (entry: HistoryEntry, direction: 'forward' | 'backward'): void => {
@@ -530,9 +666,13 @@ export const createEditorService = (
     }
     for (const patch of entry.patches) {
       const layer = findLayer(patch.layerId)
-      if (layer) applyPatch(layer, patch, direction)
+      if (layer) applyPatch(celOf(layer, patch.frame), patch, direction)
     }
-    commitDocument(doc, patchesDirty(entry.patches, doc.width))
+    // Undo and redo show the frame the step drew on; a new frame needs a full redraw.
+    const frame = entry.patches[0]?.frame ?? activeFrame
+    const isSameFrame = frame === activeFrame
+    activeFrame = frame
+    commitDocument(doc, isSameFrame ? patchesDirty(entry.patches, doc.width) : 'all')
   }
 
   const undo = (): boolean => {
@@ -590,9 +730,20 @@ export const createEditorService = (
   const resetDocument = (next: EditorDocument): void => {
     const top = next.layers.at(-1)
     if (!top) throw new Error('a document needs at least one layer')
+    const frames = frameCount(next)
+    if (frames < 1 || next.layers.some((l) => l.cels.length !== frames)) {
+      throw new Error('every layer needs one cel per frame, and at least one frame')
+    }
+    if (!Number.isInteger(next.fps) || next.fps < 1 || next.fps > LIMITS.maxFps) {
+      throw new Error(`fps must be an integer from 1 to ${LIMITS.maxFps}`)
+    }
+    if (frames > maxFramesOf(next) || next.layers.length > LIMITS.maxLayers) {
+      throw new Error('the document is over the size budget')
+    }
     endStroke()
     history.clear()
     activeLayerId = top.id
+    activeFrame = 0
     replaceDocument(next, 'all')
   }
 
@@ -625,10 +776,9 @@ export const createEditorService = (
     const layer = findLayer(args.layer)
     if (!layer) return unknownLayer(args.layer)
     if (!isRegionInside(doc, args)) return err('region is outside the canvas')
+    const { pixels } = celOf(layer, activeFrame)
     const rows = Array.from({ length: args.h }, (_, r) =>
-      Array.from({ length: args.w }, (_, c) =>
-        toHex(readPixel(layer.pixels, args.x + c, args.y + r)),
-      ),
+      Array.from({ length: args.w }, (_, c) => toHex(readPixel(pixels, args.x + c, args.y + r))),
     )
     return ok(rows)
   }
@@ -648,6 +798,13 @@ export const createEditorService = (
     moveLayer,
     setLayerVisible,
     setActiveLayer,
+    setActiveFrame,
+    addFrame,
+    duplicateFrame,
+    deleteFrame,
+    moveFrame,
+    setFps,
+    setOnionSkin,
     setActiveColor,
     setActiveTool,
     addPaletteColor,

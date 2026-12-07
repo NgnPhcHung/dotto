@@ -113,3 +113,33 @@ export const TrashIcon = (): JSX.Element => (
     <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
   </Icon>
 )
+export const PlayIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M7 5l12 7-12 7z" />
+  </Icon>
+)
+export const PauseIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M8 5v14M16 5v14" />
+  </Icon>
+)
+export const OnionIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M9 6a6 6 0 100 12M15 6a6 6 0 110 12M9 6h6M9 18h6" />
+  </Icon>
+)
+export const DuplicateIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M9 9h10v10H9zM5 15V5h10" />
+  </Icon>
+)
+export const FrameLeftIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M10 6l-6 6 6 6M4 12h16" />
+  </Icon>
+)
+export const FrameRightIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M14 6l6 6-6 6M20 12H4" />
+  </Icon>
+)
