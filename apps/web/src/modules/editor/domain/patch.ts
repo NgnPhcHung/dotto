@@ -1,10 +1,11 @@
 import type { Rgba } from './color.ts'
 import { inBounds, type Rect } from './geometry.ts'
-import type { Layer } from './layer.ts'
+import type { Cel } from './layer.ts'
 import { readPixel, TILE, tileIndexOf, writePixel } from './pixel-tiles.ts'
 
 export type Patch = {
   readonly layerId: string
+  readonly frame: number
   readonly indices: Uint32Array
   readonly before: Uint32Array
   readonly after: Uint32Array
@@ -64,12 +65,12 @@ const forEachChanged = (
   }
 }
 
-export const createPatchBuilder = (layer: Layer, width: number, height: number): PatchBuilder => {
+export const createPatchBuilder = (cel: Cel, width: number, height: number): PatchBuilder => {
   const chunks = new Map<number, Chunk>()
   return {
     set(x: number, y: number, c: Rgba): void {
       if (!inBounds(width, height, { x, y })) return
-      const key = tileIndexOf(layer.pixels, x, y)
+      const key = tileIndexOf(cel.pixels, x, y)
       let chunk = chunks.get(key)
       if (!chunk) {
         chunk = createChunk()
@@ -78,23 +79,24 @@ export const createPatchBuilder = (layer: Layer, width: number, height: number):
       const local = (y % TILE) * TILE + (x % TILE)
       if (chunk.seen[local] === 0) {
         chunk.seen[local] = 1
-        chunk.before[local] = readPixel(layer.pixels, x, y)
+        chunk.before[local] = readPixel(cel.pixels, x, y)
       }
       chunk.after[local] = c
     },
     build(): Patch {
       let count = 0
-      forEachChanged(chunks, layer.pixels, () => {
+      forEachChanged(chunks, cel.pixels, () => {
         count++
       })
       const patch = {
-        layerId: layer.id,
+        layerId: cel.layerId,
+        frame: cel.frame,
         indices: new Uint32Array(count),
         before: new Uint32Array(count),
         after: new Uint32Array(count),
       }
       let n = 0
-      forEachChanged(chunks, layer.pixels, (index, chunk, local) => {
+      forEachChanged(chunks, cel.pixels, (index, chunk, local) => {
         patch.indices[n] = index
         patch.before[n] = chunk.before[local] ?? 0
         patch.after[n] = chunk.after[local] ?? 0
@@ -106,10 +108,11 @@ export const createPatchBuilder = (layer: Layer, width: number, height: number):
   }
 }
 
-export const applyPatch = (layer: Layer, patch: Patch, direction: 'forward' | 'backward'): void => {
-  if (patch.layerId !== layer.id) throw new Error('patch layer mismatch')
+export const applyPatch = (cel: Cel, patch: Patch, direction: 'forward' | 'backward'): void => {
+  if (patch.layerId !== cel.layerId) throw new Error('patch layer mismatch')
+  if (patch.frame !== cel.frame) throw new Error('patch frame mismatch')
   const values = direction === 'forward' ? patch.after : patch.before
-  const { pixels } = layer
+  const { pixels } = cel
   patch.indices.forEach((index, n) => {
     const x = index % pixels.width
     writePixel(pixels, x, (index - x) / pixels.width, values[n] ?? 0)

@@ -1,5 +1,5 @@
 import type { DocumentStore } from '../../editor/editor.public.ts'
-import { parseDocumentText, toDocumentV1 } from '../application/document.mapper.ts'
+import { parseDocumentText, toDocumentV2 } from '../application/document.mapper.ts'
 
 const STORE = 'documents'
 const KEY = 'autosave'
@@ -42,7 +42,7 @@ export const createIndexedDbStore = (dbName = 'pixel-drawer'): DocumentStore => 
 
   let chain: Promise<unknown> = Promise.resolve()
   const write = async (doc: Parameters<DocumentStore['save']>[0]) => {
-    const text = JSON.stringify(await toDocumentV1(doc))
+    const text = JSON.stringify(await toDocumentV2(doc))
     const tx = (await open()).transaction(STORE, 'readwrite')
     tx.objectStore(STORE).put(text, KEY)
     await done(tx)

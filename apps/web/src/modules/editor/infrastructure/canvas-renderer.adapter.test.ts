@@ -2,15 +2,18 @@
 import 'vitest-canvas-mock'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { compositeLayers } from '../domain/composite.ts'
-import { createLayer } from '../domain/layer.ts'
+import { celOf, createLayer } from '../domain/layer.ts'
 import { writePixel } from '../domain/pixel-tiles.ts'
 import { chunkRect, createCanvasRenderer } from './canvas-renderer.adapter.ts'
+
+const V0 = { frame: 0, onion: false }
 
 const doc = {
   width: 16,
   height: 16,
   layers: [createLayer('a', 'A', 16, 16)],
   palette: [],
+  fps: 12,
   modifiedAt: '2026-01-01T00:00:00.000Z',
 }
 
@@ -27,8 +30,8 @@ describe('canvas renderer', () => {
   it('puts the dirty rect size and disables smoothing', () => {
     const spy = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer, ctx } = setup()
-    renderer.render(doc, 'all')
-    renderer.render(doc, { x: 2, y: 3, w: 4, h: 5 })
+    renderer.render(doc, 'all', V0)
+    renderer.render(doc, { x: 2, y: 3, w: 4, h: 5 }, V0)
     const img = spy.mock.calls.at(-1)?.[0]
     expect([img?.width, img?.height]).toEqual([4, 5])
     expect(ctx.imageSmoothingEnabled).toBe(false)
@@ -38,7 +41,7 @@ describe('canvas renderer', () => {
   it('fills the checkerboard with a pattern, few fillRect calls', () => {
     const big = { ...doc, width: 256, height: 256, layers: [createLayer('a', 'A', 256, 256)] }
     const { renderer, ctx } = setup()
-    renderer.render(big, 'all')
+    renderer.render(big, 'all', V0)
     const fill = vi.spyOn(ctx, 'fillRect')
     renderer.setCamera({ zoom: 64, panX: 0, panY: 0 })
     expect(fill.mock.calls.length).toBeLessThan(5)
@@ -47,7 +50,7 @@ describe('canvas renderer', () => {
   it('keeps the transform after setCamera calls', () => {
     const { renderer, ctx } = setup()
     const { a, b, c, d, e, f } = ctx.getTransform()
-    renderer.render(doc, 'all')
+    renderer.render(doc, 'all', V0)
     renderer.setCamera({ zoom: 4, panX: 10, panY: 20 })
     renderer.setCamera({ zoom: 8, panX: 5, panY: 7 })
     expect(ctx.getTransform()).toMatchObject({ a, b, c, d, e, f })
@@ -59,7 +62,7 @@ describe('canvas renderer', () => {
     vi.spyOn(ctx, 'fillRect').mockImplementation(() => {
       styles.push(ctx.fillStyle)
     })
-    renderer.render(doc, 'all')
+    renderer.render(doc, 'all', V0)
     expect(styles.length).toBeGreaterThan(0)
     expect(styles.every((s) => s instanceof CanvasPattern)).toBe(true)
   })
@@ -67,9 +70,9 @@ describe('canvas renderer', () => {
   it('repaints fully when the doc size changes', () => {
     const spy = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
-    renderer.render(doc, 'all')
+    renderer.render(doc, 'all', V0)
     const big = { ...doc, width: 32, height: 32, layers: [createLayer('a', 'A', 32, 32)] }
-    renderer.render(big, { x: 2, y: 3, w: 4, h: 5 })
+    renderer.render(big, { x: 2, y: 3, w: 4, h: 5 }, V0)
     const img = spy.mock.calls.at(-1)?.[0]
     expect([img?.width, img?.height]).toEqual([32, 32])
     spy.mockRestore()
@@ -77,7 +80,7 @@ describe('canvas renderer', () => {
 
   it('draws grid only at zoom >= 8', () => {
     const { renderer, ctx } = setup()
-    renderer.render(doc, 'all')
+    renderer.render(doc, 'all', V0)
     const stroke = vi.spyOn(ctx, 'stroke')
     renderer.setCamera({ zoom: 4, panX: 0, panY: 0 })
     expect(stroke).not.toHaveBeenCalled()
@@ -88,10 +91,45 @@ describe('canvas renderer', () => {
   it('draws only grid lines inside the viewport on a 2000x2000 doc', () => {
     const big = { ...doc, width: 2000, height: 2000, layers: [createLayer('a', 'A', 2000, 2000)] }
     const { renderer, ctx } = setup()
-    renderer.render(big, 'all')
+    renderer.render(big, 'all', V0)
     const move = vi.spyOn(ctx, 'moveTo')
     renderer.setCamera({ zoom: 8, panX: 0, panY: 0 })
     expect(move.mock.calls.length).toBeLessThan(100)
+  })
+})
+
+describe('frame view', () => {
+  const twoFrames = () => {
+    const layer = createLayer('a', 'A', 16, 16, 2)
+    writePixel(celOf(layer, 0).pixels, 1, 1, 0xff0000ff)
+    writePixel(celOf(layer, 1).pixels, 2, 2, 0x00ff00ff)
+    return { ...doc, layers: [layer] }
+  }
+  const lastPut = () => {
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    return () => put.mock.calls.at(-1)?.[0].data
+  }
+  const alphaAt = (data: Uint8ClampedArray | undefined, x: number, y: number) =>
+    data?.[(y * 16 + x) * 4 + 3]
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('draws frame 1 pixel and not frame 0 pixel', () => {
+    const data = lastPut()
+    const { renderer } = setup()
+    renderer.render(twoFrames(), 'all', { frame: 1, onion: false })
+    expect(alphaAt(data(), 2, 2)).toBe(255)
+    expect(alphaAt(data(), 1, 1)).toBe(0)
+  })
+
+  it('onion shows a faded neighbour where the active frame is empty', () => {
+    const data = lastPut()
+    const { renderer } = setup()
+    renderer.render(twoFrames(), 'all', { frame: 1, onion: true })
+    const faded = alphaAt(data(), 1, 1) ?? 0
+    expect(faded).toBeGreaterThan(0)
+    expect(faded).toBeLessThan(255)
+    expect(alphaAt(data(), 2, 2)).toBe(255)
   })
 })
 
@@ -157,14 +195,16 @@ describe('reveal', () => {
     vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData').mockReturnValue(known)
     const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
-    renderer.render(doc, 'all')
+    renderer.render(doc, 'all', V0)
     renderer.reveal(
       doc,
       Uint32Array.from({ length: 200 }, (_, i) => i),
+      V0,
     )
     renderer.reveal(
       doc,
       Uint32Array.from({ length: 100 }, (_, i) => i),
+      V0,
     )
     step()
     const data = put.mock.calls.at(-1)?.[0].data
@@ -176,11 +216,12 @@ describe('reveal', () => {
     const big = sized(512, 512)
     const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
-    renderer.render(big, 'all')
+    renderer.render(big, 'all', V0)
     put.mockClear()
     renderer.reveal(
       big,
       Uint32Array.from({ length: 512 * 512 }, (_, i) => i),
+      V0,
     )
     let frames = 0
     while (step()) frames++
@@ -194,9 +235,9 @@ describe('reveal', () => {
     const d = sized(200, 200)
     const get = vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData')
     const { renderer } = setup()
-    renderer.render(d, 'all')
+    renderer.render(d, 'all', V0)
     get.mockClear()
-    renderer.reveal(d, Uint32Array.of(0, 70, 64 * 200 + 1))
+    renderer.reveal(d, Uint32Array.of(0, 70, 64 * 200 + 1), V0)
     step()
     expect(get.mock.calls).toEqual([
       [0, 0, 64, 64],
@@ -213,13 +254,13 @@ describe('reveal', () => {
     vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData').mockReturnValue(known)
     const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
-    renderer.render(d, 'all')
-    renderer.reveal(d, Uint32Array.of(17))
+    renderer.render(d, 'all', V0)
+    renderer.reveal(d, Uint32Array.of(17), V0)
     step()
     const data = put.mock.calls.at(-1)?.[0].data
     const expected = new Uint8ClampedArray(16 * 16 * 4).fill(9)
     expected.set(
-      compositeLayers(d, { x: 0, y: 0, w: 16, h: 16 }).subarray(17 * 4, 17 * 4 + 4),
+      compositeLayers(d, V0, { x: 0, y: 0, w: 16, h: 16 }).subarray(17 * 4, 17 * 4 + 4),
       17 * 4,
     )
     expect(data).toEqual(expected)
@@ -228,9 +269,9 @@ describe('reveal', () => {
   it('cancels the pending frame on render all', () => {
     stubFrames()
     const { renderer } = setup()
-    renderer.render(doc, 'all')
-    renderer.reveal(doc, Uint32Array.of(1, 2, 3))
-    renderer.render(doc, 'all')
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, Uint32Array.of(1, 2, 3), V0)
+    renderer.render(doc, 'all', V0)
     expect(callbacks.size).toBe(0)
   })
 
@@ -238,8 +279,8 @@ describe('reveal', () => {
     stubFrames()
     const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
-    renderer.render(doc, 'all')
-    renderer.reveal(sized(32, 32), Uint32Array.of(1))
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(sized(32, 32), Uint32Array.of(1), V0)
     expect(callbacks.size).toBe(0)
     expect(put.mock.calls.at(-1)?.[0].width).toBe(32)
   })
@@ -247,8 +288,8 @@ describe('reveal', () => {
   it('cancels the pending frame on dispose', () => {
     stubFrames()
     const { renderer } = setup()
-    renderer.render(doc, 'all')
-    renderer.reveal(doc, Uint32Array.of(1))
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, Uint32Array.of(1), V0)
     renderer.dispose()
     expect(callbacks.size).toBe(0)
   })
@@ -258,8 +299,8 @@ describe('reveal', () => {
     const d = sized(200, 200)
     const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
-    renderer.render(d, 'all')
-    renderer.reveal(d, Uint32Array.of(1, 2, 3))
+    renderer.render(d, 'all', V0)
+    renderer.reveal(d, Uint32Array.of(1, 2, 3), V0)
     put.mockClear()
     clock = 5000
     step()
@@ -272,11 +313,11 @@ describe('reveal', () => {
     const d = sized(200, 200)
     const get = vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData')
     const { renderer } = setup()
-    renderer.render(d, 'all')
+    renderer.render(d, 'all', V0)
     get.mockClear()
-    renderer.reveal(d, Uint32Array.of(0))
-    renderer.reveal(d, new Uint32Array(0))
-    renderer.reveal(d, Uint32Array.of(64 * 200 + 1))
+    renderer.reveal(d, Uint32Array.of(0), V0)
+    renderer.reveal(d, new Uint32Array(0), V0)
+    renderer.reveal(d, Uint32Array.of(64 * 200 + 1), V0)
     while (step());
     expect(get.mock.calls).toContainEqual([0, 64, 64, 64])
   })
@@ -285,10 +326,10 @@ describe('reveal', () => {
     stubFrames()
     const get = vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData')
     const { renderer } = setup()
-    renderer.render(doc, 'all')
+    renderer.render(doc, 'all', V0)
     get.mockClear()
-    renderer.reveal(doc, Uint32Array.of(0, 1, 2))
-    renderer.render(doc, { x: 5, y: 5, w: 1, h: 1 })
+    renderer.reveal(doc, Uint32Array.of(0, 1, 2), V0)
+    renderer.render(doc, { x: 5, y: 5, w: 1, h: 1 }, V0)
     expect(callbacks.size).toBe(1)
     step()
     expect(get).toHaveBeenCalled()
@@ -297,17 +338,30 @@ describe('reveal', () => {
   it('copies the revealed pixel into a partial edge tile', () => {
     stubFrames()
     const layer = createLayer('a', 'A', 100, 90)
-    writePixel(layer.pixels, 70, 66, 0x112233ff)
+    writePixel(celOf(layer, 0).pixels, 70, 66, 0x112233ff)
     const d = { ...sized(100, 90), layers: [layer] }
     const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
-    renderer.render(d, 'all')
-    renderer.reveal(d, Uint32Array.of(66 * 100 + 70))
+    renderer.render(d, 'all', V0)
+    renderer.reveal(d, Uint32Array.of(66 * 100 + 70), V0)
     put.mockClear()
     step()
     const [img, x, y] = put.mock.calls.at(-1) ?? []
     expect([x, y]).toEqual([64, 64])
     const o = (2 * 36 + 6) * 4
     expect(Array.from(img?.data.subarray(o, o + 4) ?? [])).toEqual([0x11, 0x22, 0x33, 0xff])
+  })
+
+  it('composites from the view it was given', () => {
+    stubFrames()
+    const layer = createLayer('a', 'A', 16, 16, 2)
+    writePixel(celOf(layer, 1).pixels, 2, 2, 0x00ff00ff)
+    const d = { ...doc, layers: [layer] }
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const { renderer } = setup()
+    renderer.render(d, 'all', V0)
+    renderer.reveal(d, Uint32Array.of(2 * 16 + 2), { frame: 1, onion: false })
+    step()
+    expect(put.mock.calls.at(-1)?.[0].data[(2 * 16 + 2) * 4 + 3]).toBe(255)
   })
 })

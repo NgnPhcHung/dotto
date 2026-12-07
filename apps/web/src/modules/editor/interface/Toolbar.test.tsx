@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exportDocumentFile } from '../../document/document.public.ts'
-import { exportPngFile } from '../../export/export.public.ts'
+import { exportPngFile, exportSpriteSheetFile } from '../../export/export.public.ts'
 import { createEditorService } from '../application/editor.service.ts'
 import { EditorProvider } from './EditorContext.tsx'
 import { Toolbar } from './Toolbar.tsx'
@@ -16,6 +16,7 @@ vi.mock('../../document/document.public.ts', () => ({
 vi.mock('../../export/export.public.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../export/export.public.ts')>()),
   exportPngFile: vi.fn(),
+  exportSpriteSheetFile: vi.fn(),
 }))
 
 const setup = (width = 32, height = 32) => {
@@ -189,5 +190,57 @@ describe('Toolbar', () => {
     await screen.findByRole('alert')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('steps frames with . and , and wraps both ways', () => {
+    const service = setup()
+    act(() => {
+      service.addFrame()
+      service.addFrame()
+    })
+    expect(service.getSnapshot().activeFrame).toBe(2)
+    fireEvent.keyDown(window, { key: '.' })
+    expect(service.getSnapshot().activeFrame).toBe(0)
+    fireEvent.keyDown(window, { key: ',' })
+    expect(service.getSnapshot().activeFrame).toBe(2)
+    fireEvent.keyDown(window, { key: ',' })
+    expect(service.getSnapshot().activeFrame).toBe(1)
+    fireEvent.keyDown(window, { key: '.' })
+    expect(service.getSnapshot().activeFrame).toBe(2)
+  })
+
+  it('ignores . while typing in an input and with Ctrl', () => {
+    const service = setup()
+    act(() => {
+      service.addFrame()
+    })
+    const input = document.body.appendChild(document.createElement('input'))
+    fireEvent.keyDown(input, { key: '.' })
+    input.remove()
+    fireEvent.keyDown(window, { key: '.', ctrlKey: true })
+    expect(service.getSnapshot().activeFrame).toBe(1)
+  })
+
+  it('exports the active frame as PNG', () => {
+    const service = setup()
+    act(() => {
+      service.addFrame()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }))
+    expect(vi.mocked(exportPngFile).mock.calls.at(-1)?.[2]).toBe(1)
+  })
+
+  it('exports the sheet with the chosen scale', () => {
+    setup()
+    fireEvent.change(screen.getByLabelText('Scale'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Export sheet' }))
+    expect(vi.mocked(exportSpriteSheetFile).mock.calls.at(-1)?.[1]).toBe(2)
+  })
+
+  it('shows the sheet size error as is', async () => {
+    vi.mocked(exportSpriteSheetFile).mockResolvedValueOnce({ ok: false, error: 'Sheet too big.' })
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Export sheet' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Sheet too big.'))
   })
 })

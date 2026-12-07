@@ -6,7 +6,7 @@ import { createIndexedDbStore } from './indexeddb-store.adapter.ts'
 
 const gate = vi.hoisted(() => ({
   parse: Promise.resolve(),
-  toV1: Promise.resolve(),
+  toV2: Promise.resolve(),
   failNext: false,
 }))
 
@@ -18,15 +18,15 @@ vi.mock('../application/document.mapper.ts', async (importOriginal) => {
       await gate.parse
       return real.parseDocumentText(text)
     },
-    toDocumentV1: async (d: Parameters<typeof real.toDocumentV1>[0]) => {
+    toDocumentV2: async (d: Parameters<typeof real.toDocumentV2>[0]) => {
       if (gate.failNext) {
         gate.failNext = false
         throw new Error('boom')
       }
-      const wait = gate.toV1
-      gate.toV1 = Promise.resolve()
+      const wait = gate.toV2
+      gate.toV2 = Promise.resolve()
       await wait
-      return real.toDocumentV1(d)
+      return real.toDocumentV2(d)
     },
   }
 })
@@ -36,14 +36,17 @@ const doc: EditorDocument = {
   height: 16,
   modifiedAt: '2026-11-28T10:00:00.000Z',
   palette: ['#ff0000ff', '#00ff0080'],
+  fps: 12,
   layers: ['a', 'b'].map((id, i) => ({
     id,
     name: `Layer ${id}`,
     visible: true,
-    pixels: fromDense(
-      Uint8Array.from({ length: 1024 }, (_, k) => (k * 7 + i * 31) % 256),
-      16,
-      16,
+    cels: [0, 1].map((f) =>
+      fromDense(
+        Uint8Array.from({ length: 1024 }, (_, k) => (k * 7 + i * 31 + f * 13) % 256),
+        16,
+        16,
+      ),
     ),
   })),
 }
@@ -78,9 +81,10 @@ describe('indexeddb store', () => {
     expect(res.document.width).toBe(16)
     expect(res.document.height).toBe(16)
     expect(res.document.palette).toEqual(doc.palette)
+    expect(res.document.fps).toBe(12)
     expect(res.document.layers.map((l) => l.name)).toEqual(['Layer a', 'Layer b'])
     res.document.layers.forEach((l, i) => {
-      expect(l.pixels).toEqual(doc.layers[i]?.pixels)
+      expect(l.cels).toEqual(doc.layers[i]?.cels)
     })
   })
 
@@ -144,7 +148,7 @@ describe('indexeddb store', () => {
     const store = createIndexedDbStore('t-order')
     const newer = { ...doc, palette: ['#0000ffff'] }
     let release = () => {}
-    gate.toV1 = new Promise<void>((resolve) => {
+    gate.toV2 = new Promise<void>((resolve) => {
       release = resolve
     })
     const first = store.save(doc)
