@@ -2,7 +2,7 @@
 
 A free pixel art editor in your browser, where your AI can draw with you.
 
-Live site: https://pixeldrawer-e2ke.vercel.app
+Live site: https://pixel-draw.phuchung.hair
 
 ## The idea
 
