@@ -1,4 +1,8 @@
-export { handleBridgeRequest } from './application/mcp-handlers.ts'
+export {
+  type ConfirmNewDocument,
+  handleBridgeRequest,
+  type NewDocumentAnswer,
+} from './application/mcp-handlers.ts'
 export { createRelayBridge, loadRelayToken } from './infrastructure/relay-bridge.adapter.ts'
 export {
   type BridgeStatus,

@@ -1,15 +1,19 @@
+import type { BridgeResponse } from '@pixel-drawer/contract'
 import { type JSX, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { env } from '../../../env.ts'
 import { type EditorService, useEditorService } from '../../editor/editor.public.ts'
 import {
   type BridgeStatus,
+  type ConfirmNewDocument,
   createRelayBridge,
   createWsBridge,
   handleBridgeRequest,
   loadRelayToken,
   type WsBridge,
 } from '../mcp.public.ts'
+import { ConfirmNewDocumentDialog } from './ConfirmNewDocumentDialog.tsx'
 import { HelpDialog } from './HelpDialog.tsx'
+import { useNewDocumentConfirm } from './use-new-document-confirm.ts'
 import './connect-ai.css'
 
 type Mode = 'relay' | 'local'
@@ -42,6 +46,9 @@ const COPY_COMMAND_LABELS: Record<CopyState, string> = {
 const CLIENTS: readonly Client[] = ['app', 'code']
 const CLIENT_LABELS: Record<Client, string> = { app: 'Claude app', code: 'Claude Code' }
 
+// Relay stays 'connecting' while it already answers calls, so both count as live.
+const isLive = (status: BridgeStatus): boolean => status === 'connecting' || status === 'connected'
+
 // -- Draw mode --
 
 const loadDrawMode = (): DrawMode => {
@@ -69,8 +76,10 @@ const createBridge = (
   service: EditorService,
   token: string,
   isRealtime: () => boolean,
+  confirmNewDocument: ConfirmNewDocument,
 ): WsBridge => {
-  const onMessage = (raw: unknown) => handleBridgeRequest(service, raw, { reveal: isRealtime() })
+  const onMessage = (raw: unknown): Promise<BridgeResponse> =>
+    handleBridgeRequest(service, raw, { reveal: isRealtime(), confirmNewDocument })
 
   return mode === 'relay'
     ? createRelayBridge({ token, onMessage })
@@ -247,20 +256,26 @@ export function ConnectAiButton(): JSX.Element {
   const [helpOpen, setHelpOpen] = useState(false)
   const [drawMode, setDrawMode] = useState<DrawMode>(loadDrawMode)
   const drawModeRef = useRef(drawMode)
+  const { pending, confirm, dismiss } = useNewDocumentConfirm()
 
   useEffect(() => {
-    const bridge = createBridge(mode, service, token, () => drawModeRef.current === 'realtime')
+    const isRealtime = (): boolean => drawModeRef.current === 'realtime'
+    const bridge = createBridge(mode, service, token, isRealtime, confirm)
     bridgeRef.current = bridge
-    const unsubscribe = bridge.subscribe(setStatus)
+    // A dropped or closed bridge cannot carry the answer: the confirm closes as a failure.
+    const unsubscribe = bridge.subscribe((next) => {
+      setStatus(next)
+      if (!isLive(next)) dismiss()
+    })
     setStatus(bridge.getStatus())
     return () => {
       bridge.disconnect()
       unsubscribe()
       bridgeRef.current = null
     }
-  }, [mode, service, token])
+  }, [mode, service, token, confirm, dismiss])
 
-  const live = status === 'connecting' || status === 'connected'
+  const live = isLive(status)
   const relayLabels: Partial<Record<BridgeStatus, string>> = {
     error: RELAY_ERROR_LABEL,
     connecting: RELAY_WAITING_LABEL,
@@ -343,6 +358,13 @@ export function ConnectAiButton(): JSX.Element {
             <p>Blast shows the result at once. Realtime shows each pixel as the AI paints it.</p>
           </fieldset>
         </HelpDialog>
+      )}
+      {pending && (
+        <ConfirmNewDocumentDialog
+          size={pending.size}
+          onReplace={() => pending.answer('replace')}
+          onCancel={() => pending.answer('cancel')}
+        />
       )}
     </section>
   )

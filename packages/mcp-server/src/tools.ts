@@ -2,12 +2,23 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import {
   CallToolRequestSchema,
   type CallToolResult,
+  ErrorCode,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   ListToolsRequestSchema,
+  McpError,
 } from '@modelcontextprotocol/sdk/types.js'
 import {
   ApplyOpsArgsSchema,
+  EmptyArgsSchema,
+  MoveFrameArgsSchema,
+  NewDocumentArgsSchema,
   type OpError,
   RegionArgsSchema,
+  SetActiveFrameArgsSchema,
+  SetFpsArgsSchema,
+  SetOnionSkinArgsSchema,
+  SetPlayingArgsSchema,
   TOOL_NAMES,
   type ToolName,
   toolDefinitions,
@@ -17,11 +28,23 @@ import type { Bridge } from './bridge.ts'
 
 type ToolBridge = Pick<Bridge, 'call'>
 
+// Frame actions take no input: {} or nothing is accepted, any key is an error, nothing is relayed.
+const NO_ARGS = EmptyArgsSchema.optional().transform(() => undefined)
+
 // get_document_info takes no input: whatever the client sends is dropped, not relayed.
 const ARGS_SCHEMA_BY_TOOL = {
   get_document_info: z.unknown().transform(() => undefined),
   get_region: RegionArgsSchema,
   apply_ops: ApplyOpsArgsSchema,
+  new_document: NewDocumentArgsSchema,
+  add_frame: NO_ARGS,
+  duplicate_frame: NO_ARGS,
+  delete_frame: NO_ARGS,
+  move_frame: MoveFrameArgsSchema,
+  set_active_frame: SetActiveFrameArgsSchema,
+  set_fps: SetFpsArgsSchema,
+  set_onion_skin: SetOnionSkinArgsSchema,
+  set_playing: SetPlayingArgsSchema,
 } as const satisfies Record<ToolName, z.ZodType>
 
 const isToolName = (name: string): name is ToolName => TOOL_NAMES.some((tool) => tool === name)
@@ -59,16 +82,32 @@ export async function handleCallTool(
   return response.ok ? textResult(response.result, false) : textResult(response.errors, true)
 }
 
+const DRAW_PROMPT = { name: 'draw', description: 'Draw something in Pixel Drawer' }
+
+const DRAW_PROMPT_TEXT =
+  'For this drawing request, use only the pixel-drawer tools. Call get_document_info first. If I have not said what to draw yet, ask me.'
+
 export function createMcpServer(bridge: ToolBridge): Server {
   const server = new Server(
     { name: 'pixel-drawer', version: '0.1.0' },
-    { capabilities: { tools: {} } },
+    { capabilities: { tools: {}, prompts: {} } },
   )
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolDefinitions() }))
   server.setRequestHandler(CallToolRequestSchema, (request) =>
     handleCallTool(bridge, request.params.name, request.params.arguments),
   )
+
+  server.setRequestHandler(ListPromptsRequestSchema, () => ({ prompts: [DRAW_PROMPT] }))
+  server.setRequestHandler(GetPromptRequestSchema, (request) => {
+    if (request.params.name !== DRAW_PROMPT.name) {
+      throw new McpError(ErrorCode.InvalidParams, `Unknown prompt: ${request.params.name}`)
+    }
+
+    return {
+      messages: [{ role: 'user', content: { type: 'text', text: DRAW_PROMPT_TEXT } }],
+    }
+  })
 
   return server
 }

@@ -16,7 +16,7 @@ export type BridgeSocketConstructor = new (url: string) => BridgeSocket
 
 export type WsBridgeOptions = {
   url: string
-  onMessage(raw: unknown): BridgeResponse
+  onMessage(raw: unknown): BridgeResponse | Promise<BridgeResponse>
   WebSocketImpl?: BridgeSocketConstructor
 }
 
@@ -73,10 +73,12 @@ export const createWsBridge = ({
     socket = null
   }
 
-  const handleMessage = (current: BridgeSocket, event: MessageEvent): void => {
+  // A reply can wait for the user (new_document); it goes out only on the socket that is still open.
+  const handleMessage = async (current: BridgeSocket, event: MessageEvent): Promise<void> => {
     const raw = readMessage(event.data)
     if (raw === undefined) return
-    current.send(JSON.stringify(onMessage(raw)))
+    const response = await onMessage(raw)
+    if (socket === current) current.send(JSON.stringify(response))
   }
 
   const handleClose = (event: CloseEvent): void => {
@@ -111,7 +113,11 @@ export const createWsBridge = ({
       hadError = true
     }
     next.onclose = handleClose
-    next.onmessage = (event) => handleMessage(next, event)
+    next.onmessage = (event) => {
+      handleMessage(next, event).catch(() => {
+        // No reply can be sent: the server times the call out and tells the AI.
+      })
+    }
     setStatus('connecting')
   }
 

@@ -48,6 +48,15 @@ describe('ApplyOpsArgsSchema', () => {
   it('accepts one pixels op', () => {
     expect(ApplyOpsArgsSchema.safeParse({ ops: [pixels(40_000)] }).success).toBe(true)
   })
+  it('accepts frame 1 to 64 and rejects 0 and 65', () => {
+    expect(ApplyOpsArgsSchema.safeParse({ ops: [fill], frame: 1 }).success).toBe(true)
+    expect(ApplyOpsArgsSchema.safeParse({ ops: [fill], frame: 64 }).success).toBe(true)
+    for (const frame of [0, 65]) {
+      const r = ApplyOpsArgsSchema.safeParse({ ops: [fill], frame })
+      expect(r.success).toBe(false)
+      expect(r.error?.issues[0]?.path).toEqual(['frame'])
+    }
+  })
 })
 
 describe('RegionArgsSchema', () => {
@@ -57,6 +66,13 @@ describe('RegionArgsSchema', () => {
     const bad = RegionArgsSchema.safeParse({ ...r, w: 65 })
     expect(bad.success).toBe(false)
     expect(bad.error?.issues[0]?.path).toEqual(['w'])
+  })
+  it('takes an optional 1-based frame', () => {
+    const r = { layer: 'a', x: 0, y: 0, w: 1, h: 1 }
+    expect(RegionArgsSchema.safeParse({ ...r, frame: 3 }).success).toBe(true)
+    const bad = RegionArgsSchema.safeParse({ ...r, frame: 0 })
+    expect(bad.success).toBe(false)
+    expect(bad.error?.issues[0]?.path).toEqual(['frame'])
   })
 })
 

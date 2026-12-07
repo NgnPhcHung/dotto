@@ -9,6 +9,7 @@ type FakeSocket = {
   onopen: (() => void) | null
   onclose: ((e: { code: number }) => void) | null
   onmessage: ((e: { data: string }) => void) | null
+  send: ReturnType<typeof vi.fn>
   close: ReturnType<typeof vi.fn>
 }
 const sockets: FakeSocket[] = []
@@ -62,6 +63,7 @@ const isChecked = (name: string): boolean => {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   localStorage.clear()
   sockets.length = 0
@@ -428,4 +430,201 @@ describe('ConnectAiButton', () => {
       expect(service.getSnapshot().reveal !== undefined).toBe(isRevealed)
     },
   )
+})
+
+// -- AI new_document confirm --
+
+/** Local helper connected and help closed, so the confirm is the only dialog. */
+const connectLocalHelper = (): FakeSocket => {
+  useLocalHelper()
+  act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  const socket = sockets[0]
+  if (!socket) throw new Error('no socket was created')
+  act(() => socket.onopen?.())
+
+  return socket
+}
+
+const askNewDocument = (socket: FakeSocket, id: string): void =>
+  act(() =>
+    socket.onmessage?.({
+      data: JSON.stringify({ id, tool: 'new_document', args: { width: 16, height: 4 } }),
+    }),
+  )
+
+const repliesOf = (socket: FakeSocket): Array<unknown> =>
+  socket.send.mock.calls.map(([text]) => JSON.parse(String(text)))
+
+const confirmDialog = (): HTMLElement =>
+  screen.getByRole('alertdialog', { name: 'New drawing from AI' })
+
+const refusal = (id: string, message: string): unknown => ({
+  id,
+  ok: false,
+  errors: [{ path: '', message }],
+})
+
+const CANCEL_MESSAGE = 'The user did not allow the new drawing. Nothing changed.'
+
+describe('ConnectAiButton: AI new_document confirm', () => {
+  it('shows the asked size, says the drawing will be replaced and focuses Cancel', () => {
+    setup()
+    const socket = connectLocalHelper()
+
+    askNewDocument(socket, 'n1')
+
+    const dialog = confirmDialog()
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(within(dialog).getByText(/16 × 4 pixels/)).toBeTruthy()
+    expect(within(dialog).getByText(/current drawing will be replaced/)).toBeTruthy()
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(repliesOf(socket)).toEqual([])
+  })
+
+  it('Replace: creates the drawing with the asked size and answers ok', async () => {
+    const { service } = setup()
+    const socket = connectLocalHelper()
+    askNewDocument(socket, 'n1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+
+    await vi.waitFor(() =>
+      expect(repliesOf(socket)).toEqual([{ id: 'n1', ok: true, result: null }]),
+    )
+    expect(service.getDocumentInfo()).toMatchObject({ width: 16, height: 4 })
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('Cancel: keeps the drawing, answers an error and gives focus back', async () => {
+    const { service } = setup()
+    const socket = connectLocalHelper()
+    const before = service.getDocumentInfo().width
+    const focused = document.activeElement
+    askNewDocument(socket, 'n1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await vi.waitFor(() => expect(repliesOf(socket)).toEqual([refusal('n1', CANCEL_MESSAGE)]))
+    expect(service.getDocumentInfo().width).toBe(before)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(document.activeElement).toBe(focused)
+  })
+
+  it('Escape: cancels and does not reach the page shortcuts', async () => {
+    setup()
+    const socket = connectLocalHelper()
+    const onPageKey = vi.fn()
+    window.addEventListener('keydown', onPageKey)
+    askNewDocument(socket, 'n1')
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
+    window.removeEventListener('keydown', onPageKey)
+
+    await vi.waitFor(() => expect(repliesOf(socket)).toEqual([refusal('n1', CANCEL_MESSAGE)]))
+    expect(onPageKey).not.toHaveBeenCalled()
+  })
+
+  it('Escape works with the dialog element focused', async () => {
+    setup()
+    const socket = connectLocalHelper()
+    askNewDocument(socket, 'n1')
+    const dialog = screen.getByRole('alertdialog')
+    dialog.focus()
+    expect(document.activeElement).toBe(dialog)
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+
+    await vi.waitFor(() => expect(repliesOf(socket)).toEqual([refusal('n1', CANCEL_MESSAGE)]))
+  })
+
+  it('Shift+Tab and Tab from the dialog element land on Replace and Cancel', () => {
+    setup()
+    const socket = connectLocalHelper()
+    askNewDocument(socket, 'n1')
+    const dialog = screen.getByRole('alertdialog')
+
+    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
+    const afterShiftTab = document.activeElement
+    fireEvent.keyDown(dialog, { key: 'Tab' })
+
+    expect(afterShiftTab).toBe(screen.getByRole('button', { name: 'Replace' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+  })
+
+  it('Tab and Shift+Tab stay on the two buttons', () => {
+    setup()
+    const socket = connectLocalHelper()
+    askNewDocument(socket, 'n1')
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    const replace = screen.getByRole('button', { name: 'Replace' })
+
+    fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true })
+    const afterShiftTab = document.activeElement
+    fireEvent.keyDown(replace, { key: 'Tab' })
+
+    expect(afterShiftTab).toBe(replace)
+    expect(document.activeElement).toBe(cancel)
+  })
+
+  it('no answer in 15 seconds: closes itself, answers an error and keeps the drawing', async () => {
+    const { service } = setup()
+    const socket = connectLocalHelper()
+    const before = service.getDocumentInfo().width
+    vi.useFakeTimers()
+    askNewDocument(socket, 'n1')
+
+    act(() => vi.advanceTimersByTime(14_999))
+    const isOpenBefore = screen.queryByRole('alertdialog') !== null
+    act(() => vi.advanceTimersByTime(1))
+    vi.useRealTimers()
+
+    expect(isOpenBefore).toBe(true)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await vi.waitFor(() =>
+      expect(repliesOf(socket)).toEqual([
+        refusal('n1', 'The user did not answer in time. Nothing changed.'),
+      ]),
+    )
+    expect(service.getDocumentInfo().width).toBe(before)
+  })
+
+  it('Disconnect AI: closes the dialog and sends nothing on the closed socket', async () => {
+    const { service } = setup()
+    const socket = connectLocalHelper()
+    const before = service.getDocumentInfo().width
+    askNewDocument(socket, 'n1')
+
+    act(() => screen.getByRole('button', { name: 'Disconnect AI' }).click())
+    await act(async () => undefined)
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(repliesOf(socket)).toEqual([])
+    expect(service.getDocumentInfo().width).toBe(before)
+  })
+
+  it('the connection drops: closes the dialog', () => {
+    setup()
+    const socket = connectLocalHelper()
+    askNewDocument(socket, 'n1')
+
+    act(() => socket.onclose?.({ code: 1006 }))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('a second new_document while one is open: answers busy and keeps the first open', async () => {
+    setup()
+    const socket = connectLocalHelper()
+    askNewDocument(socket, 'n1')
+
+    askNewDocument(socket, 'n2')
+
+    await vi.waitFor(() =>
+      expect(repliesOf(socket)).toEqual([
+        refusal('n2', 'Another new_document call is still waiting for the user. Nothing changed.'),
+      ]),
+    )
+    expect(confirmDialog()).toBeTruthy()
+  })
 })

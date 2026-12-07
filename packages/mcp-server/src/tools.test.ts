@@ -73,6 +73,57 @@ describe('handleCallTool', () => {
     expect(bridge.call).toHaveBeenCalledWith('get_document_info', undefined)
   })
 
+  it.each([
+    ['new_document', { width: 64, height: 32 }],
+    ['move_frame', { direction: 'left' }],
+    ['set_active_frame', { frame: 3 }],
+    ['set_fps', { fps: 12 }],
+    ['set_onion_skin', { on: true }],
+    ['set_playing', { on: false }],
+    ['apply_ops', { ops: [VALID_OP], frame: 2 }],
+  ] as const)('given valid %s args, relays them unchanged', async (tool, args) => {
+    const bridge = stubBridge({ id: 'a', ok: true, result: null })
+
+    const result = await handleCallTool(bridge, tool, args)
+
+    expect(bridge.call).toHaveBeenCalledWith(tool, args)
+    expect(result).toEqual({ content: [{ type: 'text', text: 'null' }] })
+  })
+
+  it.each([
+    ['add_frame', {}],
+    ['duplicate_frame', undefined],
+    ['delete_frame', {}],
+  ] as const)('given %s with no input, relays the call without args', async (tool, args) => {
+    const bridge = stubBridge({ id: 'a', ok: true, result: null })
+
+    await handleCallTool(bridge, tool, args)
+
+    expect(bridge.call).toHaveBeenCalledWith(tool, undefined)
+  })
+
+  it.each([
+    ['add_frame', '', { frame: 2 }],
+    ['new_document', 'width', { width: 2001, height: 32 }],
+    ['set_active_frame', 'frame', { frame: 0 }],
+    ['set_fps', 'fps', { fps: 31 }],
+    ['move_frame', 'direction', { direction: 'up' }],
+    ['get_region', 'frame', { layer: 'l1', x: 0, y: 0, w: 1, h: 1, frame: 65 }],
+  ] as const)(
+    'given %s with bad args, returns isError at "%s" without calling the tab',
+    async (tool, path, args) => {
+      const bridge = stubBridge({ id: 'a', ok: true, result: null })
+
+      const result = await handleCallTool(bridge, tool, args)
+
+      expect(result).toMatchObject({
+        isError: true,
+        content: [{ type: 'text', text: expect.stringContaining(`"path":"${path}"`) }],
+      })
+      expect(bridge.call).not.toHaveBeenCalled()
+    },
+  )
+
   it('given the tab rejects the batch, returns isError with its errors as JSON text', async () => {
     const errors = [{ path: 'ops[0].layer', message: 'Unknown layer id' }]
     const bridge = stubBridge({ id: 'a', ok: false, errors })
@@ -97,6 +148,28 @@ describe('createMcpServer', () => {
     const { tools } = await client.listTools()
 
     expect(tools).toEqual(toolDefinitions())
+    await client.close()
+  })
+
+  it('lists the single draw prompt, returns its message and rejects other names', async () => {
+    const server = createMcpServer(stubBridge({ id: 'a', ok: true, result: null }))
+    const client = new Client({ name: 'test-client', version: '1.0.0' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+
+    const { prompts } = await client.listPrompts()
+    const { messages } = await client.getPrompt({ name: 'draw' })
+
+    expect(client.getServerCapabilities()).toHaveProperty('prompts')
+    expect(prompts).toEqual([{ name: 'draw', description: expect.any(String) }])
+    expect(messages).toEqual([
+      {
+        role: 'user',
+        content: { type: 'text', text: expect.stringContaining('get_document_info') },
+      },
+    ])
+    await expect(client.getPrompt({ name: 'erase' })).rejects.toThrow('Unknown prompt: erase')
     await client.close()
   })
 })

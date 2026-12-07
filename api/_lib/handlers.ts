@@ -1,8 +1,13 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { BridgeResponseSchema } from '@pixel-drawer/contract'
+import { type BridgeResponse, BridgeResponseSchema } from '@pixel-drawer/contract'
 import { createMcpServer } from '@pixel-drawer/mcp-server/tools'
 import { openRedis, replyKey, requestKey } from './redis.ts'
-import { createRelayBridge } from './relay-bridge.ts'
+import {
+  createRelayBridge,
+  failure,
+  readDeliverableRequest,
+  STALE_CALL_MESSAGE,
+} from './relay-bridge.ts'
 import { isRelayToken, notFound } from './relay-token.ts'
 
 const POLL_WAIT_SECONDS = 25
@@ -60,6 +65,16 @@ export const handleMcpOtherMethod = (): Response =>
 
 // -- Tab link: /api/relay/poll and /api/relay/reply --
 
+const storeReply = async (
+  redis: ReturnType<typeof openRedis>,
+  token: string,
+  reply: BridgeResponse,
+): Promise<void> => {
+  const key = replyKey(token, reply.id)
+
+  await Promise.all([redis.rpush(key, JSON.stringify(reply)), redis.expire(key, REPLY_TTL_SECONDS)])
+}
+
 /** Long poll: waits for the next tool call of this tab. 204 when none came in time. */
 export const handlePoll = async (request: Request): Promise<Response> => {
   const token = readQueryToken(request)
@@ -70,10 +85,19 @@ export const handlePoll = async (request: Request): Promise<Response> => {
 
   try {
     const popped = await redis.blpop(requestKey(token), POLL_WAIT_SECONDS)
+    if (popped === null) return new Response(null, { status: 204 })
 
-    return popped === null
-      ? new Response(null, { status: 204 })
-      : new Response(popped[1], { headers: { 'Content-Type': 'application/json' } })
+    const queued = readDeliverableRequest(popped[1], Date.now())
+
+    // Invalid: no trustworthy id, dropped without a reply.
+    if (queued.status === 'invalid') return new Response(null, { status: 204 })
+
+    if (queued.status === 'deliver') return Response.json(queued.request)
+
+    // Stale: tell the waiting call at once instead of letting it time out as "not connected".
+    await storeReply(redis, token, failure(queued.request.id, STALE_CALL_MESSAGE))
+
+    return new Response(null, { status: 204 })
   } finally {
     redis.disconnect()
   }
@@ -98,14 +122,10 @@ export const handleReply = async (request: Request): Promise<Response> => {
 
   if (!reply.success) return new Response('Invalid reply', { status: 400 })
 
-  const key = replyKey(token, reply.data.id)
   const redis = openRedis()
 
   try {
-    await Promise.all([
-      redis.rpush(key, JSON.stringify(reply.data)),
-      redis.expire(key, REPLY_TTL_SECONDS),
-    ])
+    await storeReply(redis, token, reply.data)
   } finally {
     redis.disconnect()
   }

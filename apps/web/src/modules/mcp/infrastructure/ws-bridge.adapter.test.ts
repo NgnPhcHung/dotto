@@ -4,6 +4,22 @@ import { type BridgeStatus, createWsBridge } from './ws-bridge.adapter.ts'
 
 const BRIDGE_URL = 'ws://127.0.0.1:7357'
 const RESPONSE: BridgeResponse = { id: 'r1', ok: true, result: { applied: 1 } }
+const REQUEST = { id: 'r1', tool: 'new_document', args: { width: 16, height: 16 } }
+
+const deferred = (): {
+  promise: Promise<BridgeResponse>
+  resolve: (value: BridgeResponse) => void
+} => {
+  let resolve: (value: BridgeResponse) => void = () => undefined
+  const promise = new Promise<BridgeResponse>((done) => {
+    resolve = done
+  })
+
+  return { promise, resolve }
+}
+
+// Lets every pending promise callback run, so a test can check that nothing was sent.
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve))
 
 // Every FakeSocket the bridge creates, in order; reset by each test.
 const sockets: Array<FakeSocket> = []
@@ -121,7 +137,7 @@ describe('createWsBridge', () => {
     expect(bridge.getStatus()).toBe('error')
   })
 
-  it('a valid request: sends the onMessage result back as JSON', () => {
+  it('a valid request: sends the onMessage result back as JSON', async () => {
     const { onMessage, socket } = setup()
     socket.open()
     const request = { id: 'r1', tool: 'apply_ops', args: { ops: [] } }
@@ -129,7 +145,67 @@ describe('createWsBridge', () => {
     socket.receive(JSON.stringify(request))
 
     expect(onMessage).toHaveBeenCalledWith(request)
-    expect(socket.sent.map((text) => JSON.parse(text))).toEqual([RESPONSE])
+    await vi.waitFor(() => expect(socket.sent.map((text) => JSON.parse(text))).toEqual([RESPONSE]))
+  })
+
+  it('a reply that waits for the user: is sent once it is ready', async () => {
+    sockets.length = 0
+    const reply = deferred()
+    const bridge = createWsBridge({
+      url: BRIDGE_URL,
+      onMessage: () => reply.promise,
+      WebSocketImpl: FakeSocket,
+    })
+    bridge.connect()
+    const socket = sockets[0]
+    socket?.open()
+
+    socket?.receive(JSON.stringify(REQUEST))
+    await flush()
+    const sentBefore = socket?.sent.length
+    reply.resolve(RESPONSE)
+    await flush()
+
+    expect(sentBefore).toBe(0)
+    expect(socket?.sent.map((text) => JSON.parse(text))).toEqual([RESPONSE])
+  })
+
+  it('a reply that is ready after a disconnect: is not sent, also not on a new socket', async () => {
+    sockets.length = 0
+    const reply = deferred()
+    const bridge = createWsBridge({
+      url: BRIDGE_URL,
+      onMessage: () => reply.promise,
+      WebSocketImpl: FakeSocket,
+    })
+    bridge.connect()
+    sockets[0]?.open()
+    sockets[0]?.receive(JSON.stringify(REQUEST))
+
+    bridge.disconnect()
+    bridge.connect()
+    sockets[1]?.open()
+    reply.resolve(RESPONSE)
+    await flush()
+
+    expect(sockets.map((socket) => socket.sent)).toEqual([[], []])
+  })
+
+  it('an onMessage that rejects: sends nothing and raises no unhandled rejection', async () => {
+    sockets.length = 0
+    const bridge = createWsBridge({
+      url: BRIDGE_URL,
+      onMessage: () => Promise.reject(new Error('editor bug')),
+      WebSocketImpl: FakeSocket,
+    })
+    bridge.connect()
+    sockets[0]?.open()
+
+    sockets[0]?.receive(JSON.stringify(REQUEST))
+    await flush()
+
+    expect(sockets[0]?.sent).toEqual([])
+    expect(bridge.getStatus()).toBe('connected')
   })
 
   it('a non-JSON, binary or oversized message: is ignored and nothing is sent', () => {

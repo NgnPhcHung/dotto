@@ -23,10 +23,30 @@ describe('bridge', () => {
     const errors = [{ path: 'ops[0]', message: 'bad' }]
     expect(BridgeResponseSchema.safeParse({ id: '1', ok: false, errors }).success).toBe(true)
   })
-  it('lists 3 tools in order with object schemas', () => {
+  it('lists 12 tools in order with object schemas', () => {
     const defs = toolDefinitions()
+    expect(defs).toHaveLength(12)
     expect(defs.map((d) => d.name)).toEqual([...TOOL_NAMES])
     for (const d of defs) expect(d.inputSchema).toMatchObject({ type: 'object' })
+  })
+  it('has no top-level oneOf or anyOf, which some MCP clients reject', () => {
+    for (const d of toolDefinitions()) {
+      expect(d.inputSchema).not.toHaveProperty('oneOf')
+      expect(d.inputSchema).not.toHaveProperty('anyOf')
+    }
+  })
+  it('makes frame optional on get_region and apply_ops', () => {
+    const byName = new Map(toolDefinitions().map((d) => [d.name, d.inputSchema]))
+    for (const name of ['get_region', 'apply_ops'] as const) {
+      expect(byName.get(name)).toMatchObject({ properties: { frame: { minimum: 1, maximum: 64 } } })
+      expect(byName.get(name)?.required).not.toContain('frame')
+    }
+  })
+  it('says new_document replaces the drawing and needs a confirm in the tab', () => {
+    const def = toolDefinitions().find((d) => d.name === 'new_document')
+    expect(def?.description).toContain('replaces the current drawing and its undo history')
+    expect(def?.description).toContain('confirm')
+    expect(def?.inputSchema).toMatchObject({ required: ['width', 'height'] })
   })
   it('has no root $ref and keeps the case-sensitive hex pattern', () => {
     const defs = toolDefinitions()
