@@ -39,31 +39,51 @@ Open the live site. Pick a tool and a color, and draw on the canvas. Use Save to
 
 1. Click Connect AI on the page. A help box opens with your private link.
 2. Click Copy link.
-3. On claude.ai, open Customize > Connectors and add a custom connector.
-4. Paste the link as the URL and save. You do this only once.
-5. Keep the Pixel Drawer tab open. Ask Claude to draw.
+3. Add the link to your Claude client: see the Claude app or Claude Code part below.
 
-The badge next to the button shows "Waiting for AI". It changes to "AI connected" after the first AI call.
+The badge next to the button shows "Waiting for AI". It changes to "AI connected" after the first AI call. Keep the Pixel Drawer tab open while Claude draws.
 
 The link is private. Anyone who has it can draw on your page.
 
-### Claude Code users
+#### Claude app (claude.ai or Claude Desktop)
 
-There are two ways.
+Works on every plan. The Free plan allows one custom connector.
 
-Hosted link. Copy your link from the app, then run:
+1. Open Customize > Connectors.
+2. Click + Add, then Add custom connector.
+3. Paste your link as the URL. If it asks for a sign-in method, choose No sign-in. Save.
+4. In a chat, click + > Connectors and turn Pixel Drawer on.
+5. Keep the Pixel Drawer tab open. Ask Claude to draw.
+
+You add the connector only once. It works on claude.ai and in the Claude desktop app. On Team or Enterprise, an Owner adds it in Organization settings > Connectors.
+
+#### Claude Code (CLI)
+
+Run this command with your link:
 
 ```
-claude mcp add --transport http pixel-drawer <your link>
+claude mcp add --transport http --scope user pixel-drawer <your link>
 ```
 
-Local helper. Run this inside the project folder:
+`--scope user` makes it work in all your projects. Without it, it works only in the current project.
+
+To check, run `claude mcp list`, or type `/mcp` in a session.
+
+To remove it, run:
+
+```
+claude mcp remove pixel-drawer
+```
+
+#### Local helper (advanced)
+
+You only need this if you do not want to use the hosted link. Run this inside the project folder:
 
 ```
 claude mcp add pixel-drawer -- pnpm -s --filter @pixel-drawer/mcp-server start
 ```
 
-The `-s` flag is needed because the pnpm banner breaks stdio. In the app, tick "Use the local helper app (Claude Code)" and click Connect AI. Your browser may ask to allow access to devices on your local network. Choose Allow.
+The `-s` flag is needed because the pnpm banner breaks stdio. In the app, tick "Use the local helper app instead (advanced)" and click Connect AI. Your browser may ask to allow access to devices on your local network. Choose Allow.
 
 If you use the helper with the hosted site, start the helper with `PIXEL_DRAWER_ORIGINS` set to the site address. By default it only accepts localhost.
 
