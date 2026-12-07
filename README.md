@@ -14,7 +14,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 
 - Drawing tools: pencil, eraser, line, rectangle, fill, and color picker.
 - Layers: add layers and rename them (up to 8 layers).
-- Color palette.
+- Color panel: a color picker, Hex and Alpha fields, your palette (starts with 8 colors, Clear to make your own) and the last 10 colors you used.
 - Undo and redo.
 - Save and open: save your drawing as a JSON file and open it again later.
 - Export to PNG with a scale option.
@@ -27,7 +27,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 
 ## What's new
 
-The current version is 1.4.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site.
+The current version is 1.6.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site.
 
 ## How to use
 

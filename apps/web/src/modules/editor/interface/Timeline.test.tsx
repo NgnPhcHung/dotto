@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import 'vitest-canvas-mock'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEditorService } from '../application/editor.service.ts'
@@ -34,8 +35,29 @@ const disabled = (name: string): boolean =>
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
   scrollIntoView.mockClear()
 })
+
+const PREVIEWS_KEY = 'pixel-drawer.frame-previews'
+
+const previewsButton = (): HTMLElement => screen.getByRole('button', { name: 'Previews' })
+
+const cellCanvases = (): (HTMLCanvasElement | null)[] =>
+  screen.getAllByRole('button', { name: /^Frame \d+$/ }).map((cell) => cell.querySelector('canvas'))
+
+/** Collects animation frame callbacks so a test runs them on demand, with a frozen clock so the flush budget never splits. */
+const stubAnimationFrames = (): (() => void) => {
+  const queue: FrameRequestCallback[] = []
+  vi.spyOn(performance, 'now').mockReturnValue(0)
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => queue.push(cb))
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+  return () => {
+    for (const cb of queue.splice(0)) cb(0)
+  }
+}
 
 describe('Timeline', () => {
   it('adds a frame (F2) and marks the active cell with aria-current', () => {
@@ -256,5 +278,91 @@ describe('Timeline', () => {
     expect(scrollIntoView.mock.contexts.at(-1)).toBe(
       screen.getByRole('button', { name: 'Frame 2' }).parentElement,
     )
+  })
+
+  it('shows a hidden preview canvas and the number in each cell by default', () => {
+    setup(1)
+    expect(previewsButton().getAttribute('aria-pressed')).toBe('true')
+    const controls = previewsButton().closest('.timeline__controls')
+    expect(controls?.lastElementChild).toBe(previewsButton())
+    const canvases = cellCanvases()
+    expect(canvases).toHaveLength(2)
+    for (const canvas of canvases) expect(canvas?.getAttribute('aria-hidden')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Frame 2' }).textContent).toBe('2')
+    expect(screen.getByRole('button', { name: 'Frame 2' }).getAttribute('aria-current')).toBe(
+      'true',
+    )
+  })
+
+  it('toggles previews and plain numbers, keeping the cell labels', () => {
+    setup(1)
+    click('Previews')
+    expect(previewsButton().getAttribute('aria-pressed')).toBe('false')
+    expect(cellCanvases()).toEqual([null, null])
+    expect(screen.getByRole('button', { name: 'Frame 1' }).textContent).toBe('1')
+    expect(screen.getByRole('button', { name: 'Frame 2' }).getAttribute('aria-current')).toBe(
+      'true',
+    )
+    click('Previews')
+    expect(previewsButton().getAttribute('aria-pressed')).toBe('true')
+    expect(cellCanvases().every((canvas) => canvas !== null)).toBe(true)
+  })
+
+  it('stores the previews choice and reads it back', () => {
+    const service = setup(0)
+    click('Previews')
+    expect(localStorage.getItem(PREVIEWS_KEY)).toBe('off')
+    service.unmount()
+    setup(0)
+    expect(previewsButton().getAttribute('aria-pressed')).toBe('false')
+    click('Previews')
+    expect(localStorage.getItem(PREVIEWS_KEY)).toBe('on')
+  })
+
+  it('falls back to previews on when storage is blocked', () => {
+    const blocked = (): never => {
+      throw new Error('blocked')
+    }
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
+    setup(0)
+    expect(previewsButton().getAttribute('aria-pressed')).toBe('true')
+    click('Previews')
+    expect(previewsButton().getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('draws every preview once, then only the edited frame, and nothing on a frame switch', () => {
+    const runFrames = stubAnimationFrames()
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const service = setup(2)
+    runFrames()
+    expect(put).toHaveBeenCalledTimes(3)
+    put.mockClear()
+    act(() => {
+      service.beginStroke({ x: 1, y: 1 })
+      service.strokeTo({ x: 2, y: 1 })
+      service.endStroke()
+    })
+    runFrames()
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(put.mock.contexts[0]).toBe(cellCanvases()[2]?.getContext('2d'))
+    put.mockClear()
+    click('Frame 1')
+    click('Next frame')
+    runFrames()
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('redraws every preview when a layer is hidden', () => {
+    const runFrames = stubAnimationFrames()
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const service = setup(1)
+    runFrames()
+    put.mockClear()
+    act(() => {
+      service.setLayerVisible(service.getSnapshot().activeLayerId, false)
+    })
+    runFrames()
+    expect(put).toHaveBeenCalledTimes(2)
   })
 })

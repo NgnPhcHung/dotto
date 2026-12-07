@@ -1,4 +1,9 @@
-export type { DocumentStore, Renderer, StoreLoadResult } from './application/editor.ports.ts'
+export type {
+  DocumentStore,
+  RecentColorsStore,
+  Renderer,
+  StoreLoadResult,
+} from './application/editor.ports.ts'
 export {
   type ApplyOpsResult,
   createEditorService,
@@ -39,4 +44,5 @@ export {
   type CanvasRenderer,
   createCanvasRenderer,
 } from './infrastructure/canvas-renderer.adapter.ts'
+export { createLocalRecentColorsStore } from './infrastructure/recent-colors.storage.ts'
 export { EditorProvider, useEditorService } from './interface/EditorContext.tsx'

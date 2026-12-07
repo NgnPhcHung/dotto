@@ -29,7 +29,16 @@ describe('handleBridgeRequest', () => {
         width: 8,
         height: 8,
         modifiedAt: '2026-11-28T10:00:00.000Z',
-        palette: [],
+        palette: [
+          '#000000ff',
+          '#ffffffff',
+          '#d32f2fff',
+          '#f57c00ff',
+          '#fbc02dff',
+          '#388e3cff',
+          '#1976d2ff',
+          '#7b1fa2ff',
+        ],
         layers: [{ id: 'l1', name: 'Layer 1', visible: true }],
       },
     })

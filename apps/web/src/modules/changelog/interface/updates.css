@@ -27,9 +27,9 @@ html:has(.updates) body {
 
 .updates__title {
   margin: 0;
-  font-size: 28px;
+  font-size: 35px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  line-height: 40px;
 }
 
 .updates__intro {
@@ -53,7 +53,8 @@ html:has(.updates) body {
 .updates__version {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 20px;
+  font-size: 26px;
+  line-height: 30px;
   font-weight: 500;
 }
 
@@ -85,7 +86,6 @@ html:has(.updates) body {
   border-radius: var(--radius-md);
   font-size: var(--font-size-min);
   font-weight: 600;
-  letter-spacing: 0.02em;
 }
 
 .updates__tag--added {
@@ -121,7 +121,7 @@ html:has(.updates) body {
   border-radius: var(--radius-sm);
   background: var(--color-surface-2);
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: var(--font-size-min);
 }
 
 @media (max-width: 480px) {

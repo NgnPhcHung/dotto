@@ -31,6 +31,9 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <Toolbar />
         <ConnectAiButton />
       </header>
+      <div className="app__colors">
+        <PalettePanel />
+      </div>
       <div className="app__rail">
         <ToolRail />
       </div>
@@ -38,7 +41,6 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <CanvasView onZoomChange={setZoom} />
       </main>
       <aside className="app__panel">
-        <PalettePanel />
         <LayersPanel />
       </aside>
       <div className="app__timeline">

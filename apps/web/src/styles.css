@@ -1,4 +1,12 @@
 @font-face {
+  font-family: "VT323";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/VT323-Regular.ttf") format("truetype");
+}
+
+@font-face {
   font-family: "Host Grotesk";
   font-style: normal;
   font-weight: 400 700;
@@ -16,6 +24,8 @@
 
 :root {
   color-scheme: dark;
+  /** VT323 ships only weight 400; a synthesized bold smears its pixel grid. */
+  font-synthesis: none;
   accent-color: var(--color-accent);
   --color-bg: #151517;
   --color-surface: #1e1e21;
@@ -38,12 +48,17 @@
   --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.06);
 
   --font-sans:
-    "Host Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-size-ui: 14px;
-  --font-size-label: 13px;
-  --font-size-min: 12px;
-  --line-height: 1.4;
+    "VT323", "Host Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "VT323", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  /**
+   * VT323 caps are 0.56em against Host Grotesk's 0.70em, so each size is the old one x 1.25:
+   * same cap height, and the 0.4em fixed advance lands on 7 / 6.5 / 6px.
+   */
+  --font-size-ui: 17.5px;
+  --font-size-label: 16.25px;
+  --font-size-min: 15px;
+  /** A length, not a ratio, so every text size gets a whole-pixel line box. */
+  --line-height: 20px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -52,12 +67,14 @@
 
   --radius-sm: 2px;
   --radius-md: 4px;
+  --radius-lg: 6px;
 
   --size-toolbar: 52px;
   --size-rail: 48px;
   --size-panel: 280px;
   --size-status: 28px;
   --border-width: 1px;
+  --bento-gap: var(--space-2);
   --transition-color: color 150ms, background-color 150ms, border-color 150ms;
   --transform-press: translateY(1px);
 }
@@ -171,16 +188,36 @@ input:not([type="range"], [type="checkbox"]) {
 
 .app {
   display: grid;
-  grid-template-columns: var(--size-rail) minmax(0, 1fr) var(--size-panel);
+  grid-template-columns: var(--size-panel) var(--size-rail) minmax(0, 1fr) var(--size-panel);
   grid-template-rows: auto minmax(var(--size-toolbar), auto) minmax(0, 1fr) auto var(--size-status);
   grid-template-areas:
-    "banner banner banner"
-    "toolbar toolbar toolbar"
-    "rail canvas panel"
-    "timeline timeline timeline"
-    "status status status";
+    "banner banner banner banner"
+    "toolbar toolbar toolbar toolbar"
+    "colors rail canvas panel"
+    "timeline timeline timeline timeline"
+    "status status status status";
+  gap: var(--bento-gap);
   height: 100dvh;
+  padding: var(--bento-gap);
   overflow: hidden;
+}
+
+/** The empty banner row still gets a gap above the toolbar, so that gap stands in for the top padding. */
+.app:not(:has(> .app__banner)) {
+  padding-top: 0;
+}
+
+.app__banner,
+.app__toolbar,
+.app__colors,
+.app__rail,
+.app__canvas,
+.app__panel,
+.app__timeline,
+.app__status {
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .app__banner {
@@ -190,8 +227,8 @@ input:not([type="range"], [type="checkbox"]) {
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4);
+  border-color: var(--color-warning);
   background: var(--color-warning-tint);
-  border-bottom: var(--border-width) solid var(--color-warning);
   color: var(--color-warning);
   font-size: var(--font-size-label);
 }
@@ -203,8 +240,14 @@ input:not([type="range"], [type="checkbox"]) {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
-  background: var(--color-bg);
-  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.app__toolbar .btn:not(.btn--primary) {
+  background: var(--color-surface-2);
+}
+
+.app__toolbar .btn:not(.btn--primary):hover:not(:disabled) {
+  background: var(--color-surface-3);
 }
 
 .app__toolbar .connect-ai {
@@ -213,24 +256,29 @@ input:not([type="range"], [type="checkbox"]) {
 
 .app__wordmark {
   margin: 0 var(--space-4) 0 0;
-  font-size: 15px;
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.01em;
   white-space: nowrap;
+}
+
+/** The picker marker sticks out up to 10px, so the 16px padding keeps it inside the scroll box. */
+.app__colors {
+  grid-area: colors;
+  padding: var(--space-4);
+  overflow-y: auto;
 }
 
 .app__rail {
   grid-area: rail;
   min-height: 0;
   overflow-y: auto;
-  background: var(--color-bg);
-  border-right: var(--border-width) solid var(--color-border);
 }
 
 .app__canvas {
   grid-area: canvas;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: var(--color-canvas-backdrop);
 }
 
@@ -240,14 +288,6 @@ input:not([type="range"], [type="checkbox"]) {
   flex-direction: column;
   padding: var(--space-4);
   overflow-y: auto;
-  background: var(--color-bg);
-  border-left: var(--border-width) solid var(--color-border);
-}
-
-.app__panel > * + * {
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: var(--border-width) solid var(--color-border);
 }
 
 .app__timeline {
@@ -261,8 +301,6 @@ input:not([type="range"], [type="checkbox"]) {
   align-items: center;
   gap: var(--space-4);
   padding: 0 var(--space-3);
-  background: var(--color-surface);
-  border-top: var(--border-width) solid var(--color-border);
   color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-min);
@@ -272,20 +310,28 @@ input:not([type="range"], [type="checkbox"]) {
   color: var(--color-warning);
 }
 
+/** Mid-width desktop: slimmer side panels leave the canvas more room before the phone layout takes over. */
+@media (max-width: 1199px) {
+  :root {
+    --size-panel: 224px;
+  }
+}
+
 /* -- Narrow layout -- */
 
 @media (max-width: 820px) {
   .app {
-    grid-template-columns: minmax(0, 1fr);
+    --bento-gap: var(--space-1);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto auto auto minmax(0, 1fr) auto auto var(--size-status);
     grid-template-areas:
-      "banner"
-      "toolbar"
-      "rail"
-      "canvas"
-      "timeline"
-      "panel"
-      "status";
+      "banner banner"
+      "toolbar toolbar"
+      "rail rail"
+      "canvas canvas"
+      "timeline timeline"
+      "colors panel"
+      "status status";
   }
 
   .app__toolbar {
@@ -304,14 +350,16 @@ input:not([type="range"], [type="checkbox"]) {
 
   .app__rail {
     overflow-x: auto;
-    border-right: 0;
-    border-bottom: var(--border-width) solid var(--color-border);
+  }
+
+  .app__colors {
+    max-height: 22dvh;
+    padding: var(--space-3);
   }
 
   .app__panel {
-    max-height: 20dvh;
-    border-left: 0;
-    border-top: var(--border-width) solid var(--color-border);
+    max-height: 22dvh;
+    padding: var(--space-3);
   }
 }
 

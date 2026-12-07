@@ -2,6 +2,59 @@
 
 All notable changes to Pixel Drawer are listed here. Versions follow Semantic Versioning.
 
+## [1.7.0] - 2026-12-07
+
+### Added
+
+- Frame previews in the timeline: a small picture of each frame.
+- A Previews button turns the frame previews on or off. The app remembers your choice.
+- The pixel font VT323 is now used in the whole app.
+- A Remove button in the Color panel.
+- Press Delete or Backspace on a palette color to remove it.
+- Pinch with two fingers on a phone or tablet to zoom. Move both fingers to move the canvas.
+- Swipe with two fingers on a trackpad to move the canvas.
+
+### Changed
+
+- New layout: the Color panel has its own column on the left, next to the tools. The right side shows only Layers.
+- On phones, Colors and Layers sit side by side under the timeline.
+- The Color panel uses rounded cards.
+- See-through colors show as a split chip (a solid half and a see-through half) with a percent tag, instead of a checker pattern.
+- The timeline buttons sit on their own row above the frames.
+- Palette colors no longer show a small [x] badge.
+- Bento look: every area is its own tile with small rounded corners.
+- Corners in the Color panel are smaller, and there are no pill shapes.
+- The hue slider is a flat bar with a box handle.
+- The Connect AI help (?) opens in a centered window over a blurred background. Press Esc or click outside to close it.
+- In the Connect AI help, Claude app and Claude Code are now tabs.
+- To zoom with a mouse wheel, hold Ctrl (Cmd on a Mac). The wheel alone now moves the canvas.
+
+### Fixed
+
+- The eye button's hover box no longer covers the left edge of the layer row.
+- The Hex error now says that 6 or 8 digits work.
+- The Alpha field ignores text that is not a plain number.
+- Keyboard shortcuts no longer change the tool while the Connect AI help is open.
+- Pinch to zoom on a trackpad now works every time. Before, it often did nothing.
+- The zoom no longer skips a wheel step or zooms by itself from an old scroll.
+- Releasing Space after a Space + drag no longer presses the button you clicked last.
+- Two fingers on the canvas no longer draw pixels.
+
+## [1.6.0] - 2026-12-07
+
+### Added
+
+- A color picker in the Color panel: a square for saturation and brightness, and a hue bar.
+- A Hex field (#RRGGBB) and an Alpha field (0 to 255).
+- A Recent tab with the last 10 colors you drew with. They stay after a reload.
+- New drawings start with 8 colors in the palette.
+- A Clear button empties the palette, so you can make your own.
+
+### Changed
+
+- The Alpha slider and the small system color box are replaced by the new picker and fields.
+- The palette shows colors in a dense grid, and see-through colors show on a checker pattern.
+
 ## [1.5.0] - 2026-12-07
 
 ### Added
@@ -93,6 +146,8 @@ All notable changes to Pixel Drawer are listed here. Versions follow Semantic Ve
 - Local helper app for Claude Code users.
 - Layout works on small screens (820 px and less).
 
+[1.7.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.6.0...v1.7.0
+[1.6.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.3.0...v1.4.0

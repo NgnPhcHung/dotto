@@ -189,16 +189,233 @@ describe('CanvasView', () => {
     expect(cancelFrame).toHaveBeenCalledWith(7)
   })
 
-  it('wheel: ten small deltas and one notch are each exactly one zoom step', () => {
+  const wheel = (canvas: HTMLCanvasElement, init: WheelEventInit, time = 0) => {
+    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init })
+    Object.defineProperty(event, 'timeStamp', { value: time })
+    canvas.dispatchEvent(event)
+  }
+  const zooms = (onZoom: ReturnType<typeof vi.fn>) => onZoom.mock.calls.map(([zoom]) => zoom)
+
+  it('wheel: ctrl + one notch zooms one step', () => {
     const onZoom = vi.fn()
     const { canvas } = setup(onZoom)
     onZoom.mockClear()
+    wheel(canvas, { deltaY: -100, ctrlKey: true })
+    expect(zooms(onZoom)).toEqual([10])
+  })
 
-    fireEvent.wheel(canvas, { deltaY: -100 })
-    expect(onZoom.mock.calls.map(([zoom]) => zoom)).toEqual([10])
+  it('wheel: cmd + wheel zooms too', () => {
+    const onZoom = vi.fn()
+    const { canvas } = setup(onZoom)
+    onZoom.mockClear()
+    wheel(canvas, { deltaY: -100, metaKey: true })
+    expect(zooms(onZoom)).toEqual([10])
+  })
 
-    for (let i = 0; i < 10; i++) fireEvent.wheel(canvas, { deltaY: -10 })
-    expect(onZoom.mock.calls.map(([zoom]) => zoom)).toEqual([10, 13])
+  it('wheel: pinch deltas summing -22 zoom one step', () => {
+    const onZoom = vi.fn()
+    const { canvas } = setup(onZoom)
+    onZoom.mockClear()
+    for (const time of [0, 10, 20, 30]) wheel(canvas, { deltaY: -5.5, ctrlKey: true }, time)
+    expect(zooms(onZoom)).toEqual([10])
+  })
+
+  it('wheel: a leftover is dropped after 150 ms', () => {
+    const onZoom = vi.fn()
+    const { canvas } = setup(onZoom)
+    onZoom.mockClear()
+    wheel(canvas, { deltaY: -15, ctrlKey: true }, 0)
+    wheel(canvas, { deltaY: -15, ctrlKey: true }, 160)
+    expect(zooms(onZoom)).toEqual([])
+  })
+
+  it('wheel: a direction change resets the sum', () => {
+    const onZoom = vi.fn()
+    const { canvas } = setup(onZoom)
+    onZoom.mockClear()
+    wheel(canvas, { deltaY: -15, ctrlKey: true }, 0)
+    wheel(canvas, { deltaY: 25, ctrlKey: true }, 10)
+    expect(zooms(onZoom)).toEqual([6])
+  })
+
+  it('wheel: a zero deltaY keeps the sum', () => {
+    const onZoom = vi.fn()
+    const { canvas } = setup(onZoom)
+    onZoom.mockClear()
+    wheel(canvas, { deltaY: -15, ctrlKey: true }, 0)
+    wheel(canvas, { deltaX: 5, deltaY: 0, ctrlKey: true }, 10)
+    wheel(canvas, { deltaY: -10, ctrlKey: true }, 20)
+    expect(zooms(onZoom)).toEqual([10])
+  })
+
+  it('wheel: plain wheel pans and never zooms', () => {
+    const onZoom = vi.fn()
+    const { service, canvas } = setup(onZoom)
+    const beginStroke = vi.spyOn(service, 'beginStroke')
+    onZoom.mockClear()
+    wheel(canvas, { deltaX: 120 })
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+    expect(zooms(onZoom)).toEqual([8])
+    expect(beginStroke).toHaveBeenCalledWith({ x: 16, y: 1 })
+  })
+
+  it('wheel: line mode is scaled to pixels', () => {
+    const { service, canvas } = setup()
+    const beginStroke = vi.spyOn(service, 'beginStroke')
+    wheel(canvas, { deltaY: 3, deltaMode: 1 })
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+    expect(beginStroke).toHaveBeenCalledWith({ x: 1, y: 7 })
+  })
+
+  describe('touch', () => {
+    const touch = (id: number, x: number, y: number) => ({
+      pointerId: id,
+      pointerType: 'touch',
+      button: 0,
+      clientX: x,
+      clientY: y,
+    })
+    const startPinch = (canvas: HTMLCanvasElement) => {
+      fireEvent.pointerDown(canvas, touch(1, 100, 128))
+      fireEvent.pointerDown(canvas, touch(2, 156, 128))
+    }
+
+    it("a second finger cancels the first finger's stroke", () => {
+      const { service, canvas } = setup()
+      const cancelStroke = vi.spyOn(service, 'cancelStroke')
+      const endStroke = vi.spyOn(service, 'endStroke')
+      fireEvent.pointerDown(canvas, touch(1, 10, 10))
+      fireEvent.pointerDown(canvas, touch(2, 50, 50))
+      expect(cancelStroke).toHaveBeenCalledTimes(1)
+      expect(endStroke).not.toHaveBeenCalled()
+      expect(service.getSnapshot().canUndo).toBe(false)
+    })
+
+    it('fingers do not cancel an active pen stroke', () => {
+      const { service, canvas } = setup()
+      const cancelStroke = vi.spyOn(service, 'cancelStroke')
+      const endStroke = vi.spyOn(service, 'endStroke')
+      const pen = { pointerId: 5, pointerType: 'pen', button: 0, clientX: 10, clientY: 10 }
+      fireEvent.pointerDown(canvas, pen)
+      fireEvent.pointerDown(canvas, touch(1, 100, 128))
+      fireEvent.pointerDown(canvas, touch(2, 156, 128))
+      fireEvent.pointerUp(canvas, pen)
+      expect(cancelStroke).not.toHaveBeenCalled()
+      expect(endStroke).toHaveBeenCalledTimes(1)
+    })
+
+    it('a jittering held spread keeps the zoom anchored to the pinch start', () => {
+      const onZoom = vi.fn()
+      const { canvas } = setup(onZoom)
+      startPinch(canvas)
+      fireEvent.pointerMove(canvas, touch(2, 184, 128))
+      fireEvent.pointerMove(canvas, touch(2, 184, 129))
+      fireEvent.pointerMove(canvas, touch(2, 184, 128))
+      expect(zooms(onZoom).at(-1)).toBe(10)
+    })
+
+    it('spreading two fingers zooms in one step', () => {
+      const onZoom = vi.fn()
+      const { canvas } = setup(onZoom)
+      startPinch(canvas)
+      fireEvent.pointerMove(canvas, touch(2, 170, 128))
+      expect(zooms(onZoom).at(-1)).toBe(10)
+    })
+
+    it('pinching in zooms out one step', () => {
+      const onZoom = vi.fn()
+      const { canvas } = setup(onZoom)
+      startPinch(canvas)
+      fireEvent.pointerMove(canvas, touch(2, 142, 128))
+      expect(zooms(onZoom).at(-1)).toBe(6)
+    })
+
+    it('moving both fingers pans', () => {
+      const onZoom = vi.fn()
+      const { service, canvas } = setup(onZoom)
+      const beginStroke = vi.spyOn(service, 'beginStroke')
+      fireEvent.pointerDown(canvas, touch(1, 28, 128))
+      fireEvent.pointerDown(canvas, touch(2, 228, 128))
+      fireEvent.pointerMove(canvas, touch(1, 12, 128))
+      fireEvent.pointerMove(canvas, touch(2, 212, 128))
+      fireEvent.pointerUp(canvas, touch(1, 12, 128))
+      fireEvent.pointerUp(canvas, touch(2, 212, 128))
+      fireEvent.pointerDown(canvas, { button: 0, pointerId: 9, clientX: 10, clientY: 10 })
+      expect(zooms(onZoom).every((zoom) => zoom === 8)).toBe(true)
+      expect(beginStroke).toHaveBeenLastCalledWith({ x: 3, y: 1 })
+    })
+
+    it('after one finger lifts, the other does not draw', () => {
+      const { service, canvas } = setup()
+      const beginStroke = vi.spyOn(service, 'beginStroke')
+      const strokeTo = vi.spyOn(service, 'strokeTo')
+      startPinch(canvas)
+      fireEvent.pointerUp(canvas, touch(2, 156, 128))
+      fireEvent.pointerMove(canvas, touch(1, 60, 60))
+      expect(strokeTo).not.toHaveBeenCalled()
+      expect(beginStroke).toHaveBeenCalledTimes(1)
+    })
+
+    it('pointercancel ends the pinch; a new pair pinches again', () => {
+      const onZoom = vi.fn()
+      const { canvas } = setup(onZoom)
+      startPinch(canvas)
+      fireEvent.pointerCancel(canvas, touch(2, 156, 128))
+      fireEvent.pointerDown(canvas, touch(3, 156, 128))
+      fireEvent.pointerMove(canvas, touch(3, 170, 128))
+      expect(zooms(onZoom).at(-1)).toBe(10)
+    })
+
+    it('a third finger is ignored', () => {
+      const onZoom = vi.fn()
+      const { canvas } = setup(onZoom)
+      startPinch(canvas)
+      fireEvent.pointerDown(canvas, touch(3, 200, 128))
+      onZoom.mockClear()
+      fireEvent.pointerMove(canvas, touch(3, 250, 250))
+      expect(zooms(onZoom)).toEqual([])
+      fireEvent.pointerMove(canvas, touch(2, 170, 128))
+      expect(zooms(onZoom).at(-1)).toBe(10)
+    })
+  })
+
+  describe('space', () => {
+    const focusedButton = () => {
+      const button = document.createElement('button')
+      document.body.append(button)
+      button.focus()
+      return button
+    }
+
+    it('keyup after a space pan is prevented', () => {
+      const { canvas } = setup()
+      const button = focusedButton()
+      fireEvent.keyDown(button, { code: 'Space' })
+      fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+      fireEvent.pointerUp(canvas, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+      expect(fireEvent.keyUp(button, { code: 'Space' })).toBe(false)
+      fireEvent.keyDown(button, { code: 'Space' })
+      expect(fireEvent.keyUp(button, { code: 'Space' })).toBe(true)
+      button.remove()
+    })
+
+    it('keyup after a middle-button space pan is prevented', () => {
+      const { canvas } = setup()
+      const button = focusedButton()
+      fireEvent.keyDown(button, { code: 'Space' })
+      fireEvent.pointerDown(canvas, { button: 1, pointerId: 1, clientX: 10, clientY: 10 })
+      fireEvent.pointerUp(canvas, { button: 1, pointerId: 1, clientX: 10, clientY: 10 })
+      expect(fireEvent.keyUp(button, { code: 'Space' })).toBe(false)
+      button.remove()
+    })
+
+    it('keyup without a pan is not prevented', () => {
+      setup()
+      const button = focusedButton()
+      fireEvent.keyDown(button, { code: 'Space' })
+      expect(fireEvent.keyUp(button, { code: 'Space' })).toBe(true)
+      button.remove()
+    })
   })
 
   it('pointer down while a stroke is active is ignored', () => {

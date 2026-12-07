@@ -3,6 +3,7 @@ import type { Result } from '../../../shared/result.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { frameCount } from '../domain/layer.ts'
 import { useEditorService } from './EditorContext.tsx'
+import { createFramePreviews, previewBox } from './frame-preview.ts'
 import {
   DuplicateIcon,
   FrameLeftIcon,
@@ -11,15 +12,36 @@ import {
   PauseIcon,
   PlayIcon,
   PlusIcon,
+  PreviewsIcon,
   TrashIcon,
 } from './icons.tsx'
 import { useEditorState } from './use-editor-state.ts'
 import './timeline.css'
 
+const FRAME_PREVIEWS_STORAGE_KEY = 'pixel-drawer.frame-previews'
+
+/** Previews are on unless the user turned them off; blocked storage means the default. */
+const loadPreviewsOn = (): boolean => {
+  try {
+    return localStorage.getItem(FRAME_PREVIEWS_STORAGE_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+/** With blocked storage the choice lasts for this page load only. */
+const savePreviewsOn = (on: boolean): void => {
+  try {
+    localStorage.setItem(FRAME_PREVIEWS_STORAGE_KEY, on ? 'on' : 'off')
+  } catch {}
+}
+
 export function Timeline(): JSX.Element {
   const service = useEditorService()
   const { document: doc, activeFrame, onionSkin } = useEditorState()
   const [playing, setPlaying] = useState(false)
+  const [previewsOn, setPreviewsOn] = useState(loadPreviewsOn)
+  const [previews] = useState(createFramePreviews)
   const [draft, setDraft] = useState<string | null>(null)
   const [failure, setFailure] = useState<{ message: string; doc: typeof doc } | null>(null)
   const stripRef = useRef<HTMLOListElement>(null)
@@ -44,6 +66,16 @@ export function Timeline(): JSX.Element {
   }, [activeFrame])
 
   useEffect(() => {
+    if (!previewsOn) return
+    previews.update(service.getSnapshot())
+    const unsubscribe = service.subscribe(() => previews.update(service.getSnapshot()))
+    return () => {
+      unsubscribe()
+      previews.reset()
+    }
+  }, [previewsOn, previews, service])
+
+  useEffect(() => {
     if (!playing) return
     const id = setInterval(() => {
       const s = service.getSnapshot()
@@ -60,60 +92,49 @@ export function Timeline(): JSX.Element {
     setError('')
     service.setActiveFrame(index)
   }
+  const togglePreviews = (): void => {
+    savePreviewsOn(!previewsOn)
+    setPreviewsOn(!previewsOn)
+  }
+  const box = previewBox(doc.width, doc.height)
 
   return (
     <section aria-label="Timeline" className="timeline">
-      <div className="timeline__group timeline__transport">
-        <Tooltip content="Play" placement="top">
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Play"
-            aria-pressed={playing}
-            disabled={n <= 1}
-            onClick={() => setPlaying(!playing)}
-          >
-            {playing ? <PauseIcon /> : <PlayIcon />}
-          </button>
-        </Tooltip>
-        <Tooltip content="Previous frame" placement="top" shortcut=",">
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Previous frame"
-            onClick={() => go((activeFrame - 1 + n) % n)}
-          >
-            ‹
-          </button>
-        </Tooltip>
-        <Tooltip content="Next frame" placement="top" shortcut=".">
-          <button
-            type="button"
-            className="timeline__btn"
-            aria-label="Next frame"
-            onClick={() => go((activeFrame + 1) % n)}
-          >
-            ›
-          </button>
-        </Tooltip>
-      </div>
-      <ol className="timeline__strip" ref={stripRef}>
-        {Array.from({ length: n }, (_, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: frames have no id, index is identity
-          <li key={i}>
+      <div className="timeline__controls">
+        <div className="timeline__group">
+          <Tooltip content="Play" placement="top">
             <button
               type="button"
-              className="timeline__cell"
-              aria-current={i === activeFrame ? 'true' : undefined}
-              aria-label={`Frame ${i + 1}`}
-              onClick={() => go(i)}
+              className="timeline__btn"
+              aria-label="Play"
+              aria-pressed={playing}
+              disabled={n <= 1}
+              onClick={() => setPlaying(!playing)}
             >
-              {i + 1}
+              {playing ? <PauseIcon /> : <PlayIcon />}
             </button>
-          </li>
-        ))}
-      </ol>
-      <div className="timeline__rest">
+          </Tooltip>
+          <Tooltip content="Previous frame" placement="top" shortcut=",">
+            <button
+              type="button"
+              className="timeline__btn"
+              aria-label="Previous frame"
+              onClick={() => go((activeFrame - 1 + n) % n)}
+            >
+              ‹
+            </button>
+          </Tooltip>
+          <Tooltip content="Next frame" placement="top" shortcut=".">
+            <button
+              type="button"
+              className="timeline__btn"
+              aria-label="Next frame"
+              onClick={() => go((activeFrame + 1) % n)}
+            >
+              ›
+            </button>
+          </Tooltip>
+        </div>
         <div className="timeline__group">
           <Tooltip content="Add frame" placement="top">
             <button
@@ -199,7 +220,48 @@ export function Timeline(): JSX.Element {
         <span className="timeline__count">
           {activeFrame + 1} / {n}
         </span>
+        <Tooltip content="Frame previews" placement="top">
+          <button
+            type="button"
+            className="timeline__btn"
+            aria-label="Previews"
+            aria-pressed={previewsOn}
+            onClick={togglePreviews}
+          >
+            <PreviewsIcon />
+          </button>
+        </Tooltip>
       </div>
+      <ol className="timeline__strip" ref={stripRef}>
+        {Array.from({ length: n }, (_, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: frames have no id, index is identity
+          <li key={i}>
+            <button
+              type="button"
+              className={previewsOn ? 'timeline__cell timeline__cell--preview' : 'timeline__cell'}
+              aria-current={i === activeFrame ? 'true' : undefined}
+              aria-label={`Frame ${i + 1}`}
+              onClick={() => go(i)}
+            >
+              {previewsOn ? (
+                <>
+                  {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas without tabIndex is not focusable */}
+                  <canvas
+                    ref={previews.ref(i)}
+                    className="timeline__preview"
+                    width={box.width}
+                    height={box.height}
+                    aria-hidden="true"
+                  />
+                  <span className="timeline__number">{i + 1}</span>
+                </>
+              ) : (
+                i + 1
+              )}
+            </button>
+          </li>
+        ))}
+      </ol>
       <span role="status" className="timeline__error">
         {error}
       </span>

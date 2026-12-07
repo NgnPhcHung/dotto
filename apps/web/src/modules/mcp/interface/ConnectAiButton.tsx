@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useRef, useState } from 'react'
+import { type JSX, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { env } from '../../../env.ts'
 import { type EditorService, useEditorService } from '../../editor/editor.public.ts'
 import {
@@ -9,6 +9,7 @@ import {
   loadRelayToken,
   type WsBridge,
 } from '../mcp.public.ts'
+import { HelpDialog } from './HelpDialog.tsx'
 import './connect-ai.css'
 
 type Mode = 'relay' | 'local'
@@ -38,6 +39,7 @@ const COPY_COMMAND_LABELS: Record<CopyState, string> = {
   copied: 'Copied',
   failed: 'Copy failed. Select the command and copy it.',
 }
+const CLIENTS: readonly Client[] = ['app', 'code']
 const CLIENT_LABELS: Record<Client, string> = { app: 'Claude app', code: 'Claude Code' }
 
 // -- Draw mode --
@@ -133,9 +135,30 @@ function CodeSteps({ url }: { url: string }): JSX.Element {
   )
 }
 
+const nextClient = (key: string, current: Client): Client | undefined => {
+  const index = CLIENTS.indexOf(current)
+  if (key === 'ArrowRight') return CLIENTS[(index + 1) % CLIENTS.length]
+  if (key === 'ArrowLeft') return CLIENTS[(index - 1 + CLIENTS.length) % CLIENTS.length]
+  if (key === 'Home') return CLIENTS[0]
+  if (key === 'End') return CLIENTS.at(-1)
+  return undefined
+}
+
 function RelayHelp({ url }: { url: string }): JSX.Element {
+  const id = useId()
   const [copyState, copyUrl] = useCopy(url)
   const [client, setClient] = useState<Client>('app')
+  const tabRefs = useRef<Partial<Record<Client, HTMLButtonElement | null>>>({})
+  const tabId = (option: Client): string => `${id}-tab-${option}`
+  const panelId = (option: Client): string => `${id}-panel-${option}`
+
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>): void => {
+    const next = nextClient(e.key, client)
+    if (next === undefined) return
+    e.preventDefault()
+    setClient(next)
+    tabRefs.current[next]?.focus()
+  }
 
   return (
     <>
@@ -151,22 +174,41 @@ function RelayHelp({ url }: { url: string }): JSX.Element {
         Claude can draw only after you click Connect AI on this page, and only while this tab stays
         open.
       </p>
-      <fieldset className="connect-ai__client">
-        <legend>Use with</legend>
-        {(['app', 'code'] as const).map((option) => (
-          <label key={option} className="connect-ai__mode">
-            <input
-              type="radio"
-              name="ai-client"
-              value={option}
-              checked={client === option}
-              onChange={() => setClient(option)}
-            />
+      <div className="connect-ai__tabs" role="tablist" aria-label="Use with">
+        {CLIENTS.map((option) => (
+          <button
+            key={option}
+            ref={(node) => {
+              tabRefs.current[option] = node
+            }}
+            type="button"
+            role="tab"
+            id={tabId(option)}
+            className="connect-ai__tab"
+            aria-selected={client === option}
+            aria-controls={panelId(option)}
+            tabIndex={client === option ? 0 : -1}
+            onClick={() => setClient(option)}
+            onKeyDown={onTabKeyDown}
+          >
             {CLIENT_LABELS[option]}
-          </label>
+          </button>
         ))}
-      </fieldset>
-      {client === 'app' ? <AppSteps /> : <CodeSteps url={url} />}
+      </div>
+      {CLIENTS.map((option) => (
+        <div
+          key={option}
+          className="connect-ai__tabpanel"
+          role="tabpanel"
+          id={panelId(option)}
+          aria-labelledby={tabId(option)}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the ARIA tabs pattern makes a tabpanel focusable
+          tabIndex={0}
+          hidden={client !== option}
+        >
+          {option === 'app' ? <AppSteps /> : <CodeSteps url={url} />}
+        </div>
+      ))}
       <p>Keep the link private: anyone who has it can draw on this page.</p>
     </>
   )
@@ -231,6 +273,11 @@ export function ConnectAiButton(): JSX.Element {
     saveDrawMode(next)
   }
 
+  const closeHelp = (): void => {
+    setHelpOpen(false)
+    helpButton.current?.focus()
+  }
+
   const toggleConnection = (): void => {
     if (live) {
       bridgeRef.current?.disconnect()
@@ -241,16 +288,7 @@ export function ConnectAiButton(): JSX.Element {
   }
 
   return (
-    <section
-      className="connect-ai"
-      aria-label="AI connection"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && helpOpen) {
-          setHelpOpen(false)
-          helpButton.current?.focus()
-        }
-      }}
-    >
+    <section className="connect-ai" aria-label="AI connection">
       <span aria-live="polite" className={`connect-ai__badge connect-ai__badge--${status}`}>
         <span className="connect-ai__dot" aria-hidden="true" />
         {label}
@@ -267,13 +305,14 @@ export function ConnectAiButton(): JSX.Element {
         type="button"
         className="btn connect-ai__help-toggle"
         aria-expanded={helpOpen}
+        aria-haspopup="dialog"
         aria-label="Help: connect AI"
-        onClick={() => setHelpOpen(!helpOpen)}
+        onClick={() => setHelpOpen(true)}
       >
         ?
       </button>
       {helpOpen && (
-        <div className="connect-ai__help">
+        <HelpDialog title="Connect AI help" onClose={closeHelp}>
           {mode === 'relay' ? (
             <RelayHelp url={`${window.location.origin}/api/mcp/${token}`} />
           ) : (
@@ -303,7 +342,7 @@ export function ConnectAiButton(): JSX.Element {
             ))}
             <p>Blast shows the result at once. Realtime shows each pixel as the AI paints it.</p>
           </fieldset>
-        </div>
+        </HelpDialog>
       )}
     </section>
   )
