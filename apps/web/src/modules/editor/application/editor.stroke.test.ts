@@ -1,5 +1,6 @@
 import type { Op } from '@pixel-drawer/contract'
 import { describe, expect, it } from 'vitest'
+import { celOf } from '../domain/layer.ts'
 import { readPixel, toDense } from '../domain/pixel-tiles.ts'
 import { createEditorService, type EditorDeps } from './editor.service.ts'
 
@@ -16,12 +17,12 @@ const makeDeps = (): EditorDeps => {
 const make = () => createEditorService(makeDeps(), { width: 8, height: 8 })
 const bytes = (s: ReturnType<typeof make>) => {
   const layer = s.getSnapshot().document.layers[0]
-  return layer ? Array.from(toDense(layer.pixels)) : []
+  return layer ? Array.from(toDense(celOf(layer, 0).pixels)) : []
 }
 const px = (s: ReturnType<typeof make>, x: number, y: number) => {
   const layer = s.getSnapshot().document.layers[0]
   if (!layer) throw new Error('no layer')
-  return readPixel(layer.pixels, x, y)
+  return readPixel(celOf(layer, 0).pixels, x, y)
 }
 
 describe('strokes', () => {
@@ -158,7 +159,10 @@ describe('strokes', () => {
     expect(s.undo()).toBe(true)
     const layer = s.getSnapshot().document.layers.find((l) => l.id === id)
     if (!layer) throw new Error('layer not restored')
-    expect([readPixel(layer.pixels, 0, 0), readPixel(layer.pixels, 2, 0)]).toEqual([0, 0])
+    expect([
+      readPixel(celOf(layer, 0).pixels, 0, 0),
+      readPixel(celOf(layer, 0).pixels, 2, 0),
+    ]).toEqual([0, 0])
   })
 
   it('newDocument mid-stroke: the stroke leaves no undo entry', () => {

@@ -13,7 +13,7 @@ Goals (from the design spec):
 - Export an exact PNG with a scale factor.
 - Let an AI read regions and send draw batches. Each batch is one undo step.
 
-Non-goals in v1 (design spec): accounts, cloud save, collaboration, animation, image import, layer opacity and blend modes, SSR. The spec also lists "a hosted MCP endpoint" as a non-goal. The code now has one (the hosted relay, section 6b), so that line of the spec is out of date.
+Non-goals in v1 (design spec): accounts, cloud save, collaboration, animation, image import, layer opacity and blend modes, SSR. The spec also lists "a hosted MCP endpoint" as a non-goal. The code now has one (the hosted relay, section 6b), so that line of the spec is out of date. Story 3 adds frames and FPS, so "animation" is out of date too.
 
 ```mermaid
 flowchart LR
@@ -88,7 +88,7 @@ Dependencies point inward. Not every module has all four folders.
 | editor | application | `application/editor.service.ts`, `editor.ports.ts` | `EditorService` (the single write path), ports `DocumentStore` and `Renderer`. |
 | editor | infrastructure | `infrastructure/canvas-renderer.adapter.ts`, `camera.ts` | Canvas drawing, zoom and pan. |
 | editor | interface | `interface/CanvasView.tsx`, `Toolbar.tsx`, `PalettePanel.tsx`, `LayersPanel.tsx`, `NewDocumentDialog.tsx`, `EditorContext.tsx`, `use-editor-state.ts` | React UI. |
-| document | application | `application/document.mapper.ts`, `import-document.use-case.ts`, `export-document.use-case.ts` | Convert between the editor document and the JSON file v1. |
+| document | application | `application/document.mapper.ts`, `import-document.use-case.ts`, `export-document.use-case.ts` | Convert between the editor document and the JSON file (writes v2, reads v1 and v2). |
 | document | infrastructure | `infrastructure/indexeddb-store.adapter.ts` | Autosave store (IndexedDB). |
 | export | application | `export-png.use-case.ts`, `png-encoder.ts` | PNG export. |
 | mcp | application | `application/mcp-handlers.ts` | `handleBridgeRequest`: run one tool call on the editor. |
@@ -124,7 +124,7 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 ## 5. Core domain design
 
-**Document and layers.** `EditorDocument` (`domain/layer.ts`) has `width`, `height`, `layers`, `palette` and `modifiedAt`. A `Layer` has `id`, `name`, `visible` and `pixels`, sparse 64x64 RGBA tiles (`PixelTiles`, `domain/pixel-tiles.ts`), allocated on first paint; unpainted pixels read as transparent. Layer index 0 is the bottom. Default new document side is 32 (`DEFAULT_SIDE` in `editor.service.ts`).
+**Document and layers.** `EditorDocument` (`domain/layer.ts`) has `width`, `height`, `layers`, `palette`, `fps` and `modifiedAt`. A `Layer` has `id`, `name`, `visible` and `cels`, one per frame; every layer has the same number of cels. A cel is sparse 64x64 RGBA tiles (`PixelTiles`, `domain/pixel-tiles.ts`), allocated on first paint; unpainted pixels read as transparent. Layer index 0 is the bottom. Default new document side is 32 (`DEFAULT_SIDE` in `editor.service.ts`).
 
 **Pixels and color.** In domain code a color (`Rgba`) is one unsigned 32-bit number, `0xRRGGBBAA` (`domain/color.ts`). `parseHex` accepts `#rrggbb` (alpha becomes ff) or `#rrggbbaa` and throws on other input. `toHex` always writes `#rrggbbaa`. Erasing means writing `#00000000`.
 
@@ -142,7 +142,7 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 - Autosave: `indexeddb-store.adapter.ts` writes the document as JSON text under key `autosave` in the `documents` store of database `pixel-drawer`. `AUTOSAVE_MS = 1000` in `editor.service.ts`. Writes run one after another in a chain.
 - On start, `main.tsx` loads before the first render. If the load fails, the app starts with a new document and the warning "Autosave is not available" (no store is given, so autosave cannot overwrite the saved drawing). If the saved data is corrupt, the adapter copies the raw value to a backup key (`autosave-backup-<time>`), removes the bad value and shows a warning.
-- File v1: `document.mapper.ts` converts both ways. Each layer is deflate-raw compressed (`CompressionStream`) and base64 encoded. On read it checks `version` (a newer version gives an "update the app" error), validates with `DocumentV1Schema`, and inflates with a size limit (a guard against decompression bombs). Text over `LIMITS.maxFileBytes` is rejected.
+- File v2: `document.mapper.ts` writes with `toDocumentV2` and reads with `fromDocumentJson`. The file has `fps` and, in each layer, `cels`: one entry per frame. Each cel is deflate-raw compressed (`CompressionStream`) in 64-row bands and base64 encoded, one cel at a time. On read it checks `version` (a newer version gives an "update the app" error). A v1 file is validated with `DocumentV1Schema` and opens as 1 frame at `DEFAULT_FPS` (8); any other file is validated with `DocumentV2Schema` (same cel count in every layer, frame caps below). Each cel is inflated with a size limit (a guard against decompression bombs). Text over `LIMITS.maxFileBytes` is rejected.
 
 **PNG export.** `export-png.use-case.ts` accepts a whole-number scale from 1 to 16 (`MAX_PNG_SCALE`), and the larger side times scale must be at most 4096 (`MAX_PNG_SIDE`). It composites the layers, repeats pixels (`scalePixels`), and encodes with `encodePng` in `png-encoder.ts` (own CRC32, zlib from `CompressionStream('deflate')`). The file name is `drawing.png`.
 
@@ -250,8 +250,12 @@ An empty poll (204) does not change the status. The code comment says an empty p
 | `maxPointsPerBatch` | 65,536 |
 | `maxRegionSide` | 64 |
 | `maxFileBytes` | 180,000,000 |
+| `maxFrames` | 64 |
+| `maxFramePixels` | 16,777,216 (frames x width x height) |
+| `maxDocPixels` | 32,000,000 (layers x frames x width x height) |
+| `maxFps` | 30 |
 
-Other caps in code: reply and WebSocket payload 2 MiB; layer `data` max 21,400,000 characters (`document.schema.ts`); file max 180 MB (180,000,000 bytes) (`packages/contract/src/limits.ts`); layer id `^[a-z0-9]{1,12}$`; colors `#rrggbb` or `#rrggbbaa`. Schemas use `strictObject`, so unknown keys are rejected.
+Other caps in code: reply and WebSocket payload 2 MiB; one cel (v1 layer `data`) max 21,400,000 characters (`document.schema.ts`); file max 180 MB (180,000,000 bytes) (`packages/contract/src/limits.ts`); layer id `^[a-z0-9]{1,12}$`; colors `#rrggbb` or `#rrggbbaa`. Schemas use `strictObject`, so unknown keys are rejected.
 
 **Security.**
 

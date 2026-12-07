@@ -33,6 +33,7 @@ export const scalePixels = (
   height: number,
   scale: number,
 ): Uint8ClampedArray => {
+  if (scale === 1) return rgba // no caller writes to the result, so skip the copy
   const out = new Uint8ClampedArray(width * scale * height * scale * 4)
   const w = width * scale
   const rowLen = w * 4

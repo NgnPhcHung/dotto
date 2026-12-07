@@ -1,6 +1,6 @@
 import type { Rgba } from '../color.ts'
 import type { Point } from '../geometry.ts'
-import type { Layer } from '../layer.ts'
+import type { Cel } from '../layer.ts'
 import { createPatchBuilder, type Patch } from '../patch.ts'
 
 export const linePoints = (from: Point, to: Point): Point[] => {
@@ -31,12 +31,12 @@ export const linePoints = (from: Point, to: Point): Point[] => {
 }
 
 export const lineTool = (
-  layer: Layer,
+  cel: Cel,
   width: number,
   height: number,
   args: { color: Rgba; from: Point; to: Point },
 ): Patch => {
-  const pb = createPatchBuilder(layer, width, height)
+  const pb = createPatchBuilder(cel, width, height)
   for (const p of linePoints(args.from, args.to)) pb.set(p.x, p.y, args.color)
   return pb.build()
 }

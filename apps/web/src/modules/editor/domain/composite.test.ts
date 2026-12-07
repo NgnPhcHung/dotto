@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { parseHex, unpack } from './color.ts'
-import { compositeLayers } from './composite.ts'
-import { createLayer, type EditorDocument, type Layer } from './layer.ts'
+import { compositeLayers, type FrameView } from './composite.ts'
+import { celOf, createLayer, type EditorDocument, type Layer } from './layer.ts'
 import { fromDense, writePixel } from './pixel-tiles.ts'
 
 const layer = (id: string, colors: string[], visible = true, width = 2): Layer => ({
   id,
   name: id,
   visible,
-  pixels: fromDense(
-    new Uint8Array(colors.flatMap((c) => unpack(parseHex(c)))),
-    width,
-    colors.length / width,
-  ),
+  cels: [
+    fromDense(
+      new Uint8Array(colors.flatMap((c) => unpack(parseHex(c)))),
+      width,
+      colors.length / width,
+    ),
+  ],
 })
 
 const doc = (layers: Layer[]): EditorDocument => ({
@@ -20,13 +22,17 @@ const doc = (layers: Layer[]): EditorDocument => ({
   height: 1,
   layers,
   palette: [],
+  fps: 8,
   modifiedAt: '',
 })
+
+const FRAME_0: FrameView = { frame: 0, onion: false }
 
 describe('compositeLayers', () => {
   it('opaque top pixel covers the one below', () => {
     const out = compositeLayers(
       doc([layer('a', ['#0000ff', '#0000ff']), layer('b', ['#00ff00', '#00000000'])]),
+      FRAME_0,
     )
     expect([...out]).toEqual([0, 255, 0, 255, 0, 0, 255, 255])
   })
@@ -34,6 +40,7 @@ describe('compositeLayers', () => {
   it('ignores hidden layers', () => {
     const out = compositeLayers(
       doc([layer('a', ['#0000ff', '#0000ff']), layer('b', ['#00ff00', '#00ff00'], false)]),
+      FRAME_0,
     )
     expect([...out]).toEqual([0, 0, 255, 255, 0, 0, 255, 255])
   })
@@ -41,12 +48,13 @@ describe('compositeLayers', () => {
   it('blends straight alpha', () => {
     const out = compositeLayers(
       doc([layer('a', ['#0000ff', '#0000ff']), layer('b', ['#ff000080', '#00000000'])]),
+      FRAME_0,
     )
     expect([...out.slice(0, 4)]).toEqual([128, 0, 127, 255])
   })
 
   it('returns only the requested rect', () => {
-    const out = compositeLayers(doc([layer('a', ['#0000ff', '#ff0000'])]), {
+    const out = compositeLayers(doc([layer('a', ['#0000ff', '#ff0000'])]), FRAME_0, {
       x: 1,
       y: 0,
       w: 1,
@@ -56,7 +64,7 @@ describe('compositeLayers', () => {
   })
 
   it('gives 0,0,0,0 when alpha is 0', () => {
-    const out = compositeLayers(doc([layer('a', ['#ff000000', '#00000000'])]))
+    const out = compositeLayers(doc([layer('a', ['#ff000000', '#00000000'])]), FRAME_0)
     expect([...out]).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
   })
 
@@ -78,18 +86,19 @@ describe('compositeLayers', () => {
   ]
 
   it('returns the center pixel of a 3x3 doc', () => {
-    const out = compositeLayers(grid(nine), { x: 1, y: 1, w: 1, h: 1 })
+    const out = compositeLayers(grid(nine), FRAME_0, { x: 1, y: 1, w: 1, h: 1 })
     expect([...out]).toEqual([5, 0, 0, 255])
   })
 
   it('returns a multi-row sub-rect in row order', () => {
-    const out = compositeLayers(grid(nine), { x: 1, y: 1, w: 2, h: 2 })
+    const out = compositeLayers(grid(nine), FRAME_0, { x: 1, y: 1, w: 2, h: 2 })
     expect([...out]).toEqual([5, 0, 0, 255, 6, 0, 0, 255, 8, 0, 0, 255, 9, 0, 0, 255])
   })
 
   it('keeps straight color for semi-transparent over transparent', () => {
     const out = compositeLayers(
       doc([layer('a', ['#00000000', '#00000000']), layer('b', ['#ff000080', '#00000000'])]),
+      FRAME_0,
     )
     expect([...out.slice(0, 4)]).toEqual([255, 0, 0, 128])
   })
@@ -97,6 +106,7 @@ describe('compositeLayers', () => {
   it('blends semi-transparent over semi-transparent', () => {
     const out = compositeLayers(
       doc([layer('a', ['#0000ff80', '#00000000']), layer('b', ['#ff000080', '#00000000'])]),
+      FRAME_0,
     )
     expect([...out.slice(0, 4)]).toEqual([170, 0, 85, 192])
   })
@@ -104,16 +114,91 @@ describe('compositeLayers', () => {
   it('blends across tile borders and skips tiles no layer painted', () => {
     const bottom = createLayer('a', 'a', 130, 70)
     const top = createLayer('b', 'b', 130, 70)
-    writePixel(bottom.pixels, 63, 0, 0x0000ffff)
-    writePixel(bottom.pixels, 64, 0, 0x0000ffff)
-    writePixel(top.pixels, 64, 0, 0x00ff00ff)
-    writePixel(top.pixels, 129, 69, 0xff0000ff)
+    writePixel(celOf(bottom, 0).pixels, 63, 0, 0x0000ffff)
+    writePixel(celOf(bottom, 0).pixels, 64, 0, 0x0000ffff)
+    writePixel(celOf(top, 0).pixels, 64, 0, 0x00ff00ff)
+    writePixel(celOf(top, 0).pixels, 129, 69, 0xff0000ff)
     const big = { ...doc([bottom, top]), width: 130, height: 70 }
-    const out = compositeLayers(big, { x: 62, y: 0, w: 4, h: 1 })
+    const out = compositeLayers(big, FRAME_0, { x: 62, y: 0, w: 4, h: 1 })
     expect([...out]).toEqual([0, 0, 0, 0, 0, 0, 255, 255, 0, 255, 0, 255, 0, 0, 0, 0])
-    const full = compositeLayers(big)
+    const full = compositeLayers(big, FRAME_0)
     expect(full.length).toBe(130 * 70 * 4)
     expect([...full.slice(-4)]).toEqual([255, 0, 0, 255])
     expect(full.reduce((n, v) => n + (v === 0 ? 0 : 1), 0)).toBe(2 + 2 + 2)
+  })
+
+  // -- Frames and onion skin --
+
+  const NONE = '#00000000'
+  const RED = '#ff0000'
+  const GREEN = '#00ff00'
+  const BLUE = '#0000ff'
+  const cel = (colors: string[]) =>
+    fromDense(new Uint8Array(colors.flatMap((c) => unpack(parseHex(c)))), 4, 1)
+  const animated: EditorDocument = {
+    ...doc([
+      {
+        id: 'a',
+        name: 'a',
+        visible: true,
+        cels: [
+          cel([RED, NONE, RED, RED]),
+          cel([NONE, NONE, GREEN, NONE]),
+          cel([NONE, BLUE, BLUE, BLUE]),
+        ],
+      },
+    ]),
+    width: 4,
+  }
+
+  it('onion off: composites only the chosen frame', () => {
+    const out = compositeLayers(animated, { frame: 1, onion: false })
+
+    expect([...out]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0, 255, 0, 0, 0, 0])
+  })
+
+  it('onion on: prev and next show faintly behind, an opaque active pixel hides them', () => {
+    const out = compositeLayers(animated, { frame: 1, onion: true })
+
+    expect([...out]).toEqual([
+      ...[255, 0, 0, 77],
+      ...[0, 0, 255, 77],
+      ...[0, 255, 0, 255],
+      // prev red, then next blue over it, both at 30% alpha
+      ...[105, 0, 150, 131],
+    ])
+  })
+
+  it('onion on: a half-transparent active pixel blends over the previous frame ghost in place', () => {
+    const one = (c: string) => fromDense(new Uint8Array(unpack(parseHex(c))), 1, 1)
+    const two: EditorDocument = {
+      ...doc([{ id: 'a', name: 'a', visible: true, cels: [one(RED), one('#00ff0080')] }]),
+      width: 1,
+    }
+
+    const out = compositeLayers(two, { frame: 1, onion: true })
+
+    // ghost a=77, active a=128: 77*127/255=38.35, outA=166.35; r=255*38.35/166.35=59, g=255*128/166.35=196
+    expect([...out]).toEqual([59, 196, 0, 166])
+  })
+
+  it('onion on the first frame: only the next frame shows as a ghost', () => {
+    const out = compositeLayers(animated, { frame: 0, onion: true })
+
+    expect([...out]).toEqual([255, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255])
+  })
+
+  it('onion on the last frame: only the previous frame shows as a ghost', () => {
+    const out = compositeLayers(animated, { frame: 2, onion: true })
+
+    expect([...out]).toEqual([0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255])
+  })
+
+  it('onion on a 1-frame document: same result as onion off', () => {
+    const single = doc([layer('a', ['#0000ff80', '#ff0000'])])
+
+    const out = compositeLayers(single, { frame: 0, onion: true })
+
+    expect(out).toEqual(compositeLayers(single, FRAME_0))
   })
 })

@@ -172,11 +172,12 @@ input:not([type="range"], [type="checkbox"]) {
 .app {
   display: grid;
   grid-template-columns: var(--size-rail) minmax(0, 1fr) var(--size-panel);
-  grid-template-rows: auto minmax(var(--size-toolbar), auto) minmax(0, 1fr) var(--size-status);
+  grid-template-rows: auto minmax(var(--size-toolbar), auto) minmax(0, 1fr) auto var(--size-status);
   grid-template-areas:
     "banner banner banner"
     "toolbar toolbar toolbar"
     "rail canvas panel"
+    "timeline timeline timeline"
     "status status status";
   height: 100dvh;
   overflow: hidden;
@@ -248,6 +249,11 @@ input:not([type="range"], [type="checkbox"]) {
   border-top: var(--border-width) solid var(--color-border);
 }
 
+.app__timeline {
+  grid-area: timeline;
+  min-width: 0;
+}
+
 .app__status {
   grid-area: status;
   display: flex;
@@ -270,12 +276,13 @@ input:not([type="range"], [type="checkbox"]) {
 @media (max-width: 820px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto var(--size-status);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto var(--size-status);
     grid-template-areas:
       "banner"
       "toolbar"
       "rail"
       "canvas"
+      "timeline"
       "panel"
       "status";
   }
@@ -302,7 +309,7 @@ input:not([type="range"], [type="checkbox"]) {
   }
 
   .app__panel {
-    max-height: 40dvh;
+    max-height: 20dvh;
     border-left: 0;
     border-top: var(--border-width) solid var(--color-border);
   }

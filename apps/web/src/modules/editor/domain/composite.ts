@@ -1,5 +1,5 @@
 import type { Rect } from './geometry.ts'
-import type { EditorDocument } from './layer.ts'
+import { type EditorDocument, frameCount } from './layer.ts'
 import { TILE } from './pixel-tiles.ts'
 
 // Blends one pixel of every given tile (bottom to top) into `out` at `outIndex`.
@@ -30,17 +30,20 @@ const blendPixel = (
   out[outIndex + 3] = Math.round(da * 255)
 }
 
-// rect must be inside the doc (callers pass patchBounds/unionRect results).
+// Which frame to composite; onion adds its neighbours, faded, behind it.
+export type FrameView = { readonly frame: number; readonly onion: boolean }
+
+const ONION_ALPHA = 0.3
+
 // Tiles no visible layer has painted are skipped; their pixels stay 0,0,0,0.
-export const compositeLayers = (doc: EditorDocument, rect?: Rect): Uint8ClampedArray => {
-  const area = rect ?? { x: 0, y: 0, w: doc.width, h: doc.height }
+const compositeFrame = (doc: EditorDocument, frame: number, area: Rect): Uint8ClampedArray => {
   const out = new Uint8ClampedArray(area.w * area.h * 4)
-  const layers = doc.layers.filter((layer) => layer.visible)
+  const cels = doc.layers.filter((layer) => layer.visible).map((layer) => layer.cels[frame])
   const cols = Math.ceil(doc.width / TILE)
   for (let ty = Math.floor(area.y / TILE); ty * TILE < area.y + area.h; ty++) {
     for (let tx = Math.floor(area.x / TILE); tx * TILE < area.x + area.w; tx++) {
-      const tiles = layers
-        .map((layer) => layer.pixels.tiles[ty * cols + tx])
+      const tiles = cels
+        .map((cel) => cel?.tiles[ty * cols + tx])
         .filter((tile) => tile !== undefined)
       if (tiles.length === 0) continue
       const y1 = Math.min(area.y + area.h, (ty + 1) * TILE)
@@ -54,4 +57,29 @@ export const compositeLayers = (doc: EditorDocument, rect?: Rect): Uint8ClampedA
     }
   }
   return out
+}
+
+const fadeAlpha = (pixels: Uint8ClampedArray): Uint8ClampedArray => {
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = Math.round((pixels[i] ?? 0) * ONION_ALPHA)
+  return pixels
+}
+
+// rect must be inside the doc (callers pass patchBounds/unionRect results).
+export const compositeLayers = (
+  doc: EditorDocument,
+  view: FrameView,
+  rect?: Rect,
+): Uint8ClampedArray => {
+  const area = rect ?? { x: 0, y: 0, w: doc.width, h: doc.height }
+  const current = compositeFrame(doc, view.frame, area)
+  if (!view.onion) return current
+  const ghosts = [view.frame - 1, view.frame + 1]
+    .filter((frame) => frame >= 0 && frame < frameCount(doc))
+    .map((frame) => fadeAlpha(compositeFrame(doc, frame, area)))
+  if (ghosts.length === 0) return current
+  // Bottom to top: prev, next, then the active frame over them.
+  const stack = [...ghosts, current]
+  // blendPixel reads every source before it writes, so blending into `current` is safe.
+  for (let i = 0; i < current.length; i += 4) blendPixel(stack, i, current, i)
+  return current
 }
