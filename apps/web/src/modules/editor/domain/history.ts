@@ -2,7 +2,11 @@ import type { Layer } from './layer.ts'
 import type { Patch } from './patch.ts'
 import { tileBytes } from './pixel-tiles.ts'
 
-export type LayersSnapshot = { readonly layers: readonly Layer[]; readonly activeLayerId: string }
+export type LayersSnapshot = {
+  readonly layers: readonly Layer[]
+  readonly activeLayerId: string
+  readonly activeFrame: number
+}
 
 export type HistoryEntry =
   | { kind: 'pixels'; label: string; patches: readonly Patch[] }
@@ -23,10 +27,12 @@ const sizeOf = (entry: HistoryEntry): number => {
   if (entry.kind === 'pixels') {
     return entry.patches.reduce((sum, p) => sum + p.indices.byteLength * 3, 0)
   }
-  const kept = new Set(entry.after.layers.map((l) => l.id))
+  // By identity: a deleted layer or frame is held only by this entry.
+  const kept = new Set(entry.after.layers.flatMap((l) => l.cels))
   return entry.before.layers
-    .filter((l) => !kept.has(l.id))
-    .reduce((sum, l) => sum + tileBytes(l.pixels), 0)
+    .flatMap((l) => l.cels)
+    .filter((cel) => !kept.has(cel))
+    .reduce((sum, cel) => sum + tileBytes(cel), 0)
 }
 
 export const createHistory = (maxBytes = 64 * 1024 * 1024): History => {

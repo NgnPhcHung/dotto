@@ -2,6 +2,7 @@ import { type JSX, useState } from 'react'
 import { CanvasView } from './modules/editor/interface/CanvasView.tsx'
 import { LayersPanel } from './modules/editor/interface/LayersPanel.tsx'
 import { PalettePanel } from './modules/editor/interface/PalettePanel.tsx'
+import { Timeline } from './modules/editor/interface/Timeline.tsx'
 import { Toolbar } from './modules/editor/interface/Toolbar.tsx'
 import { ToolRail } from './modules/editor/interface/ToolRail.tsx'
 import { useEditorState } from './modules/editor/interface/use-editor-state.ts'
@@ -38,6 +39,9 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <PalettePanel />
         <LayersPanel />
       </aside>
+      <div className="app__timeline">
+        <Timeline />
+      </div>
       <StatusBar zoom={zoom} />
     </div>
   )

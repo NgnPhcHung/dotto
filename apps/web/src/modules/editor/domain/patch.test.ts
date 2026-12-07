@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createLayer } from './layer.ts'
+import { celOf, createLayer } from './layer.ts'
 import { applyPatch, createPatchBuilder, patchBounds } from './patch.ts'
 import { readPixel, toDense, writePixel } from './pixel-tiles.ts'
 
 describe('patch', () => {
   it('skips out-of-bounds points', () => {
-    const layer = createLayer('a', 'A', 4, 4)
+    const layer = celOf(createLayer('a', 'A', 4, 4), 0)
     const b = createPatchBuilder(layer, 4, 4)
     b.set(-1, 0, 1)
     b.set(4, 0, 1)
@@ -13,7 +13,7 @@ describe('patch', () => {
   })
 
   it('keeps the first before and last after, drops unchanged', () => {
-    const layer = createLayer('a', 'A', 4, 4)
+    const layer = celOf(createLayer('a', 'A', 4, 4), 0)
     const b = createPatchBuilder(layer, 4, 4)
     b.set(1, 1, 0x11111111)
     b.set(1, 1, 0x22222222)
@@ -25,7 +25,7 @@ describe('patch', () => {
   })
 
   it('sorts indices ascending with aligned values when most pixels are touched', () => {
-    const layer = createLayer('a', 'A', 4, 4)
+    const layer = celOf(createLayer('a', 'A', 4, 4), 0)
     writePixel(layer.pixels, 3, 1, 0x00000007)
     const b = createPatchBuilder(layer, 4, 4)
     for (let i = 15; i >= 1; i--) b.set(i % 4, (i - (i % 4)) / 4, i)
@@ -36,7 +36,7 @@ describe('patch', () => {
   })
 
   it('sorts indices ascending with aligned values when few pixels are touched', () => {
-    const layer = createLayer('a', 'A', 4, 4)
+    const layer = celOf(createLayer('a', 'A', 4, 4), 0)
     const b = createPatchBuilder(layer, 4, 4)
     b.set(2, 3, 0x11111111)
     b.set(1, 0, 0x22222222)
@@ -47,7 +47,7 @@ describe('patch', () => {
   })
 
   it('forward then backward restores exact bytes', () => {
-    const layer = createLayer('a', 'A', 4, 4)
+    const layer = celOf(createLayer('a', 'A', 4, 4), 0)
     const original = toDense(layer.pixels)
     const b = createPatchBuilder(layer, 4, 4)
     b.set(0, 0, 0xff0000ff)
@@ -63,6 +63,7 @@ describe('patch', () => {
   it('computes bounds', () => {
     const p = {
       layerId: 'a',
+      frame: 0,
       indices: Uint32Array.of(1 * 8 + 1, 2 * 8 + 3),
       before: Uint32Array.of(0, 0),
       after: Uint32Array.of(1, 1),
@@ -73,6 +74,7 @@ describe('patch', () => {
   it('has no bounds when empty', () => {
     const empty = {
       layerId: 'a',
+      frame: 0,
       indices: new Uint32Array(0),
       before: new Uint32Array(0),
       after: new Uint32Array(0),
@@ -81,7 +83,7 @@ describe('patch', () => {
   })
 
   it('painting the same opaque high-red color gives an empty patch', () => {
-    const layer = createLayer('a', 'A', 2, 1)
+    const layer = celOf(createLayer('a', 'A', 2, 1), 0)
     writePixel(layer.pixels, 0, 0, 0xff0000ff)
     const b = createPatchBuilder(layer, 2, 1)
     b.set(0, 0, 0xff0000ff)
@@ -89,7 +91,7 @@ describe('patch', () => {
   })
 
   it('builder ignores non-integer points', () => {
-    const b = createPatchBuilder(createLayer('a', 'A', 4, 4), 4, 4)
+    const b = createPatchBuilder(celOf(createLayer('a', 'A', 4, 4), 0), 4, 4)
     b.set(1.5, 0, 1)
     expect(b.build().indices.length).toBe(0)
   })
@@ -97,15 +99,27 @@ describe('patch', () => {
   it('applyPatch throws on layer mismatch', () => {
     const p = {
       layerId: 'x',
+      frame: 0,
       indices: new Uint32Array(0),
       before: new Uint32Array(0),
       after: new Uint32Array(0),
     }
-    expect(() => applyPatch(createLayer('a', 'A', 1, 1), p, 'forward')).toThrow()
+    expect(() => applyPatch(celOf(createLayer('a', 'A', 1, 1), 0), p, 'forward')).toThrow()
+  })
+
+  it('applyPatch: given a patch built for another frame, throws and writes nothing', () => {
+    const layer = createLayer('a', 'A', 2, 1, 2)
+    const b = createPatchBuilder(celOf(layer, 0), 2, 1)
+    b.set(0, 0, 0xff0000ff)
+    const p = b.build()
+
+    expect(p.frame).toBe(0)
+    expect(() => applyPatch(celOf(layer, 1), p, 'forward')).toThrow('patch frame mismatch')
+    expect(readPixel(celOf(layer, 1).pixels, 0, 0)).toBe(0)
   })
 
   it('keeps the original before when the layer changes between sets', () => {
-    const layer = createLayer('a', 'A', 2, 1)
+    const layer = celOf(createLayer('a', 'A', 2, 1), 0)
     const b = createPatchBuilder(layer, 2, 1)
     b.set(0, 0, 0xff0000ff)
     applyPatch(layer, b.build(), 'forward')
@@ -116,7 +130,7 @@ describe('patch', () => {
   })
 
   it('treats the signed form of an opaque color as unchanged', () => {
-    const layer = createLayer('a', 'A', 2, 1)
+    const layer = celOf(createLayer('a', 'A', 2, 1), 0)
     writePixel(layer.pixels, 0, 0, 0xff0000ff)
     const b = createPatchBuilder(layer, 2, 1)
     b.set(0, 0, -16776961)
@@ -124,7 +138,7 @@ describe('patch', () => {
   })
 
   it('one pixel on an empty 2000x2000 layer allocates one tile in the builder and the layer', () => {
-    const layer = createLayer('a', 'A', 2000, 2000)
+    const layer = celOf(createLayer('a', 'A', 2000, 2000), 0)
     const b = createPatchBuilder(layer, 2000, 2000)
     b.set(1999, 1999, 0xff0000ff)
     expect(b.tileCount()).toBe(1)
@@ -133,7 +147,7 @@ describe('patch', () => {
   })
 
   it('builds indices in ascending document order across tiles', () => {
-    const layer = createLayer('a', 'A', 200, 200)
+    const layer = celOf(createLayer('a', 'A', 200, 200), 0)
     const b = createPatchBuilder(layer, 200, 200)
     b.set(0, 64, 4)
     b.set(130, 0, 3)
@@ -145,7 +159,7 @@ describe('patch', () => {
   })
 
   it('erasing an unpainted pixel gives an empty patch and allocates no tile', () => {
-    const layer = createLayer('a', 'A', 200, 200)
+    const layer = celOf(createLayer('a', 'A', 200, 200), 0)
     const b = createPatchBuilder(layer, 200, 200)
     b.set(150, 150, 0)
     expect(b.build().indices.length).toBe(0)
