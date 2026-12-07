@@ -2,6 +2,16 @@
 
 All notable changes to Pixel Drawer are listed here. Versions follow Semantic Versioning.
 
+## [1.8.0] - 2026-12-07
+
+### Added
+
+- A draw command: run /pixel-drawer:draw, then type what to draw in your next message.
+- Your AI can start a new drawing. You must confirm it in the editor tab. If you do not answer in 15 seconds, nothing changes.
+- Your AI can add, copy, delete, move and select frames.
+- Your AI can set the FPS, turn onion skin on or off, and play or stop the animation.
+- Your AI can read and draw on a frame by its number.
+
 ## [1.7.0] - 2026-12-07
 
 ### Added

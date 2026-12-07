@@ -28,7 +28,8 @@ type PendingCall = {
 }
 
 const HOST = '127.0.0.1'
-const DEFAULT_TIMEOUT_MS = 10_000
+// Longer than the 15 s the tab gives the user to confirm new_document, so the tab's answer arrives first.
+const DEFAULT_TIMEOUT_MS = 20_000
 const DEFAULT_MAX_PAYLOAD = 2 * 1024 * 1024
 const NOT_CONNECTED_MESSAGE =
   'No editor tab is connected. Open Pixel Drawer and click "Connect AI".'

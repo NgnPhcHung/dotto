@@ -27,6 +27,54 @@ const fakeFetch = (responses: Array<Response>): { calls: Array<Call>; fetchImpl:
   return { calls, fetchImpl }
 }
 
+const SECOND_REQUEST = { id: 'r2', tool: 'get_document_info' }
+const SECOND_RESPONSE: BridgeResponse = { id: 'r2', ok: true, result: { width: 32 } }
+
+/**
+ * Polls get the queued responses, then wait for abort. Replies get `replyStatus` and their
+ * bodies are kept, so the order of polls and replies does not matter.
+ */
+const routedFetch = (polls: Array<Response>, replyStatus = 200) => {
+  const replies: Array<unknown> = []
+  let waiting = 0
+  const fetchImpl: RelayFetch = (url, init) => {
+    if (url.startsWith('/api/relay/reply')) {
+      if (replyStatus === 200) replies.push(JSON.parse(String(init.body)))
+
+      return Promise.resolve(new Response(null, { status: replyStatus }))
+    }
+    const next = polls.shift()
+
+    if (next) return Promise.resolve(next)
+
+    waiting += 1
+
+    return new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        waiting -= 1
+        reject(new DOMException('aborted', 'AbortError'))
+      })
+    })
+  }
+
+  return { replies, fetchImpl, openPolls: () => waiting }
+}
+
+const deferred = (): {
+  promise: Promise<BridgeResponse>
+  resolve: (value: BridgeResponse) => void
+} => {
+  let resolve: (value: BridgeResponse) => void = () => undefined
+  const promise = new Promise<BridgeResponse>((done) => {
+    resolve = done
+  })
+
+  return { promise, resolve }
+}
+
+// Lets every pending promise callback run, so a test can check that nothing was posted.
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve))
+
 const waitForCalls = (calls: Array<Call>, count: number): Promise<void> =>
   vi.waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(count))
 
@@ -79,5 +127,68 @@ describe('createRelayBridge', () => {
 
     expect(calls[0]?.init.signal?.aborted).toBe(true)
     expect(statuses).toEqual(['connecting', 'disconnected'])
+  })
+
+  it('a reply that waits for the user: the next call is polled and answered meanwhile', async () => {
+    const relay = routedFetch([Response.json(REQUEST), Response.json(SECOND_REQUEST)])
+    const first = deferred()
+    const onMessage = vi.fn((raw: unknown) =>
+      raw !== null && typeof raw === 'object' && 'id' in raw && raw.id === 'r1'
+        ? first.promise
+        : Promise.resolve(SECOND_RESPONSE),
+    )
+    const bridge = createRelayBridge({ token: TOKEN, onMessage, fetchImpl: relay.fetchImpl })
+
+    bridge.connect()
+    await vi.waitFor(() => expect(relay.replies).toEqual([SECOND_RESPONSE]))
+    first.resolve(RESPONSE)
+
+    await vi.waitFor(() => expect(relay.replies).toEqual([SECOND_RESPONSE, RESPONSE]))
+    expect(bridge.getStatus()).toBe('connected')
+    bridge.disconnect()
+  })
+
+  it('a reply that is ready after a disconnect: is not posted', async () => {
+    const relay = routedFetch([Response.json(REQUEST)])
+    const first = deferred()
+    const onMessage = vi.fn(() => first.promise)
+    const bridge = createRelayBridge({ token: TOKEN, onMessage, fetchImpl: relay.fetchImpl })
+
+    bridge.connect()
+    await vi.waitFor(() => expect(onMessage).toHaveBeenCalled())
+    bridge.disconnect()
+    first.resolve(RESPONSE)
+    await flush()
+
+    expect(relay.replies).toEqual([])
+    expect(bridge.getStatus()).toBe('disconnected')
+  })
+
+  it('a failed reply post: becomes error and stops polling', async () => {
+    const relay = routedFetch([Response.json(REQUEST)], 500)
+    const bridge = createRelayBridge({
+      token: TOKEN,
+      onMessage: () => RESPONSE,
+      fetchImpl: relay.fetchImpl,
+    })
+
+    bridge.connect()
+
+    await vi.waitFor(() => expect(bridge.getStatus()).toBe('error'))
+    expect(relay.openPolls()).toBe(0)
+  })
+
+  it('an onMessage that rejects: becomes error and raises no unhandled rejection', async () => {
+    const relay = routedFetch([Response.json(REQUEST)])
+    const bridge = createRelayBridge({
+      token: TOKEN,
+      onMessage: () => Promise.reject(new Error('editor bug')),
+      fetchImpl: relay.fetchImpl,
+    })
+
+    bridge.connect()
+
+    await vi.waitFor(() => expect(bridge.getStatus()).toBe('error'))
+    expect(relay.replies).toEqual([])
   })
 })

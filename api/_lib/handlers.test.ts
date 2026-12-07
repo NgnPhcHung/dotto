@@ -1,6 +1,20 @@
-import { describe, expect, it } from 'vitest'
+import type { BridgeRequest } from '@pixel-drawer/contract'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleMcpOtherMethod, handleMcpPost, handlePoll, handleReply } from './handlers.ts'
+import type * as RedisModule from './redis.ts'
 import { readRedisUrl } from './redis.ts'
+
+const fakeRedis = vi.hoisted(() => ({
+  blpop: vi.fn<(key: string, timeout: number) => Promise<[string, string] | null>>(),
+  rpush: vi.fn(),
+  expire: vi.fn(),
+  disconnect: vi.fn(),
+}))
+
+vi.mock('./redis.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof RedisModule>()),
+  openRedis: () => fakeRedis,
+}))
 
 const ORIGIN = 'https://pixeldrawer.example'
 const TOKEN = '0123456789abcdef0123456789abcdef'
@@ -54,5 +68,85 @@ describe('relay api boundary', () => {
     )
     expect(() => readRedisUrl({})).toThrow(/REDIS_URL.*KV_URL.*DRAW_PIXEL_REDIS_URL/)
     expect(() => readRedisUrl({ REDIS_URL: 'https://b.upstash.io' })).toThrow(/REDIS_URL/)
+  })
+})
+
+describe('handlePoll: a queued call reaches the tab only while the server still waits for it', () => {
+  const NEW_DOCUMENT: BridgeRequest = {
+    id: '6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f',
+    tool: 'new_document',
+    args: { width: 32, height: 32 },
+  }
+  const SET_FPS: BridgeRequest = {
+    id: '0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d',
+    tool: 'set_fps',
+    args: { fps: 12 },
+  }
+
+  const pollWithQueued = (request: BridgeRequest, queuedSecondsAgo: number): Promise<Response> => {
+    const payload = JSON.stringify({ queuedAt: Date.now() - queuedSecondsAgo * 1_000, request })
+    fakeRedis.blpop.mockResolvedValueOnce([`req:${TOKEN}`, payload])
+
+    return handlePoll(new Request(`${ORIGIN}/api/relay/poll?token=${TOKEN}`))
+  }
+
+  beforeEach(() => {
+    fakeRedis.blpop.mockReset()
+    fakeRedis.rpush.mockReset()
+    fakeRedis.expire.mockReset()
+  })
+
+  it('new_document with 20 s of server wait left: the tab gets the plain BridgeRequest', async () => {
+    const response = await pollWithQueued(NEW_DOCUMENT, 0)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('application/json')
+    expect(await response.json()).toStrictEqual(NEW_DOCUMENT)
+  })
+
+  it('new_document with 15 s left, less than the 16 s its dialog needs: dropped, answers 204', async () => {
+    const response = await pollWithQueued(NEW_DOCUMENT, 5)
+
+    expect(response.status).toBe(204)
+  })
+
+  it('another tool with 5 s left: the tab gets the plain BridgeRequest', async () => {
+    const response = await pollWithQueued(SET_FPS, 15)
+
+    expect(await response.json()).toStrictEqual(SET_FPS)
+  })
+
+  it('another tool with 2 s left, less than 3 s: dropped, answers 204', async () => {
+    const response = await pollWithQueued(SET_FPS, 18)
+
+    expect(response.status).toBe(204)
+  })
+
+  it('a stale call: writes the failure reply to its reply key and answers 204', async () => {
+    const response = await pollWithQueued(SET_FPS, 18)
+
+    expect(response.status).toBe(204)
+    expect(fakeRedis.rpush).toHaveBeenCalledWith(
+      `res:${TOKEN}:${SET_FPS.id}`,
+      JSON.stringify({
+        id: SET_FPS.id,
+        ok: false,
+        errors: [
+          {
+            path: '',
+            message: 'The call reached the editor tab too late. Nothing changed. Try again.',
+          },
+        ],
+      }),
+    )
+    expect(fakeRedis.expire).toHaveBeenCalledWith(`res:${TOKEN}:${SET_FPS.id}`, 60)
+  })
+
+  it('an invalid item: dropped with no reply', async () => {
+    fakeRedis.blpop.mockResolvedValueOnce([`req:${TOKEN}`, JSON.stringify(SET_FPS)])
+    const response = await handlePoll(new Request(`${ORIGIN}/api/relay/poll?token=${TOKEN}`))
+
+    expect(response.status).toBe(204)
+    expect(fakeRedis.rpush).not.toHaveBeenCalled()
   })
 })

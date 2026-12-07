@@ -38,8 +38,7 @@ const savePreviewsOn = (on: boolean): void => {
 
 export function Timeline(): JSX.Element {
   const service = useEditorService()
-  const { document: doc, activeFrame, onionSkin } = useEditorState()
-  const [playing, setPlaying] = useState(false)
+  const { document: doc, activeFrame, onionSkin, playing } = useEditorState()
   const [previewsOn, setPreviewsOn] = useState(loadPreviewsOn)
   const [previews] = useState(createFramePreviews)
   const [draft, setDraft] = useState<string | null>(null)
@@ -56,10 +55,6 @@ export function Timeline(): JSX.Element {
     setError(result.ok ? '' : result.error)
     setDraft(null)
   }
-
-  useEffect(() => {
-    if (n <= 1) setPlaying(false)
-  }, [n])
 
   useEffect(() => {
     stripRef.current?.children[activeFrame]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -85,7 +80,7 @@ export function Timeline(): JSX.Element {
   }, [playing, fps, service])
 
   const run = (result: Result<void>): void => {
-    setPlaying(false)
+    service.setPlaying(false)
     setError(result.ok ? '' : result.error)
   }
   const go = (index: number): void => {
@@ -109,7 +104,7 @@ export function Timeline(): JSX.Element {
               aria-label="Play"
               aria-pressed={playing}
               disabled={n <= 1}
-              onClick={() => setPlaying(!playing)}
+              onClick={() => service.setPlaying(!playing)}
             >
               {playing ? <PauseIcon /> : <PlayIcon />}
             </button>

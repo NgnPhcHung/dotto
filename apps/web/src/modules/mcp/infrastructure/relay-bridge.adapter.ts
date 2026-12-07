@@ -5,7 +5,7 @@ export type RelayFetch = (input: string, init: RequestInit) => Promise<Response>
 
 export type RelayBridgeOptions = {
   token: string
-  onMessage(raw: unknown): BridgeResponse
+  onMessage(raw: unknown): BridgeResponse | Promise<BridgeResponse>
   fetchImpl?: RelayFetch
 }
 
@@ -56,7 +56,34 @@ export const createRelayBridge = ({
     for (const listener of listeners) listener(status)
   }
 
-  const pollOnce = async (signal: AbortSignal): Promise<void> => {
+  // A disconnect aborts the fetch on purpose; only a live session turns a failure into 'error'.
+  const fail = (current: AbortController): void => {
+    if (session !== current) return
+    session = null
+    current.abort()
+    setStatus('error')
+  }
+
+  const sendReply = async (current: AbortController, raw: unknown): Promise<void> => {
+    const response = await onMessage(raw)
+
+    // The session ended while the reply waited (new_document): the server already timed it out.
+    if (session !== current) return
+
+    const reply = await fetchImpl(`/api/relay/reply?token=${token}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(response),
+      signal: current.signal,
+    })
+
+    if (!reply.ok) throw new Error(`Relay reply failed with ${reply.status}`)
+
+    if (session === current) setStatus('connected')
+  }
+
+  const pollOnce = async (current: AbortController): Promise<void> => {
+    const { signal } = current
     const poll = await fetchImpl(`/api/relay/poll?token=${token}`, { signal, cache: 'no-store' })
 
     if (poll.status === NO_CONTENT) return
@@ -67,26 +94,15 @@ export const createRelayBridge = ({
 
     if (raw === undefined) return
 
-    const reply = await fetchImpl(`/api/relay/reply?token=${token}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(onMessage(raw)),
-      signal,
-    })
-
-    if (!reply.ok) throw new Error(`Relay reply failed with ${reply.status}`)
-
-    setStatus('connected')
+    // Not awaited: while one reply waits for the user, the next call is polled and answered.
+    sendReply(current, raw).catch(() => fail(current))
   }
 
   const run = async (current: AbortController): Promise<void> => {
     try {
-      while (!current.signal.aborted) await pollOnce(current.signal)
+      while (!current.signal.aborted) await pollOnce(current)
     } catch {
-      // A disconnect aborts the fetch on purpose; only a live session turns a failure into 'error'.
-      if (session !== current) return
-      session = null
-      setStatus('error')
+      fail(current)
     }
   }
 

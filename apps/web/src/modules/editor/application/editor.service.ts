@@ -50,6 +50,7 @@ export type EditorState = {
   readonly activeLayerId: string
   readonly activeFrame: number
   readonly onionSkin: boolean
+  readonly playing: boolean
   readonly activeColor: string
   readonly activeTool: Tool
   /** Colors the user painted with, newest first. AI batches, the eraser, the picker and see-through (alpha 0) colors never add. */
@@ -104,6 +105,7 @@ export type EditorService = {
   moveFrame(delta: -1 | 1): Result<void>
   setFps(fps: number): Result<void>
   setOnionSkin(on: boolean): void
+  setPlaying(on: boolean): Result<void>
   setActiveColor(hex: string): Result<void>
   setActiveTool(tool: Tool): void
   addPaletteColor(hex: string): Result<void>
@@ -277,6 +279,7 @@ export const createEditorService = (
   let activeLayerId = doc.layers[0]?.id ?? ''
   let activeFrame = 0
   let onionSkin = false
+  let playing = false
   let activeColor = '#000000ff'
   let activeTool: Tool = 'pencil'
   let recentColors = loadRecentColors(deps.recentColors)
@@ -293,6 +296,7 @@ export const createEditorService = (
     activeLayerId,
     activeFrame,
     onionSkin,
+    playing,
     activeColor,
     activeTool,
     recentColors,
@@ -341,6 +345,7 @@ export const createEditorService = (
     nextReveal?: Uint32Array,
   ): void => {
     doc = next
+    if (frameCount(doc) <= 1) playing = false
     reveal = nextReveal
     revision += 1
     dirty = nextDirty
@@ -498,6 +503,14 @@ export const createEditorService = (
     changeView(() => {
       onionSkin = on
     })
+  }
+
+  const setPlaying = (on: boolean): Result<void> => {
+    if (on && frameCount(doc) <= 1) return err('playback needs at least 2 frames')
+    if (on === playing) return ok(undefined)
+    playing = on
+    publish()
+    return ok(undefined)
   }
 
   // All caps in one number: maxFrames, maxFramePixels for the sheet, maxDocPixels with the layers.
@@ -807,6 +820,7 @@ export const createEditorService = (
     history.clear()
     activeLayerId = top.id
     activeFrame = 0
+    playing = false
     replaceDocument(next, 'all')
   }
 
@@ -833,6 +847,11 @@ export const createEditorService = (
     modifiedAt: doc.modifiedAt,
     palette: doc.palette,
     layers: doc.layers.map(({ id, name, visible }) => ({ id, name, visible })),
+    frames: frameCount(doc),
+    activeFrame: activeFrame + 1,
+    fps: doc.fps,
+    onionSkin,
+    playing,
   })
 
   const getRegion = (args: RegionArgs): Result<string[][]> => {
@@ -868,6 +887,7 @@ export const createEditorService = (
     moveFrame,
     setFps,
     setOnionSkin,
+    setPlaying,
     setActiveColor,
     setActiveTool,
     addPaletteColor,

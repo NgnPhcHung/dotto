@@ -1,5 +1,9 @@
-import { BRIDGE_CLOSE_REPLACED, BridgeRequestSchema } from '@pixel-drawer/contract'
-import { afterEach, describe, expect, it } from 'vitest'
+import {
+  BRIDGE_CLOSE_REPLACED,
+  BridgeRequestSchema,
+  type BridgeResponse,
+} from '@pixel-drawer/contract'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { type Bridge, createBridge } from './bridge.ts'
 
@@ -146,6 +150,27 @@ describe('createBridge: connection lifecycle', () => {
     expect(response).toMatchObject({
       ok: false,
       errors: [{ path: '', message: expect.stringContaining('did not answer') }],
+    })
+  })
+
+  it('given no timeoutMs, waits 20 s for the tab before the timeout error', async () => {
+    const started = await startBridge()
+    await connectTab(started.port)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let response: BridgeResponse | undefined
+    void started.call('get_document_info', undefined).then((r) => {
+      response = r
+    })
+
+    await vi.advanceTimersByTimeAsync(19_999)
+    const beforeLimit = response
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+
+    expect(beforeLimit).toBeUndefined()
+    expect(response).toMatchObject({
+      ok: false,
+      errors: [{ message: 'The editor tab did not answer within 20000 ms.' }],
     })
   })
 

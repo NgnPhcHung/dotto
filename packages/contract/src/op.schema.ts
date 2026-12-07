@@ -2,6 +2,7 @@ import './zod-config.ts'
 import { z } from 'zod'
 import { HexSchema, LayerIdSchema } from './document.schema.ts'
 import { LIMITS } from './limits.ts'
+import { FrameNumberSchema } from './tool-args.schema.ts'
 
 export const PointSchema = z.strictObject({
   x: z
@@ -45,7 +46,10 @@ export const OpSchema = z.discriminatedUnion('op', [
 ])
 
 export const ApplyOpsArgsSchema = z
-  .strictObject({ ops: z.array(OpSchema).min(1).max(LIMITS.maxOps) })
+  .strictObject({
+    ops: z.array(OpSchema).min(1).max(LIMITS.maxOps),
+    frame: FrameNumberSchema.optional(),
+  })
   .refine(
     (a) =>
       a.ops.reduce((n, o) => n + (o.op === 'pixels' ? o.points.length : 0), 0) <=
@@ -65,6 +69,7 @@ export const RegionArgsSchema = z.strictObject({
     .max(LIMITS.maxSide - 1),
   w: z.int().min(1).max(LIMITS.maxRegionSide),
   h: z.int().min(1).max(LIMITS.maxRegionSide),
+  frame: FrameNumberSchema.optional(),
 })
 
 export type Point = z.infer<typeof PointSchema>

@@ -567,4 +567,45 @@ describe('frames', () => {
 
     expect(celCounts(s)).toEqual([3, 3])
   })
+
+  it('setPlaying: errors with 1 frame, plays with 2', () => {
+    const { s } = make()
+
+    const single = s.setPlaying(true)
+    s.addFrame()
+    const double = s.setPlaying(true)
+
+    expect(single.ok).toBe(false)
+    expect(double.ok).toBe(true)
+    expect(s.getSnapshot().playing).toBe(true)
+    expect(s.getDocumentInfo()).toMatchObject({ frames: 2, activeFrame: 2, playing: true })
+  })
+
+  it('deleting or undoing down to 1 frame stops playback', () => {
+    const { s } = make()
+    s.addFrame()
+    s.setPlaying(true)
+    s.deleteFrame()
+    const deleted = s.getSnapshot().playing
+    s.addFrame()
+    s.setPlaying(true)
+    s.undo()
+
+    expect(deleted).toBe(false)
+    expect(s.getSnapshot().playing).toBe(false)
+  })
+
+  it('newDocument and openDocument stop playback', () => {
+    const { s } = threeMarkedFrames()
+    const file = s.getSnapshot().document
+
+    s.setPlaying(true)
+    s.openDocument(file)
+    const opened = s.getSnapshot().playing
+    s.setPlaying(true)
+    s.newDocument(16, 16)
+
+    expect(opened).toBe(false)
+    expect(s.getSnapshot().playing).toBe(false)
+  })
 })

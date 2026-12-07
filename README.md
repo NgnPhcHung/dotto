@@ -27,7 +27,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 
 ## What's new
 
-The current version is 1.6.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site.
+The current version is 1.8.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site.
 
 ## How to use
 
@@ -87,6 +87,15 @@ The `-s` flag is needed because the pnpm banner breaks stdio. In the app, tick "
 
 If you use the helper with the hosted site, start the helper with `PIXEL_DRAWER_ORIGINS` set to the site address. By default it only accepts localhost.
 
+### The draw command
+
+The connection has a `draw` command. Use it when you want Claude to draw with the Pixel Drawer tools only.
+
+1. Run `/pixel-drawer:draw`. Some clients show it as `/mcp__pixel-drawer__draw`.
+2. In your next message, type what you want to draw.
+
+`pixel-drawer` is the name you gave the connection. If you chose another name, the command starts with that name.
+
 ### Example prompts
 
 - "Draw a red apple with a green leaf on my canvas."
@@ -108,9 +117,18 @@ flowchart LR
 
 The MCP tools:
 
-- `get_document_info`: returns the canvas size, palette, and layers.
-- `get_region`: reads a rectangle of pixels from one layer.
-- `apply_ops`: draws with pixels, line, rect, and fill operations. A batch is all-or-nothing and is one undo step.
+- `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, and play state.
+- `get_region`: reads a rectangle of pixels (up to 64 x 64) from one layer. You can pass a frame number (starting at 1).
+- `apply_ops`: draws with pixels, line, rect, and fill operations. A batch is all-or-nothing and is one undo step. You can pass a frame number (starting at 1).
+- `new_document`: starts a new blank drawing. It replaces the current drawing and its undo history, so you must confirm it in the editor tab. If you cancel, or do not answer within 15 seconds, nothing changes.
+- `add_frame`: adds a blank frame after the active frame.
+- `duplicate_frame`: copies the active frame.
+- `delete_frame`: deletes the active frame. You cannot delete the only frame.
+- `move_frame`: moves the active frame one step left or right.
+- `set_active_frame`: selects a frame by its number.
+- `set_fps`: sets the playback speed.
+- `set_onion_skin`: turns onion skin on or off.
+- `set_playing`: starts or stops playback.
 
 ## Privacy and limits
 

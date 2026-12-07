@@ -1,0 +1,61 @@
+/** AI new_document confirm: above the help dialog, same look as the New drawing dialog. */
+.confirm-new__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  display: grid;
+  place-items: center;
+  padding: var(--space-3);
+  background: rgb(0 0 0 / 0.6);
+}
+
+.confirm-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 360px;
+  max-width: 100%;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--font-size-label);
+}
+
+.confirm-new p {
+  margin: 0;
+}
+
+.confirm-new__title {
+  margin: 0;
+  font-size: var(--font-size-ui);
+}
+
+.confirm-new__note {
+  color: var(--color-warning);
+}
+
+.confirm-new__hint {
+  color: var(--color-text-muted);
+}
+
+.confirm-new .btn:not(.btn--primary) {
+  background: var(--color-surface-2);
+}
+
+.confirm-new .btn:not(.btn--primary):hover:not(:disabled) {
+  background: var(--color-surface-3);
+}
+
+.confirm-new__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@media (max-width: 820px) {
+  .confirm-new .btn {
+    min-height: 44px;
+  }
+}

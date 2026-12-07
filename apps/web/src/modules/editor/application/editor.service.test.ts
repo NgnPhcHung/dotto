@@ -636,6 +636,11 @@ describe('createEditorService', () => {
       modifiedAt: service.getSnapshot().document.modifiedAt,
       palette: ['#123456ff'],
       layers: [{ id: 'l1', name: 'Layer 1', visible: true }],
+      frames: 1,
+      activeFrame: 1,
+      fps: 8,
+      onionSkin: false,
+      playing: false,
     })
   })
 
