@@ -12,7 +12,7 @@
   box-shadow: var(--shadow-pop);
   color: var(--color-text);
   font-size: var(--font-size-min);
-  line-height: 1.4;
+  line-height: var(--line-height);
   width: max-content;
   white-space: normal;
   pointer-events: none;

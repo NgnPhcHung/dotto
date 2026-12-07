@@ -24,8 +24,12 @@
   list-style: none;
 }
 
+/**
+ * Inline padding keeps button hover backgrounds clear of the 3px active bar.
+ */
 .layers__row {
   display: flex;
+  padding-inline: 6px;
   align-items: center;
   gap: var(--space-1);
   height: 40px;
@@ -56,7 +60,7 @@
 }
 
 .layers__btn:hover:not(:disabled) {
-  background: var(--color-surface);
+  background: var(--color-surface-2);
 }
 
 .layers__btn[aria-pressed="true"] {

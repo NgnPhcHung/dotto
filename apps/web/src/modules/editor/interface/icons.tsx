@@ -78,11 +78,6 @@ export const ExportIcon = (): JSX.Element => (
     <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
   </Icon>
 )
-export const RemoveIcon = (): JSX.Element => (
-  <Icon>
-    <path d="M6 6l12 12M18 6L6 18" />
-  </Icon>
-)
 export const EyeIcon = (): JSX.Element => (
   <Icon size={18}>
     <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />
@@ -141,5 +136,10 @@ export const FrameLeftIcon = (): JSX.Element => (
 export const FrameRightIcon = (): JSX.Element => (
   <Icon size={18}>
     <path d="M14 6l6 6-6 6M20 12H4" />
+  </Icon>
+)
+export const PreviewsIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M3 6h18v12H3zM9 6v12M15 6v12" />
   </Icon>
 )

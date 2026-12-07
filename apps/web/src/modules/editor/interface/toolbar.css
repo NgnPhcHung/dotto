@@ -46,7 +46,7 @@
 }
 
 .toolbar__button:hover:not(:disabled, [aria-pressed="true"]) {
-  background: var(--color-surface);
+  background: var(--color-surface-2);
 }
 
 .toolbar__button[aria-pressed="true"] {

@@ -128,9 +128,13 @@ Main limits:
 Requirements: Node 24 or newer, and pnpm 10.34.3 (set in `packageManager`).
 
 ```
+nvm use
+corepack enable
 pnpm install
-pnpm --filter web dev
+pnpm dev
 ```
+
+`nvm use` reads `.nvmrc` (Node 24). `pnpm dev` starts the editor at http://localhost:5173. The hosted Connect AI link needs the Vercel functions and Redis, so locally use the local helper (see Local helper above).
 
 Other commands:
 
