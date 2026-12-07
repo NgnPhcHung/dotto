@@ -19,7 +19,15 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 - Save and open: save your drawing as a JSON file and open it again later.
 - Export to PNG with a scale option.
 - Autosave: your drawing is saved in your browser and comes back when you return. It keeps only one drawing.
+- Large canvas: width and height each up to 2000 px.
+- Frames and timeline (sprite editor): up to 64 frames, onion skin, FPS, and play.
+- Export sheet: save all frames in one PNG (a sprite sheet).
 - Connect AI: let Claude draw on your canvas.
+- AI drawing mode: Blast (the drawing appears at once) or Realtime (pixels appear one by one).
+
+## What's new
+
+The current version is 1.4.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site.
 
 ## How to use
 
