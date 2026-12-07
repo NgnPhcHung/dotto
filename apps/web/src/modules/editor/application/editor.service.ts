@@ -118,6 +118,7 @@ export type EditorService = {
   beginStroke(p: Point): void
   strokeTo(p: Point): void
   endStroke(): void
+  cancelStroke(): void
   pickColor(p: Point): void
 }
 
@@ -700,6 +701,16 @@ export const createEditorService = (
     publish()
   }
 
+  const cancelStroke = (): void => {
+    if (!stroke) return
+    const { builder, cel } = stroke
+    const patch = builder.build()
+    stroke = undefined
+    applyPatch(cel, patch, 'backward')
+    const dirty = patchBounds(patch, doc.width)
+    if (dirty) commitDocument(doc, dirty)
+  }
+
   const pickColor = (p: Point): void => {
     const layer = findLayer(activeLayerId)
     if (!layer || !inBounds(doc.width, doc.height, p)) return
@@ -871,6 +882,7 @@ export const createEditorService = (
     beginStroke,
     strokeTo,
     endStroke,
+    cancelStroke,
     pickColor,
   }
 }
