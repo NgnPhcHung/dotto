@@ -53,7 +53,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
             <path d="M4 6h16M4 12h16M4 18h16" />
           </Icon>
         </button>
-        <h1 className="app__wordmark">Pixel Drawer</h1>
+        <h1 className="app__wordmark">Dotto</h1>
         <Toolbar />
         <div className="app__end">
           <WhatsNewButton />

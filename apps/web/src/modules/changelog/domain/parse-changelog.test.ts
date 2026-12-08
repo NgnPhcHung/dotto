@@ -22,8 +22,8 @@ All notable changes to this project will be documented in this file.
 
 - Undo no longer skips a step.
 
-[1.4.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.3.0...v1.4.0
-[1.3.0]: https://github.com/NgnPhcHung/pixel_drawer/compare/v1.2.0...v1.3.0
+[1.4.0]: https://github.com/NgnPhcHung/dotto/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/NgnPhcHung/dotto/compare/v1.2.0...v1.3.0
 `
 
 describe('parseChangelog', () => {

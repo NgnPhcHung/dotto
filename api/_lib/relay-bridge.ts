@@ -5,7 +5,7 @@ import {
   type BridgeResponse,
   BridgeResponseSchema,
   type ToolName,
-} from '@pixel-drawer/contract'
+} from '@dotto/contract'
 import { openRedis, replyKey, requestKey } from './redis.ts'
 
 const REPLY_WAIT_SECONDS = 20
@@ -15,7 +15,7 @@ const MIN_LEFT_MS = 3_000
 const NEW_DOCUMENT_MIN_LEFT_MS = 16_000
 const QUEUE_TTL_SECONDS = 60
 const NOT_CONNECTED_MESSAGE =
-  'The editor tab is not connected. Open Pixel Drawer, click "Connect AI" and keep the tab open.'
+  'The editor tab is not connected. Open Dotto, click "Connect AI" and keep the tab open.'
 export const STALE_CALL_MESSAGE =
   'The call reached the editor tab too late. Nothing changed. Try again.'
 const INVALID_REPLY_MESSAGE = 'The editor tab sent an invalid reply.'

@@ -69,7 +69,7 @@ describe('WhatsNewButton', () => {
 
     fireEvent.click(screen.getByRole('link'))
 
-    expect(localStorage.getItem('pixel-drawer.seen-version')).toBe('1.4.0')
+    expect(localStorage.getItem('dotto.seen-version')).toBe('1.4.0')
     expect(hasDot(screen.getByRole('link', { name: seenLabel }))).toBe(false)
   })
 
@@ -86,6 +86,6 @@ describe('WhatsNewButton', () => {
     fireEvent.click(screen.getByRole('link'))
 
     expect(isNewFirst).toBe(true)
-    expect(setItem).toHaveBeenCalledWith('pixel-drawer.seen-version', '1.4.0')
+    expect(setItem).toHaveBeenCalledWith('dotto.seen-version', '1.4.0')
   })
 })

@@ -1,5 +1,5 @@
 {
-  "name": "@pixel-drawer/contract",
+  "name": "@dotto/contract",
   "private": true,
   "type": "module",
   "exports": {

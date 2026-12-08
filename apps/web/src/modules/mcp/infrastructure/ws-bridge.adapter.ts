@@ -1,4 +1,4 @@
-import { BRIDGE_CLOSE_REPLACED, type BridgeResponse } from '@pixel-drawer/contract'
+import { BRIDGE_CLOSE_REPLACED, type BridgeResponse } from '@dotto/contract'
 
 export type BridgeStatus = 'disconnected' | 'connecting' | 'connected' | 'replaced' | 'error'
 

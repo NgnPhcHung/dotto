@@ -1,6 +1,6 @@
+import { type BridgeResponse, type ToolName, toolDefinitions } from '@dotto/contract'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { type BridgeResponse, type ToolName, toolDefinitions } from '@pixel-drawer/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { createMcpServer, handleCallTool } from './tools.ts'
 

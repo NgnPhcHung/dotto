@@ -1,4 +1,4 @@
-import type { BridgeResponse } from '@pixel-drawer/contract'
+import type { BridgeResponse } from '@dotto/contract'
 import type { BridgeStatus, WsBridge } from './ws-bridge.adapter.ts'
 
 export type RelayFetch = (input: string, init: RequestInit) => Promise<Response>
@@ -9,7 +9,7 @@ export type RelayBridgeOptions = {
   fetchImpl?: RelayFetch
 }
 
-const TOKEN_STORAGE_KEY = 'pixel-drawer.relay-token'
+const TOKEN_STORAGE_KEY = 'dotto.relay-token'
 const TOKEN_PATTERN = /^[0-9a-f]{32}$/
 const TOKEN_BYTES = 16
 const NO_CONTENT = 204

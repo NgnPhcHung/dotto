@@ -18,7 +18,7 @@ import {
 import { useEditorState } from './use-editor-state.ts'
 import './timeline.css'
 
-const FRAME_PREVIEWS_STORAGE_KEY = 'pixel-drawer.frame-previews'
+const FRAME_PREVIEWS_STORAGE_KEY = 'dotto.frame-previews'
 
 /** Previews are on unless the user turned them off; blocked storage means the default. */
 const loadPreviewsOn = (): boolean => {

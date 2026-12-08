@@ -1,13 +1,3 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import {
-  CallToolRequestSchema,
-  type CallToolResult,
-  ErrorCode,
-  GetPromptRequestSchema,
-  ListPromptsRequestSchema,
-  ListToolsRequestSchema,
-  McpError,
-} from '@modelcontextprotocol/sdk/types.js'
 import {
   ApplyOpsArgsSchema,
   EmptyArgsSchema,
@@ -22,7 +12,17 @@ import {
   TOOL_NAMES,
   type ToolName,
   toolDefinitions,
-} from '@pixel-drawer/contract'
+} from '@dotto/contract'
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ErrorCode,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
+  ListToolsRequestSchema,
+  McpError,
+} from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { Bridge } from './bridge.ts'
 
@@ -82,14 +82,14 @@ export async function handleCallTool(
   return response.ok ? textResult(response.result, false) : textResult(response.errors, true)
 }
 
-const DRAW_PROMPT = { name: 'draw', description: 'Draw something in Pixel Drawer' }
+const DRAW_PROMPT = { name: 'draw', description: 'Draw something in Dotto' }
 
 const DRAW_PROMPT_TEXT =
-  'For this drawing request, use only the pixel-drawer tools. Call get_document_info first. If I have not said what to draw yet, ask me.'
+  'For this drawing request, use only the dotto tools. Call get_document_info first. If I have not said what to draw yet, ask me.'
 
 export function createMcpServer(bridge: ToolBridge): Server {
   const server = new Server(
-    { name: 'pixel-drawer', version: '0.1.0' },
+    { name: 'dotto', version: '0.1.0' },
     { capabilities: { tools: {}, prompts: {} } },
   )
 

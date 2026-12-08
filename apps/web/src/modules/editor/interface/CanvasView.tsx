@@ -1,4 +1,4 @@
-import type { Op } from '@pixel-drawer/contract'
+import type { Op } from '@dotto/contract'
 import { type JSX, type PointerEvent, useEffect, useRef } from 'react'
 import type { Tool } from '../application/editor.service.ts'
 import type { FrameView } from '../domain/composite.ts'

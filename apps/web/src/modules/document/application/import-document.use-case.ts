@@ -1,4 +1,4 @@
-import { LIMITS } from '@pixel-drawer/contract'
+import { LIMITS } from '@dotto/contract'
 import { err, type Result } from '../../../shared/result.ts'
 import type { EditorDocument } from '../../editor/editor.public.ts'
 import { parseDocumentText } from './document.mapper.ts'

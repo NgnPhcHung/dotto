@@ -1,4 +1,4 @@
-import type { BridgeResponse } from '@pixel-drawer/contract'
+import type { BridgeResponse } from '@dotto/contract'
 import { type JSX, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { env } from '../../../env.ts'
 import { focusOrMenuButton } from '../../../shared/app-menu.ts'
@@ -31,7 +31,7 @@ const LABELS: Record<BridgeStatus, string> = {
 }
 const RELAY_ERROR_LABEL = 'Lost the link to the AI. Try again.'
 const RELAY_WAITING_LABEL = 'Waiting for AI'
-const DRAW_MODE_STORAGE_KEY = 'pixel-drawer.ai-draw-mode'
+const DRAW_MODE_STORAGE_KEY = 'dotto.ai-draw-mode'
 const DRAW_MODE_LABELS: Record<DrawMode, string> = { blast: 'Blast', realtime: 'Realtime' }
 
 const COPY_LINK_LABELS: Record<CopyState, string> = {
@@ -113,7 +113,7 @@ function AppSteps(): JSX.Element {
           Paste the link as the URL. If it asks for a sign-in method, choose No sign-in. Save. You
           do this only once.
         </li>
-        <li>In a chat, open + &gt; Connectors and turn Pixel Drawer on.</li>
+        <li>In a chat, open + &gt; Connectors and turn Dotto on.</li>
         <li>Keep this tab open. Ask Claude to draw.</li>
       </ol>
       <p>
@@ -125,7 +125,7 @@ function AppSteps(): JSX.Element {
 }
 
 function CodeSteps({ url }: { url: string }): JSX.Element {
-  const command = `claude mcp add --transport http --scope user pixel-drawer ${url}`
+  const command = `claude mcp add --transport http --scope user dotto ${url}`
   const [copyState, copyCommand] = useCopy(command)
 
   return (
@@ -228,7 +228,7 @@ function LocalHelp(): JSX.Element {
   return (
     <>
       <p>Connect AI links this page to the helper app on your computer.</p>
-      <code>claude mcp add pixel-drawer -- pnpm -s --filter @pixel-drawer/mcp-server start</code>
+      <code>claude mcp add dotto -- pnpm -s --filter @dotto/mcp-server start</code>
       <p>
         Run it inside the project folder. The -s flag is needed because the pnpm banner breaks
         stdio.
@@ -240,8 +240,8 @@ function LocalHelp(): JSX.Element {
       </p>
       <p>Make sure the helper app is running on port {new URL(env.mcpUrl).port}.</p>
       <p>
-        Using the hosted site? Start the helper with PIXEL_DRAWER_ORIGINS set to the site address.
-        By default it only accepts localhost.
+        Using the hosted site? Start the helper with DOTTO_ORIGINS set to the site address. By
+        default it only accepts localhost.
       </p>
     </>
   )

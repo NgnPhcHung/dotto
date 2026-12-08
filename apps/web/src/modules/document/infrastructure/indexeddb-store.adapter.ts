@@ -22,7 +22,7 @@ const openDb = (name: string): Promise<IDBDatabase> => {
   return request(req)
 }
 
-export const createIndexedDbStore = (dbName = 'pixel-drawer'): DocumentStore => {
+export const createIndexedDbStore = (dbName = 'dotto'): DocumentStore => {
   let db: Promise<IDBDatabase> | undefined
   const open = () => {
     db ??= openDb(dbName).then(

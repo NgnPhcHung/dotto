@@ -4,7 +4,7 @@ This page is for an engineer who is new to the repo. For user steps (draw, save,
 
 ## 1. Overview
 
-Pixel Drawer is a free pixel art editor that runs in the browser. A user draws on up to 8 layers, saves and loads a JSON file, and exports a PNG. An AI client can also draw in the open tab through MCP (Model Context Protocol).
+Dotto is a free pixel art editor that runs in the browser. A user draws on up to 8 layers, saves and loads a JSON file, and exports a PNG. An AI client can also draw in the open tab through MCP (Model Context Protocol).
 
 Goals (from the design spec):
 
@@ -139,7 +139,7 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 **Persistence.**
 
-- Autosave: `indexeddb-store.adapter.ts` writes the document as JSON text under key `autosave` in the `documents` store of database `pixel-drawer`. `AUTOSAVE_MS = 1000` in `editor.service.ts`. Writes run one after another in a chain.
+- Autosave: `indexeddb-store.adapter.ts` writes the document as JSON text under key `autosave` in the `documents` store of database `dotto`. `AUTOSAVE_MS = 1000` in `editor.service.ts`. Writes run one after another in a chain.
 - On start, `main.tsx` loads before the first render. If the load fails, the app starts with a new document and the warning "Autosave is not available" (no store is given, so autosave cannot overwrite the saved drawing). If the saved data is corrupt, the adapter copies the raw value to a backup key (`autosave-backup-<time>`), removes the bad value and shows a warning.
 - File v2: `document.mapper.ts` writes with `toDocumentV2` and reads with `fromDocumentJson`. The file has `fps` and, in each layer, `cels`: one entry per frame. Each cel is deflate-raw compressed (`CompressionStream`) in 64-row bands and base64 encoded, one cel at a time. On read it checks `version` (a newer version gives an "update the app" error). A v1 file is validated with `DocumentV1Schema` and opens as 1 frame at `DEFAULT_FPS` (8); any other file is validated with `DocumentV2Schema` (same cel count in every layer, frame caps below). Each cel is inflated with a size limit (a guard against decompression bombs). Text over `LIMITS.maxFileBytes` is rejected.
 
@@ -161,8 +161,8 @@ Both transports use the same server code, `createMcpServer` in `packages/mcp-ser
 
 `packages/mcp-server/src/index.ts` starts a stdio MCP server and a WebSocket bridge (`bridge.ts`). Logs go to stderr because stdout carries the MCP protocol.
 
-- The bridge listens on `127.0.0.1` only. Default port is `7357` (`DEFAULT_BRIDGE_PORT`). `PIXEL_DRAWER_PORT` can change it (1024 to 65535).
-- `PIXEL_DRAWER_ORIGINS` is a comma-separated allowlist of origins. Default: `http://localhost:5173,http://localhost:4173`. Each entry must be a plain origin (no path, no trailing slash). The helper rejects a WebSocket upgrade if the `Origin` is not on the list, or if `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (this blocks DNS rebinding).
+- The bridge listens on `127.0.0.1` only. Default port is `7357` (`DEFAULT_BRIDGE_PORT`). `DOTTO_PORT` can change it (1024 to 65535).
+- `DOTTO_ORIGINS` is a comma-separated allowlist of origins. Default: `http://localhost:5173,http://localhost:4173`. Each entry must be a plain origin (no path, no trailing slash). The helper rejects a WebSocket upgrade if the `Origin` is not on the list, or if `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (this blocks DNS rebinding).
 - One tab at a time. A new connection replaces the old one. The old socket is closed with code `4001` (`BRIDGE_CLOSE_REPLACED`), and its pending calls fail with "The editor tab was replaced by a newer tab. Try again."
 - Each call has a 10 s timeout (`DEFAULT_TIMEOUT_MS`). With no tab connected, the call fails at once with "No editor tab is connected...". Max payload is 2 MiB.
 - In the tab, `ws-bridge.adapter.ts` handles the socket. Status values: `disconnected`, `connecting`, `connected`, `replaced`, `error`. On close code 4001 the status is `replaced`. There is no auto-reconnect, so a replaced tab does not take the link back.
@@ -190,7 +190,7 @@ Timeouts and TTLs (`relay-bridge.ts`, `handlers.ts`):
 | Function max duration | 60 | `vercel.json` |
 | Redis connect timeout | 5 (5,000 ms) | `redis.ts` |
 
-Token: 32 lowercase hex characters (128 random bits), made in the tab with `crypto.getRandomValues` and kept in `localStorage` under `pixel-drawer.relay-token` (`relay-bridge.adapter.ts`). The server checks the format with `isRelayToken` (`api/_lib/relay-token.ts`) and answers 404 for any other value. The server does not store the token; it is only part of the Redis keys.
+Token: 32 lowercase hex characters (128 random bits), made in the tab with `crypto.getRandomValues` and kept in `localStorage` under `dotto.relay-token` (`relay-bridge.adapter.ts`). The server checks the format with `isRelayToken` (`api/_lib/relay-token.ts`) and answers 404 for any other value. The server does not store the token; it is only part of the Redis keys.
 
 ```mermaid
 sequenceDiagram
@@ -216,7 +216,7 @@ sequenceDiagram
   Tab->>Poll: GET poll again
 ```
 
-If no reply comes in 20 s, the API removes its request from the queue (`LREM`, so a tab that connects later does not run an old call) and returns the error "The editor tab is not connected. Open Pixel Drawer, click "Connect AI" and keep the tab open."
+If no reply comes in 20 s, the API removes its request from the queue (`LREM`, so a tab that connects later does not run an old call) and returns the error "The editor tab is not connected. Open Dotto, click "Connect AI" and keep the tab open."
 
 **BridgeStatus in relay mode** (`relay-bridge.adapter.ts`). The badge text comes from `ConnectAiButton.tsx`: `connecting` shows "Waiting for AI", `connected` shows "AI connected", and `error` shows "Lost the link to the AI. Try again."
 
@@ -291,7 +291,7 @@ Other caps in code: reply and WebSocket payload 2 MiB; one cel (v1 layer `data`)
 | Token in the URL, no OAuth | The user adds one connector link once. Token is stored in `localStorage` so the link stays the same. (README steps cover the user side.) | The link is a bearer secret. Anyone with it can draw in the tab. |
 | Stateless MCP | A new server and transport per request, no session (`sessionIdGenerator: undefined`). Fits serverless functions. | No server-to-client stream. GET and DELETE return 405. |
 | Client-only storage | The tab owns the document; IndexedDB autosave plus a JSON file. Matches the non-goals (no accounts, no cloud save). | Data lives in one browser. Nothing is shared or synced. |
-| Local helper kept as a second transport | Works without a hosted service and is limited to localhost (design spec: companion runs on the user's machine). | The user must run a process and set `PIXEL_DRAWER_ORIGINS` for a hosted site. |
+| Local helper kept as a second transport | Works without a hosted service and is limited to localhost (design spec: companion runs on the user's machine). | The user must run a process and set `DOTTO_ORIGINS` for a hosted site. |
 | Patches (before and after) for undo | A batch becomes one history entry. Memory is capped at 64 MiB. | Old entries are dropped when the cap is reached. |
 | Contract package with zod | One definition for web, helper and API. | All three packages depend on it. |
 | Architecture rules as lint (dependency-cruiser) | Boundaries fail in CI, not in review. | Rules must be kept in step with the folder layout. |

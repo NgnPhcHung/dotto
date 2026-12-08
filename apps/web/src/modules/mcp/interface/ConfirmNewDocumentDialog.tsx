@@ -1,4 +1,4 @@
-import type { NewDocumentArgs } from '@pixel-drawer/contract'
+import type { NewDocumentArgs } from '@dotto/contract'
 import { type JSX, type KeyboardEvent, type MouseEvent, useEffect, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { focusOrMenuButton } from '../../../shared/app-menu.ts'

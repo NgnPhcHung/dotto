@@ -262,7 +262,7 @@ describe('ConnectAiButton', () => {
     expect(screen.getByText('Waiting for AI')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Disconnect AI' })).toBeTruthy()
     expect(link).toBe(
-      `${window.location.origin}/api/mcp/${localStorage.getItem('pixel-drawer.relay-token')}`,
+      `${window.location.origin}/api/mcp/${localStorage.getItem('dotto.relay-token')}`,
     )
     expect(fetch).toHaveBeenCalledWith(
       expect.stringMatching(/^\/api\/relay\/poll\?token=/),
@@ -323,8 +323,8 @@ describe('ConnectAiButton', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     setup()
     openHelp()
-    const link = `${window.location.origin}/api/mcp/${localStorage.getItem('pixel-drawer.relay-token')}`
-    const command = `claude mcp add --transport http --scope user pixel-drawer ${link}`
+    const link = `${window.location.origin}/api/mcp/${localStorage.getItem('dotto.relay-token')}`
+    const command = `claude mcp add --transport http --scope user dotto ${link}`
 
     fireEvent.click(screen.getByRole('tab', { name: 'Claude Code' }))
     fireEvent.click(screen.getByRole('button', { name: 'Copy command' }))
@@ -371,7 +371,7 @@ describe('ConnectAiButton', () => {
   })
 
   it('AI drawing: an unknown stored value shows Blast', () => {
-    localStorage.setItem('pixel-drawer.ai-draw-mode', 'REALTIME')
+    localStorage.setItem('dotto.ai-draw-mode', 'REALTIME')
     setup()
     openHelp()
 
@@ -388,7 +388,7 @@ describe('ConnectAiButton', () => {
     setup()
     openHelp()
 
-    expect(localStorage.getItem('pixel-drawer.ai-draw-mode')).toBe('realtime')
+    expect(localStorage.getItem('dotto.ai-draw-mode')).toBe('realtime')
     expect(isChecked('Realtime')).toBe(true)
   })
 
@@ -407,7 +407,7 @@ describe('ConnectAiButton', () => {
 
     expect(isBlastFirst).toBe(true)
     expect(isChecked('Realtime')).toBe(true)
-    expect(setItem).toHaveBeenCalledWith('pixel-drawer.ai-draw-mode', 'realtime')
+    expect(setItem).toHaveBeenCalledWith('dotto.ai-draw-mode', 'realtime')
   })
 
   it('AI drawing: switching the mode does not reconnect the bridge', () => {

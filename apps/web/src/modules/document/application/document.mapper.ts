@@ -5,7 +5,7 @@ import {
   DocumentV2Schema,
   LIMITS,
   VERSION,
-} from '@pixel-drawer/contract'
+} from '@dotto/contract'
 import { err, ok, type Result } from '../../../shared/result.ts'
 import {
   clonePixelTiles,
@@ -85,7 +85,7 @@ export const toDocumentV2 = async (doc: EditorDocument): Promise<DocumentV2> => 
     layers.push({ id: l.id, name: l.name, visible: l.visible, cels })
   }
   return {
-    format: 'pixel-drawer',
+    format: 'dotto',
     version: VERSION,
     modifiedAt: doc.modifiedAt,
     width: doc.width,
@@ -120,7 +120,7 @@ const parseSheet = (input: unknown): Result<FrameSheet> => {
   const version =
     typeof input === 'object' && input !== null && 'version' in input ? input.version : undefined
   if (typeof version === 'number' && version > VERSION) {
-    return err('This file was made by a newer Pixel Drawer. Please update the app.')
+    return err('This file was made by a newer Dotto. Please update the app.')
   }
   if (version === 1) {
     const v1 = DocumentV1Schema.safeParse(input)

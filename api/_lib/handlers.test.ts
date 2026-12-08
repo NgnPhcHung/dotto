@@ -1,4 +1,4 @@
-import type { BridgeRequest } from '@pixel-drawer/contract'
+import type { BridgeRequest } from '@dotto/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleMcpOtherMethod, handleMcpPost, handlePoll, handleReply } from './handlers.ts'
 import type * as RedisModule from './redis.ts'
@@ -16,7 +16,7 @@ vi.mock('./redis.ts', async (importOriginal) => ({
   openRedis: () => fakeRedis,
 }))
 
-const ORIGIN = 'https://pixeldrawer.example'
+const ORIGIN = 'https://dotto.example'
 const TOKEN = '0123456789abcdef0123456789abcdef'
 
 const post = (path: string, body: string): Request =>

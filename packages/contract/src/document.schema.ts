@@ -17,7 +17,7 @@ const LayerV1Schema = z.strictObject({
 
 export const DocumentV1Schema = z
   .strictObject({
-    format: z.literal('pixel-drawer'),
+    format: z.literal('dotto'),
     version: z.literal(1),
     modifiedAt: z.iso.datetime(),
     width: z.int().min(1).max(LIMITS.maxSide),
@@ -47,7 +47,7 @@ const framePixels = (d: SheetShape): number => (d.layers[0]?.cels.length ?? 0) *
 
 export const DocumentV2Schema = z
   .strictObject({
-    format: z.literal('pixel-drawer'),
+    format: z.literal('dotto'),
     version: z.literal(2),
     modifiedAt: z.iso.datetime(),
     width: z.int().min(1).max(LIMITS.maxSide),

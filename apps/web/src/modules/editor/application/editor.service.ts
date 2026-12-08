@@ -5,7 +5,7 @@ import {
   type Op,
   type OpError,
   type RegionArgs,
-} from '@pixel-drawer/contract'
+} from '@dotto/contract'
 import { err, ok, type Result } from '../../../shared/result.ts'
 import { parseHex, type Rgba, toHex } from '../domain/color.ts'
 import { DEFAULT_PALETTE } from '../domain/default-palette.ts'

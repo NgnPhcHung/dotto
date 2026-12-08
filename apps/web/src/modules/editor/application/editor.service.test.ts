@@ -1,4 +1,4 @@
-import type { Op } from '@pixel-drawer/contract'
+import type { Op } from '@dotto/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PALETTE } from '../domain/default-palette.ts'
 import { celOf } from '../domain/layer.ts'

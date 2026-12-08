@@ -1,4 +1,4 @@
-import { LIMITS } from '@pixel-drawer/contract'
+import { LIMITS } from '@dotto/contract'
 import { type JSX, useRef, useState } from 'react'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { useEditorService } from './EditorContext.tsx'

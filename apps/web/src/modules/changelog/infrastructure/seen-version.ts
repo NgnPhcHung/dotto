@@ -1,4 +1,4 @@
-const SEEN_VERSION_STORAGE_KEY = 'pixel-drawer.seen-version'
+const SEEN_VERSION_STORAGE_KEY = 'dotto.seen-version'
 
 export const readSeenVersion = (): string | null => {
   try {

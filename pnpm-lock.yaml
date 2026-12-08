@@ -8,15 +8,15 @@ importers:
 
   .:
     dependencies:
+      '@dotto/contract':
+        specifier: workspace:*
+        version: link:packages/contract
+      '@dotto/mcp-server':
+        specifier: workspace:*
+        version: link:packages/mcp-server
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
-      '@pixel-drawer/contract':
-        specifier: workspace:*
-        version: link:packages/contract
-      '@pixel-drawer/mcp-server':
-        specifier: workspace:*
-        version: link:packages/mcp-server
       ioredis:
         specifier: ^6.1.0
         version: 6.1.0
@@ -48,7 +48,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@pixel-drawer/contract':
+      '@dotto/contract':
         specifier: workspace:*
         version: link:../../packages/contract
       react:
@@ -94,12 +94,12 @@ importers:
 
   packages/mcp-server:
     dependencies:
+      '@dotto/contract':
+        specifier: workspace:*
+        version: link:../contract
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
-      '@pixel-drawer/contract':
-        specifier: workspace:*
-        version: link:../contract
       ws:
         specifier: ^8.23.1
         version: 8.23.1

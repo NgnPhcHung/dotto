@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { LIMITS } from '@pixel-drawer/contract'
+import { LIMITS } from '@dotto/contract'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RecentColorsStore } from '../application/editor.ports.ts'
