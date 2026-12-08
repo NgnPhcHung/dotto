@@ -27,7 +27,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 
 ## What's new
 
-The current version is 1.8.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site.
+The current version is 1.9.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site.
 
 ## How to use
 

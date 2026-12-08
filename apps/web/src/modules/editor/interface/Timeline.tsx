@@ -112,7 +112,7 @@ export function Timeline(): JSX.Element {
           <Tooltip content="Previous frame" placement="top" shortcut=",">
             <button
               type="button"
-              className="timeline__btn"
+              className="timeline__btn timeline__btn--wide-only"
               aria-label="Previous frame"
               onClick={() => go((activeFrame - 1 + n) % n)}
             >
@@ -122,7 +122,7 @@ export function Timeline(): JSX.Element {
           <Tooltip content="Next frame" placement="top" shortcut=".">
             <button
               type="button"
-              className="timeline__btn"
+              className="timeline__btn timeline__btn--wide-only"
               aria-label="Next frame"
               onClick={() => go((activeFrame + 1) % n)}
             >
@@ -165,7 +165,7 @@ export function Timeline(): JSX.Element {
           <Tooltip content="Move frame left" placement="top">
             <button
               type="button"
-              className="timeline__btn"
+              className="timeline__btn timeline__btn--wide-only"
               aria-label="Move frame left"
               disabled={activeFrame === 0}
               onClick={() => run(service.moveFrame(-1))}
@@ -176,7 +176,7 @@ export function Timeline(): JSX.Element {
           <Tooltip content="Move frame right" placement="top">
             <button
               type="button"
-              className="timeline__btn"
+              className="timeline__btn timeline__btn--wide-only"
               aria-label="Move frame right"
               disabled={activeFrame >= n - 1}
               onClick={() => run(service.moveFrame(1))}

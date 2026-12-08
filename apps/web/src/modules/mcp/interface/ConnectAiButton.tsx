@@ -1,6 +1,7 @@
 import type { BridgeResponse } from '@pixel-drawer/contract'
 import { type JSX, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { env } from '../../../env.ts'
+import { focusOrMenuButton } from '../../../shared/app-menu.ts'
 import { type EditorService, useEditorService } from '../../editor/editor.public.ts'
 import {
   type BridgeStatus,
@@ -290,7 +291,7 @@ export function ConnectAiButton(): JSX.Element {
 
   const closeHelp = (): void => {
     setHelpOpen(false)
-    helpButton.current?.focus()
+    focusOrMenuButton(helpButton.current)
   }
 
   const toggleConnection = (): void => {

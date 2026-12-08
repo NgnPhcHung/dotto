@@ -1,6 +1,7 @@
 import type { NewDocumentArgs } from '@pixel-drawer/contract'
 import { type JSX, type KeyboardEvent, type MouseEvent, useEffect, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { focusOrMenuButton } from '../../../shared/app-menu.ts'
 import { CONFIRM_TIMEOUT_MS } from './use-new-document-confirm.ts'
 import './confirm-new-document-dialog.css'
 
@@ -21,7 +22,7 @@ export function ConfirmNewDocumentDialog({ size, onReplace, onCancel }: Props): 
     const previous = document.activeElement
     cancelButton.current?.focus()
     return () => {
-      if (previous instanceof HTMLElement) previous.focus()
+      if (previous instanceof HTMLElement) focusOrMenuButton(previous)
     }
   }, [])
 
