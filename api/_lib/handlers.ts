@@ -1,6 +1,6 @@
+import { type BridgeResponse, BridgeResponseSchema } from '@dotto/contract'
+import { createMcpServer } from '@dotto/mcp-server/tools'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { type BridgeResponse, BridgeResponseSchema } from '@pixel-drawer/contract'
-import { createMcpServer } from '@pixel-drawer/mcp-server/tools'
 import { openRedis, replyKey, requestKey } from './redis.ts'
 import {
   createRelayBridge,

@@ -1,4 +1,4 @@
-import { DocumentV2Schema, LIMITS } from '@pixel-drawer/contract'
+import { DocumentV2Schema, LIMITS } from '@dotto/contract'
 import { describe, expect, it } from 'vitest'
 import {
   createEditorService,
@@ -124,7 +124,7 @@ describe('document mapper', () => {
   ])('schema and openDocument agree: %s', (_name, width, height, layers, frames, ok, fps) => {
     const ids = Array.from({ length: layers }, (_, i) => `l${i}`)
     const json = {
-      format: 'pixel-drawer',
+      format: 'dotto',
       version: 2,
       modifiedAt: '2026-11-28T10:00:00.000Z',
       width,
@@ -192,7 +192,7 @@ describe('document mapper', () => {
     const r = await fromDocumentJson({ ...(await toDocumentV2(doc())), version: 3 })
     expect(r).toEqual({
       ok: false,
-      error: 'This file was made by a newer Pixel Drawer. Please update the app.',
+      error: 'This file was made by a newer Dotto. Please update the app.',
     })
   })
   it.each([0, 1.5, null])('rejects the unknown version %s and names it', async (version) => {

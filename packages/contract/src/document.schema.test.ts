@@ -4,7 +4,7 @@ import { LIMITS } from './limits.ts'
 
 const layer = (id: string) => ({ id, name: 'Layer', visible: true, data: 'AAAA' })
 const doc = () => ({
-  format: 'pixel-drawer',
+  format: 'dotto',
   version: 1,
   modifiedAt: '2026-11-28T10:00:00.000Z',
   width: 32,
@@ -23,7 +23,7 @@ describe('DocumentV1Schema', () => {
     expect(r.error?.issues[0]?.path).toEqual([])
   })
   it('rejects __proto__ as a key', () => {
-    const raw = JSON.parse(`{"__proto__": 1, "format": "pixel-drawer"}`)
+    const raw = JSON.parse(`{"__proto__": 1, "format": "dotto"}`)
     const r = DocumentV1Schema.safeParse({ ...doc(), ...raw })
     expect(r.success).toBe(false)
     expect(r.error?.issues[0]?.path).toEqual([])
@@ -78,7 +78,7 @@ const layerV2 = (id: string, frames = 1) => ({
   cels: Array.from({ length: frames }, () => 'AAAA'),
 })
 const docV2 = () => ({
-  format: 'pixel-drawer',
+  format: 'dotto',
   version: 2,
   modifiedAt: '2026-11-28T10:00:00.000Z',
   width: 32,

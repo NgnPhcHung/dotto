@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createLocalRecentColorsStore } from './recent-colors.storage.ts'
 
-const KEY = 'pixel-drawer.recent-colors'
+const KEY = 'dotto.recent-colors'
 
 const memoryStorage = (initial?: string): Storage => {
   const data = new Map<string, string>()

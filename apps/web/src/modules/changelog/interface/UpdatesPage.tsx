@@ -100,7 +100,7 @@ export function UpdatesPage({ releases = allReleases }: UpdatesPageProps): JSX.E
   return (
     <div className="updates">
       <header className="updates__bar">
-        <span className="app__wordmark">Pixel Drawer</span>
+        <span className="app__wordmark">Dotto</span>
         <a href="/" className="btn updates__back">
           Open editor
         </a>

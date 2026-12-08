@@ -1,6 +1,6 @@
 import type { RecentColorsStore } from '../application/editor.ports.ts'
 
-const RECENT_COLORS_STORAGE_KEY = 'pixel-drawer.recent-colors'
+const RECENT_COLORS_STORAGE_KEY = 'dotto.recent-colors'
 
 /**
  * Keeps recent colors in localStorage as a JSON array of strings. The storage is read lazily

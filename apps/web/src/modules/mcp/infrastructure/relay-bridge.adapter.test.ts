@@ -1,4 +1,4 @@
-import type { BridgeResponse } from '@pixel-drawer/contract'
+import type { BridgeResponse } from '@dotto/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { createRelayBridge, type RelayFetch } from './relay-bridge.adapter.ts'
 

@@ -66,7 +66,7 @@ const start = async (root: HTMLElement): Promise<void> => {
 }
 
 const showUpdates = (root: HTMLElement): void => {
-  document.title = 'Updates · Pixel Drawer'
+  document.title = 'Updates · Dotto'
   createRoot(root).render(
     <StrictMode>
       <UpdatesPage />

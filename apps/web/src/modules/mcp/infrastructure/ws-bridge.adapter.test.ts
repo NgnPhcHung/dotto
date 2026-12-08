@@ -1,4 +1,4 @@
-import { BRIDGE_CLOSE_REPLACED, type BridgeResponse } from '@pixel-drawer/contract'
+import { BRIDGE_CLOSE_REPLACED, type BridgeResponse } from '@dotto/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { type BridgeStatus, createWsBridge } from './ws-bridge.adapter.ts'
 

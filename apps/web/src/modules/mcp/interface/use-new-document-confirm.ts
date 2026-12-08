@@ -1,4 +1,4 @@
-import type { NewDocumentArgs } from '@pixel-drawer/contract'
+import type { NewDocumentArgs } from '@dotto/contract'
 import { useCallback, useRef, useState } from 'react'
 import type { ConfirmNewDocument, NewDocumentAnswer } from '../mcp.public.ts'
 

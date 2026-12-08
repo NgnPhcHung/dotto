@@ -1,4 +1,4 @@
-import { DEFAULT_BRIDGE_PORT } from '@pixel-drawer/contract'
+import { DEFAULT_BRIDGE_PORT } from '@dotto/contract'
 import { z } from 'zod'
 
 const DEFAULT_ORIGINS = 'http://localhost:5173,http://localhost:4173'
@@ -9,8 +9,8 @@ const OriginSchema = z.url().refine((value) => URL.parse(value)?.origin === valu
 })
 
 const EnvSchema = z.object({
-  PIXEL_DRAWER_PORT: z.coerce.number().int().min(1024).max(65_535).default(DEFAULT_BRIDGE_PORT),
-  PIXEL_DRAWER_ORIGINS: z
+  DOTTO_PORT: z.coerce.number().int().min(1024).max(65_535).default(DEFAULT_BRIDGE_PORT),
+  DOTTO_ORIGINS: z
     .string()
     .default(DEFAULT_ORIGINS)
     .transform((list) =>
@@ -36,8 +36,8 @@ export function parseEnv(env: Record<string, string | undefined>): EnvResult {
   return {
     ok: true,
     value: {
-      port: parsed.data.PIXEL_DRAWER_PORT,
-      allowedOrigins: parsed.data.PIXEL_DRAWER_ORIGINS,
+      port: parsed.data.DOTTO_PORT,
+      allowedOrigins: parsed.data.DOTTO_ORIGINS,
     },
   }
 }

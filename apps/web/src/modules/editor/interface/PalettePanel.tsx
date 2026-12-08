@@ -1,4 +1,4 @@
-import { LIMITS } from '@pixel-drawer/contract'
+import { LIMITS } from '@dotto/contract'
 import {
   type ChangeEvent,
   type CSSProperties,

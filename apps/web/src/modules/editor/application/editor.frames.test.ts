@@ -1,4 +1,4 @@
-import type { Op } from '@pixel-drawer/contract'
+import type { Op } from '@dotto/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { celOf, frameCount } from '../domain/layer.ts'
 import { readPixel } from '../domain/pixel-tiles.ts'

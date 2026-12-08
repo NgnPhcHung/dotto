@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Blob as NodeBlob } from 'node:buffer'
-import { LIMITS } from '@pixel-drawer/contract'
+import { LIMITS } from '@dotto/contract'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fromDense } from '../../editor/editor.public.ts'
 import { toDocumentV2 } from './document.mapper.ts'

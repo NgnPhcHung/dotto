@@ -15,7 +15,7 @@ import {
   SetFpsArgsSchema,
   SetOnionSkinArgsSchema,
   SetPlayingArgsSchema,
-} from '@pixel-drawer/contract'
+} from '@dotto/contract'
 import type { Result } from '../../../shared/result.ts'
 import type { EditorService } from '../../editor/editor.public.ts'
 

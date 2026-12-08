@@ -5,7 +5,7 @@ import {
   type BridgeResponse,
   BridgeResponseSchema,
   type ToolName,
-} from '@pixel-drawer/contract'
+} from '@dotto/contract'
 import { type RawData, WebSocket, WebSocketServer } from 'ws'
 
 export type Bridge = {
@@ -31,11 +31,10 @@ const HOST = '127.0.0.1'
 // Longer than the 15 s the tab gives the user to confirm new_document, so the tab's answer arrives first.
 const DEFAULT_TIMEOUT_MS = 20_000
 const DEFAULT_MAX_PAYLOAD = 2 * 1024 * 1024
-const NOT_CONNECTED_MESSAGE =
-  'No editor tab is connected. Open Pixel Drawer and click "Connect AI".'
+const NOT_CONNECTED_MESSAGE = 'No editor tab is connected. Open Dotto and click "Connect AI".'
 
 export const log = (message: string): void => {
-  console.error(`[pixel-drawer] ${message}`)
+  console.error(`[dotto] ${message}`)
 }
 
 const failure = (id: string, message: string): BridgeResponse => ({

@@ -1,4 +1,4 @@
-import type { Op } from '@pixel-drawer/contract'
+import type { Op } from '@dotto/contract'
 import { describe, expect, it, vi } from 'vitest'
 import type { RecentColorsStore } from './editor.ports.ts'
 import { createEditorService } from './editor.service.ts'

@@ -1,4 +1,4 @@
-import { LIMITS } from '@pixel-drawer/contract'
+import { LIMITS } from '@dotto/contract'
 import { type FormEvent, type JSX, type KeyboardEvent, type MouseEvent, useState } from 'react'
 import './new-document-dialog.css'
 

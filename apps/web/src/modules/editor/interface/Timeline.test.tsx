@@ -41,7 +41,7 @@ afterEach(() => {
   scrollIntoView.mockClear()
 })
 
-const PREVIEWS_KEY = 'pixel-drawer.frame-previews'
+const PREVIEWS_KEY = 'dotto.frame-previews'
 
 const previewsButton = (): HTMLElement => screen.getByRole('button', { name: 'Previews' })
 

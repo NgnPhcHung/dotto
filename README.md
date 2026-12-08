@@ -1,12 +1,10 @@
-# Pixel Drawer
+# Dotto
 
 A free pixel art editor in your browser, where your AI can draw with you.
 
-Live site: https://pixel-draw.phuchung.hair
-
 ## The idea
 
-Pixel Drawer is a pixel editor that runs in the browser. You draw by hand, and your AI (Claude) can draw on the same canvas, live. It is your own canvas, on your own page.
+Dotto is a pixel editor that runs in the browser. You draw by hand, and your AI (Claude) can draw on the same canvas, live. It is your own canvas, on your own page.
 
 There is nothing to install. Click Connect AI, paste one link into Claude, and ask it to draw.
 
@@ -27,13 +25,13 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 
 ## What's new
 
-The current version is 1.9.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site.
+The current version is 1.0.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
 
 ## How to use
 
 ### Draw by hand
 
-Open the live site. Pick a tool and a color, and draw on the canvas. Use Save to download your drawing, or Export PNG to get an image.
+Open the live site (its link is in the repo's About box on GitHub). Pick a tool and a color, and draw on the canvas. Use Save to download your drawing, or Export PNG to get an image.
 
 ### Let Claude draw (hosted, no install)
 
@@ -41,7 +39,7 @@ Open the live site. Pick a tool and a color, and draw on the canvas. Use Save to
 2. Click Copy link.
 3. Add the link to your Claude client: see the Claude app or Claude Code part below.
 
-The badge next to the button shows "Waiting for AI". It changes to "AI connected" after the first AI call. Keep the Pixel Drawer tab open while Claude draws.
+The badge next to the button shows "Waiting for AI". It changes to "AI connected" after the first AI call. Keep the Dotto tab open while Claude draws.
 
 The link is private. Anyone who has it can draw on your page.
 
@@ -52,8 +50,8 @@ Works on every plan. The Free plan allows one custom connector.
 1. Open Customize > Connectors.
 2. Click + Add, then Add custom connector.
 3. Paste your link as the URL. If it asks for a sign-in method, choose No sign-in. Save.
-4. In a chat, click + > Connectors and turn Pixel Drawer on.
-5. Keep the Pixel Drawer tab open. Ask Claude to draw.
+4. In a chat, click + > Connectors and turn Dotto on.
+5. Keep the Dotto tab open. Ask Claude to draw.
 
 You add the connector only once. It works on claude.ai and in the Claude desktop app. On Team or Enterprise, an Owner adds it in Organization settings > Connectors.
 
@@ -62,7 +60,7 @@ You add the connector only once. It works on claude.ai and in the Claude desktop
 Run this command with your link:
 
 ```
-claude mcp add --transport http --scope user pixel-drawer <your link>
+claude mcp add --transport http --scope user dotto <your link>
 ```
 
 `--scope user` makes it work in all your projects. Without it, it works only in the current project.
@@ -72,7 +70,7 @@ To check, run `claude mcp list`, or type `/mcp` in a session.
 To remove it, run:
 
 ```
-claude mcp remove pixel-drawer
+claude mcp remove dotto
 ```
 
 #### Local helper (advanced)
@@ -80,21 +78,21 @@ claude mcp remove pixel-drawer
 You only need this if you do not want to use the hosted link. Run this inside the project folder:
 
 ```
-claude mcp add pixel-drawer -- pnpm -s --filter @pixel-drawer/mcp-server start
+claude mcp add dotto -- pnpm -s --filter @dotto/mcp-server start
 ```
 
 The `-s` flag is needed because the pnpm banner breaks stdio. In the app, tick "Use the local helper app instead (advanced)" and click Connect AI. Your browser may ask to allow access to devices on your local network. Choose Allow.
 
-If you use the helper with the hosted site, start the helper with `PIXEL_DRAWER_ORIGINS` set to the site address. By default it only accepts localhost.
+If you use the helper with the hosted site, start the helper with `DOTTO_ORIGINS` set to the site address. By default it only accepts localhost.
 
 ### The draw command
 
-The connection has a `draw` command. Use it when you want Claude to draw with the Pixel Drawer tools only.
+The connection has a `draw` command. Use it when you want Claude to draw with the Dotto tools only.
 
-1. Run `/pixel-drawer:draw`. Some clients show it as `/mcp__pixel-drawer__draw`.
+1. Run `/dotto:draw`. Some clients show it as `/mcp__dotto__draw`.
 2. In your next message, type what you want to draw.
 
-`pixel-drawer` is the name you gave the connection. If you chose another name, the command starts with that name.
+`dotto` is the name you gave the connection. If you chose another name, the command starts with that name.
 
 ### Example prompts
 

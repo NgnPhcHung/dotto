@@ -1,8 +1,4 @@
-import {
-  BRIDGE_CLOSE_REPLACED,
-  BridgeRequestSchema,
-  type BridgeResponse,
-} from '@pixel-drawer/contract'
+import { BRIDGE_CLOSE_REPLACED, BridgeRequestSchema, type BridgeResponse } from '@dotto/contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { type Bridge, createBridge } from './bridge.ts'
@@ -135,7 +131,7 @@ describe('createBridge: connection lifecycle', () => {
       errors: [
         {
           path: '',
-          message: 'No editor tab is connected. Open Pixel Drawer and click "Connect AI".',
+          message: 'No editor tab is connected. Open Dotto and click "Connect AI".',
         },
       ],
     })
