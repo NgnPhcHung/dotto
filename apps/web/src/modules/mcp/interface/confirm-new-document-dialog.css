@@ -5,6 +5,7 @@
   z-index: 11;
   display: grid;
   place-items: center;
+  grid-template-columns: minmax(0, 1fr);
   padding: var(--space-3);
   background: rgb(0 0 0 / 0.6);
 }

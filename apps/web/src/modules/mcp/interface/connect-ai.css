@@ -61,6 +61,8 @@
   z-index: 10;
   display: grid;
   place-items: center;
+  /* The column must not grow to the dialog's width, or max-width: 100% never shrinks it. */
+  grid-template-columns: minmax(0, 1fr);
   padding: var(--space-3);
   background: rgb(0 0 0 / 0.5);
   -webkit-backdrop-filter: blur(4px);
