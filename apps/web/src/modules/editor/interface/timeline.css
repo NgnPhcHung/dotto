@@ -153,8 +153,20 @@
     height: 44px;
   }
 
-  .timeline__fps input {
+  .timeline__fps input[type="number"] {
     height: 44px;
+  }
+
+  .timeline__btn--wide-only {
+    display: none;
+  }
+
+  .timeline__controls {
+    flex-wrap: nowrap;
+    /** Padding keeps the focus ring unclipped by the scroll box; the negative margin cancels it. */
+    margin: -3px;
+    padding: 3px;
+    overflow-x: auto;
   }
 }
 

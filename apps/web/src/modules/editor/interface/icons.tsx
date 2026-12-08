@@ -143,3 +143,8 @@ export const PreviewsIcon = (): JSX.Element => (
     <path d="M3 6h18v12H3zM9 6v12M15 6v12" />
   </Icon>
 )
+export const LayersIcon = (): JSX.Element => (
+  <Icon>
+    <path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5" />
+  </Icon>
+)

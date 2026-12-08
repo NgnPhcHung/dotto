@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'vitest-canvas-mock'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { App, formatZoom } from './App.tsx'
 import { restoreEditor } from './main.tsx'
@@ -61,6 +61,297 @@ it('App: puts the Color panel in its own column, before the tools and outside th
   expect(layersAside).not.toBeNull()
   expect(layersAside?.contains(color)).toBe(false)
   expect(color.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+// -- App menu --
+
+const renderApp = (): HTMLElement => {
+  render(
+    <EditorProvider service={createService()}>
+      <App startupWarning={null} />
+    </EditorProvider>,
+  )
+  return screen.getByRole('button', { name: 'Menu' })
+}
+
+it('App menu: starts closed and opens on a click of the menu button', () => {
+  const menuButton = renderApp()
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(menuButton)
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('true')
+  expect(menuButton.getAttribute('aria-controls')).toBe(menuButton.closest('header')?.id)
+})
+
+it('App menu: Escape closes it and puts focus back on the menu button', () => {
+  const menuButton = renderApp()
+  fireEvent.click(menuButton)
+  screen.getByRole('button', { name: 'Open' }).focus()
+
+  fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' })
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(menuButton)
+})
+
+it('App menu: a click on an item in the menu closes it', () => {
+  const menuButton = renderApp()
+  fireEvent.click(menuButton)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('App menu: a second click on the menu button closes it', () => {
+  const menuButton = renderApp()
+  fireEvent.click(menuButton)
+
+  fireEvent.click(menuButton)
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('App menu: a click on the scrim outside the header closes it', () => {
+  const menuButton = renderApp()
+  fireEvent.click(menuButton)
+
+  fireEvent.click(document.querySelector('.app__menu-scrim') ?? document)
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('App menu: the scrim exists only while the menu is open', () => {
+  const menuButton = renderApp()
+  expect(document.querySelector('.app__menu-scrim')).toBeNull()
+
+  fireEvent.click(menuButton)
+  expect(document.querySelector('.app__menu-scrim')).not.toBeNull()
+
+  fireEvent.click(menuButton)
+  expect(document.querySelector('.app__menu-scrim')).toBeNull()
+})
+
+it('App menu: after a click on an item that opens no dialog, focus goes to the menu button', () => {
+  const menuButton = renderApp()
+  fireEvent.click(menuButton)
+  const save = screen.getByRole('button', { name: 'Save' })
+  act(() => save.focus())
+
+  fireEvent.click(save)
+
+  expect(document.activeElement).toBe(menuButton)
+})
+
+it('App menu: focus moving out of the header closes it', () => {
+  const menuButton = renderApp()
+  fireEvent.click(menuButton)
+
+  act(() => screen.getByRole('button', { name: 'Pencil' }).focus())
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('App menu: changing the Scale keeps it open', () => {
+  const menuButton = renderApp()
+  fireEvent.click(menuButton)
+
+  const select = screen.getByLabelText('Scale')
+  fireEvent.pointerDown(select)
+  fireEvent.click(select)
+  fireEvent.change(select, { target: { value: '2' } })
+
+  expect(menuButton.getAttribute('aria-expanded')).toBe('true')
+})
+
+// -- Panel sheets --
+
+const renderSheets = (): { colors: HTMLElement; layers: HTMLElement } => {
+  renderApp()
+  return {
+    colors: screen.getByRole('button', { name: 'Color panel' }),
+    layers: screen.getByRole('button', { name: 'Layers panel' }),
+  }
+}
+
+const scrim = (): Element => document.querySelector('.app__sheet-scrim') ?? document.body
+
+it('App sheets: each button toggles aria-expanded and controls its panel', () => {
+  const { colors, layers } = renderSheets()
+  expect(colors.getAttribute('aria-expanded')).toBe('false')
+  expect(layers.getAttribute('aria-expanded')).toBe('false')
+
+  fireEvent.click(colors)
+
+  expect(colors.getAttribute('aria-expanded')).toBe('true')
+  expect(colors.getAttribute('aria-controls')).toBe(
+    screen.getByLabelText('Color').parentElement?.id,
+  )
+  expect(layers.getAttribute('aria-controls')).toBe(
+    screen.getByLabelText('Layers').closest('aside')?.id,
+  )
+  fireEvent.click(colors)
+  expect(colors.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('App sheets: only one sheet is open at a time', () => {
+  const { colors, layers } = renderSheets()
+  fireEvent.click(colors)
+
+  fireEvent.click(layers)
+
+  expect(colors.getAttribute('aria-expanded')).toBe('false')
+  expect(layers.getAttribute('aria-expanded')).toBe('true')
+})
+
+it('App sheets: opening moves focus to the sheet and the scrim shows only while open', () => {
+  const { colors } = renderSheets()
+  expect(document.querySelector('.app__sheet-scrim')).toBeNull()
+
+  fireEvent.click(colors)
+
+  expect(document.activeElement?.id).toBe(colors.getAttribute('aria-controls'))
+  expect(document.querySelector('.app__sheet-scrim')).not.toBeNull()
+})
+
+it('App sheets: Escape closes the sheet and puts focus back on its button', () => {
+  const { layers } = renderSheets()
+  fireEvent.click(layers)
+
+  fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' })
+
+  expect(layers.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(layers)
+})
+
+it('App sheets: a click on the scrim closes the sheet and puts focus back on its button', () => {
+  const { colors } = renderSheets()
+  fireEvent.click(colors)
+
+  fireEvent.click(scrim())
+
+  expect(colors.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(colors)
+})
+
+it('App sheets: focus leaving the sheet closes it', () => {
+  const { colors } = renderSheets()
+  fireEvent.click(colors)
+
+  act(() => screen.getByRole('button', { name: 'Pencil' }).focus())
+
+  expect(colors.getAttribute('aria-expanded')).toBe('false')
+})
+
+it('App sheets: a click inside the sheet keeps it open', () => {
+  const { colors } = renderSheets()
+  fireEvent.click(colors)
+  const clear = screen.getByRole('button', { name: 'Clear' })
+  act(() => clear.focus())
+
+  fireEvent.click(clear)
+
+  expect(colors.getAttribute('aria-expanded')).toBe('true')
+})
+
+it('App sheets: Escape on an inner confirm leaves the sheet open', () => {
+  const { colors } = renderSheets()
+  fireEvent.click(colors)
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+
+  fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' })
+
+  expect(screen.queryByRole('group', { name: /Clear palette/ })).toBeNull()
+  expect(colors.getAttribute('aria-expanded')).toBe('true')
+})
+
+it('App sheets: the Color button swatch shows the active color and follows a change', () => {
+  const service = createService()
+  render(
+    <EditorProvider service={service}>
+      <App startupWarning={null} />
+    </EditorProvider>,
+  )
+  const swatch = (): HTMLElement | null =>
+    screen.getByRole('button', { name: 'Color panel' }).querySelector('.app__sheet-swatch')
+  const before = swatch()?.style.background
+
+  act(() => service.setActiveColor('#00ff00ff'))
+
+  expect(swatch()?.style.background).not.toBe(before)
+  expect(swatch()?.style.background).toContain('0, 255, 0')
+
+  act(() => service.setActiveColor('#00ff0080'))
+
+  expect(swatch()?.style.background).toContain('linear-gradient')
+})
+
+// -- Tools sheet --
+
+const toolButton = (): HTMLElement => screen.getByRole('button', { name: 'Tools panel' })
+
+it('App tools sheet: the button toggles aria-expanded and controls the tools sheet', () => {
+  renderApp()
+  expect(toolButton().getAttribute('aria-expanded')).toBe('false')
+  expect(toolButton().getAttribute('aria-controls')).toBe(
+    screen.getByLabelText('Tools').parentElement?.id,
+  )
+
+  fireEvent.click(toolButton())
+
+  expect(toolButton().getAttribute('aria-expanded')).toBe('true')
+})
+
+it('App tools sheet: picking a tool sets it, closes the sheet and focuses the button', () => {
+  const service = createService()
+  render(
+    <EditorProvider service={service}>
+      <App startupWarning={null} />
+    </EditorProvider>,
+  )
+  fireEvent.click(toolButton())
+  const eraser = screen.getByRole('button', { name: 'Eraser' })
+  act(() => eraser.focus())
+
+  fireEvent.click(eraser)
+
+  expect(service.getSnapshot().activeTool).toBe('eraser')
+  expect(toolButton().getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(toolButton())
+})
+
+it('App tools sheet: Escape closes it', () => {
+  renderApp()
+  fireEvent.click(toolButton())
+
+  fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' })
+
+  expect(toolButton().getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(toolButton())
+})
+
+it('App tools sheet: opening Color closes it', () => {
+  renderApp()
+  fireEvent.click(toolButton())
+
+  fireEvent.click(screen.getByRole('button', { name: 'Color panel' }))
+
+  expect(toolButton().getAttribute('aria-expanded')).toBe('false')
+})
+
+it('App tools sheet: the button shows the active tool icon and follows a change', () => {
+  const service = createService()
+  render(
+    <EditorProvider service={service}>
+      <App startupWarning={null} />
+    </EditorProvider>,
+  )
+  expect(toolButton().innerHTML).toBe(screen.getByRole('button', { name: 'Pencil' }).innerHTML)
+
+  act(() => service.setActiveTool('eraser'))
+
+  expect(toolButton().innerHTML).toBe(screen.getByRole('button', { name: 'Eraser' }).innerHTML)
 })
 
 it('formatZoom: shows zoom below 1 as a fraction', () => {

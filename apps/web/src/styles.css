@@ -124,6 +124,16 @@ input:not([type="range"], [type="checkbox"]) {
   color: var(--color-text);
 }
 
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  appearance: textfield;
+}
+
 :focus-visible {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
@@ -250,8 +260,21 @@ input:not([type="range"], [type="checkbox"]) {
   background: var(--color-surface-3);
 }
 
-.app__toolbar .connect-ai {
+.app__end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin-left: auto;
+}
+
+/** Only the narrow layout shows it, under the open header. */
+.app__menu-scrim {
+  display: none;
+}
+
+/** The phone menu exists only in the narrow layout. */
+.app__menu-button {
+  display: none;
 }
 
 .app__wordmark {
@@ -259,6 +282,12 @@ input:not([type="range"], [type="checkbox"]) {
   font-size: 20px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.app__tool-button,
+.app__sheet-buttons,
+.app__sheet-scrim {
+  display: none;
 }
 
 /** The picker marker sticks out up to 10px, so the 16px padding keeps it inside the scroll box. */
@@ -323,24 +352,13 @@ input:not([type="range"], [type="checkbox"]) {
   .app {
     --bento-gap: var(--space-1);
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto var(--size-status);
+    grid-template-rows: auto auto minmax(0, 1fr) auto var(--size-status);
     grid-template-areas:
       "banner banner"
       "toolbar toolbar"
-      "rail rail"
       "canvas canvas"
       "timeline timeline"
-      "colors panel"
       "status status";
-  }
-
-  .app__toolbar {
-    padding-block: var(--space-2);
-  }
-
-  .app__toolbar .connect-ai {
-    flex-basis: 100%;
-    justify-content: flex-end;
   }
 
   .btn,
@@ -348,18 +366,196 @@ input:not([type="range"], [type="checkbox"]) {
     min-height: 44px;
   }
 
+  .app__end {
+    display: contents;
+  }
+
+  /* Catches the outside tap, so it never reaches the canvas or a control. Under the header (5). */
+  .app__menu-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+  }
+
+  /**
+   * One bar row; the toolbar and AI sections are `display: contents`, so their controls are items
+   * here. A 12px row gap under 44px controls gives the 56px menu rows.
+   */
+  .app__toolbar {
+    --menu-row: calc(44px + var(--space-3));
+    position: relative;
+    row-gap: var(--space-3);
+    padding-block: var(--space-2);
+  }
+
+  .app__menu-button {
+    display: inline-flex;
+    width: 44px;
+    padding: 0;
+  }
+
+  .app__menu-button svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* The bar items come first in both states, so the menu rows open below them. */
+  .app__menu-button,
+  .app__wordmark,
+  .app__toolbar .toolbar__group:first-child,
+  .app__toolbar .connect-ai__badge {
+    order: -2;
+  }
+
+  /* A zero basis never wraps the bar: the wordmark takes the free space and clips first. */
+  .app__wordmark {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .app__toolbar .toolbar__alert {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .app__toolbar:not(.app__toolbar--open)
+    :is(.toolbar__group ~ .toolbar__group, .whats-new, .connect-ai > .btn) {
+    display: none;
+  }
+
+  /**
+   * The open header grows over the canvas. The negative margin takes back the 4 menu rows,
+   * so the grid row keeps its closed height and nothing below moves. Below the dialogs (z-index 10).
+   */
+  .app__toolbar--open {
+    z-index: 5;
+    margin-bottom: calc(-4 * var(--menu-row));
+    box-shadow: var(--shadow-pop);
+  }
+
+  .app__toolbar--open :is(.toolbar__group ~ .toolbar__group, .whats-new) {
+    flex-basis: 100%;
+  }
+
+  .app__toolbar--open .whats-new {
+    justify-content: flex-start;
+  }
+
+  .app__toolbar--open .connect-ai > .btn:not(.connect-ai__help-toggle) {
+    flex: 1;
+  }
+
   .app__rail {
-    overflow-x: auto;
+    display: none;
   }
 
-  .app__colors {
-    max-height: 22dvh;
-    padding: var(--space-3);
+  /* Same grid area as the canvas, pinned to its top-left corner. Positioned, or the positioned
+     canvas paints over it and a tap draws. */
+  .app__tool-button,
+  .app__rail--open {
+    grid-area: canvas;
+    align-self: start;
+    justify-self: start;
+    position: relative;
   }
 
+  .app__tool-button {
+    display: inline-flex;
+    z-index: 1;
+    width: 44px;
+    height: 44px;
+    margin: var(--space-2);
+    padding: 0;
+  }
+
+  /* Under the button, above the scrim (3); spans down over the timeline and status bar,
+     and scrolls when even that is shorter. */
+  .app__rail--open {
+    grid-row: canvas-start / status-end;
+    display: block;
+    z-index: 4;
+    max-height: calc(100% - 44px - 3 * var(--space-2));
+    margin: calc(44px + 2 * var(--space-2)) var(--space-2) var(--space-2);
+    padding-inline: var(--space-1);
+  }
+
+  /* Closed panels leave the grid; the open one is a sheet over the timeline and status bar. */
+  .app__colors,
   .app__panel {
-    max-height: 22dvh;
+    display: none;
+  }
+
+  .app__colors--open,
+  .app__panel--open {
+    position: fixed;
+    inset: auto var(--bento-gap) var(--bento-gap);
+    z-index: 4;
+    max-height: 60dvh;
     padding: var(--space-3);
+    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+    overflow-y: auto;
+  }
+
+  .app__colors--open {
+    display: block;
+  }
+
+  .app__panel--open {
+    display: flex;
+  }
+
+  /* Same grid area as the canvas, pinned to its bottom-right corner. Positioned, or the positioned
+     canvas paints over it and a tap draws. Under the scrim (3). */
+  .app__sheet-buttons {
+    grid-area: canvas;
+    align-self: end;
+    justify-self: end;
+    position: relative;
+    z-index: 1;
+    margin: var(--space-2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .app__sheet-button {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .app__sheet-swatch {
+    width: 24px;
+    height: 24px;
+    border: var(--border-width) solid rgb(255 255 255 / 0.12);
+    border-radius: var(--radius-sm);
+  }
+
+  /* Covers the top bar and the canvas buttons, so the closing tap draws nothing. Under the sheet (4). */
+  .app__sheet-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+  }
+}
+
+/** The export group (about 331px) is wider than a small phone: Scale gets its own menu row. */
+@media (max-width: 400px) {
+  .app__toolbar--open {
+    margin-bottom: calc(-5 * var(--menu-row));
+  }
+
+  .app__toolbar--open .toolbar__group:has(> .toolbar__label) {
+    flex-wrap: wrap;
+    row-gap: var(--space-3);
+  }
+
+  .app__toolbar--open .toolbar__label {
+    flex-basis: 100%;
   }
 }
 

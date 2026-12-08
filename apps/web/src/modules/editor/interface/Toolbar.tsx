@@ -1,4 +1,5 @@
 import { type JSX, useEffect, useRef, useState } from 'react'
+import { focusOrMenuButton } from '../../../shared/app-menu.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { exportDocumentFile, importDocumentFile } from '../../document/document.public.ts'
 import { exportPngFile, exportSpriteSheetFile, MAX_PNG_SIDE } from '../../export/export.public.ts'
@@ -62,7 +63,7 @@ export function Toolbar(): JSX.Element {
 
   const closeNew = (): void => {
     setShowNew(false)
-    newButton.current?.focus()
+    focusOrMenuButton(newButton.current)
   }
 
   const onFile = async (input: HTMLInputElement): Promise<void> => {

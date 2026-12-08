@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
 import { exportDocumentFile } from '../../document/document.public.ts'
 import { exportPngFile, exportSpriteSheetFile } from '../../export/export.public.ts'
 import { createEditorService } from '../application/editor.service.ts'
@@ -192,6 +193,19 @@ describe('Toolbar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(newButton)
+  })
+
+  it('moves focus to the app menu button after Cancel when New cannot take focus', () => {
+    const menuButton = document.createElement('button')
+    menuButton.id = APP_MENU_BUTTON_ID
+    document.body.append(menuButton)
+    setup()
+    const newButton = screen.getByRole('button', { name: 'New' })
+    fireEvent.click(newButton)
+    newButton.setAttribute('disabled', '')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(document.activeElement).toBe(menuButton)
+    menuButton.remove()
   })
 
   it('closes the dialog on Escape', () => {

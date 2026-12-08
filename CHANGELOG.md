@@ -2,6 +2,20 @@
 
 All notable changes to Pixel Drawer are listed here. Versions follow Semantic Versioning.
 
+## [1.9.0] - 2026-12-08
+
+### Added
+
+- On screens 820px wide or less, the top bar is one row: menu button, name, undo, redo and the AI status dot.
+- New, Open, Save, Scale, Export PNG, Export sheet, What's new and Connect AI move into a menu that opens over the canvas. It closes when you pick an item, press Escape, or tap outside.
+- On screens 820px wide or less, only the timeline stays at the bottom. The Color and Layers panels open as sheets from two buttons at the bottom-right of the canvas. They close when you press Escape or tap outside.
+
+### Changed
+
+- On wide screens, What's new now sits on the right, just before the AI controls.
+- On screens 820px wide or less, the timeline drops the previous and next frame buttons (tap a frame instead) and the move frame buttons, and its controls sit on one row that scrolls sideways.
+- On screens 820px wide or less, the tools leave the row above the canvas and sit behind one button at its top-left that shows your current tool. Tap it to open the tools; picking one, pressing Escape or tapping outside closes them.
+
 ## [1.8.0] - 2026-12-07
 
 ### Added

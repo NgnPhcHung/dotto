@@ -54,30 +54,9 @@ describe('ToolRail', () => {
     fireEvent.pointerEnter(button, { pointerType: 'mouse' })
     act(() => vi.advanceTimersByTime(400))
     const tip = screen.getByRole('tooltip')
+    expect(tip.className).toContain('tooltip--right')
     expect(tip.textContent).toContain('Eraser')
     expect(tip.querySelector('kbd')?.textContent).toBe('E')
     expect(button.getAttribute('aria-keyshortcuts')).toBe('E')
-  })
-
-  describe.each([
-    { compact: true, placement: 'bottom' },
-    { compact: false, placement: 'right' },
-  ])('when compact is $compact', ({ compact, placement }) => {
-    afterEach(() => vi.unstubAllGlobals())
-
-    it(`places the tooltip ${placement}`, () => {
-      vi.stubGlobal('matchMedia', (query: string) => ({
-        matches: compact && query === '(max-width: 820px)',
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-      }))
-      vi.useFakeTimers()
-      setup()
-      fireEvent.pointerEnter(screen.getByRole('button', { name: 'Eraser' }), {
-        pointerType: 'mouse',
-      })
-      act(() => vi.advanceTimersByTime(400))
-      expect(screen.getByRole('tooltip').classList.contains(`tooltip--${placement}`)).toBe(true)
-    })
   })
 })

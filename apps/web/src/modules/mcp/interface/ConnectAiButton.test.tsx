@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
 import { createEditorService, EditorProvider } from '../../editor/editor.public.ts'
 import { ConnectAiButton } from './ConnectAiButton.tsx'
 import { HelpDialog } from './HelpDialog.tsx'
@@ -123,6 +124,19 @@ describe('ConnectAiButton', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help: connect AI' }))
     expect(document.body.style.overflow).toBe('')
+  })
+
+  it('Close moves focus to the app menu button when the ? button cannot take focus', () => {
+    const menuButton = document.createElement('button')
+    menuButton.id = APP_MENU_BUTTON_ID
+    document.body.append(menuButton)
+    setup()
+    const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    openHelp()
+    help.setAttribute('disabled', '')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(document.activeElement).toBe(menuButton)
+    menuButton.remove()
   })
 
   it('a click on the backdrop closes help', () => {
@@ -509,6 +523,24 @@ describe('ConnectAiButton: AI new_document confirm', () => {
     expect(service.getDocumentInfo().width).toBe(before)
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(document.activeElement).toBe(focused)
+  })
+
+  it('Cancel: moves focus to the app menu button when the focused button cannot take focus', async () => {
+    const menuButton = document.createElement('button')
+    menuButton.id = APP_MENU_BUTTON_ID
+    document.body.append(menuButton)
+    setup()
+    const socket = connectLocalHelper()
+    const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    help.focus()
+    askNewDocument(socket, 'n1')
+    help.setAttribute('disabled', '')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    await vi.waitFor(() => expect(repliesOf(socket)).toEqual([refusal('n1', CANCEL_MESSAGE)]))
+    expect(document.activeElement).toBe(menuButton)
+    menuButton.remove()
   })
 
   it('Escape: cancels and does not reach the page shortcuts', async () => {
