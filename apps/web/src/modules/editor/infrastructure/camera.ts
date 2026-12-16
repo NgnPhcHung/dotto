@@ -31,6 +31,10 @@ export const screenToDoc = (cam: Camera, sx: number, sy: number): Point => ({
   y: Math.floor((sy - cam.panY) / cam.zoom),
 })
 
+// The canvas draws at whole device pixels; overlays must land on the same ones.
+export const snapToDevicePixel = (value: number, dpr: number): number =>
+  Math.round(value * dpr) / dpr
+
 // Integer steps at or above 1 keep doc pixels crisp; below 1 zoom halves/doubles.
 export const wheelZoomFactor = (zoom: number, deltaY: number): number => {
   if (zoom < 1) return deltaY < 0 ? 2 : zoom <= MIN_ZOOM ? 1 : 0.5

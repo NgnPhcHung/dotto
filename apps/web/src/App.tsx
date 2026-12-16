@@ -1,5 +1,10 @@
 import { type JSX, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { WhatsNewButton } from './modules/changelog/interface/WhatsNewButton.tsx'
+import {
+  SessionButton,
+  useCollabSession,
+  useCursorMarkers,
+} from './modules/collab/collab.public.ts'
 import { CanvasView } from './modules/editor/interface/CanvasView.tsx'
 import { Icon, LayersIcon } from './modules/editor/interface/icons.tsx'
 import { LayersPanel } from './modules/editor/interface/LayersPanel.tsx'
@@ -57,6 +62,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <Toolbar />
         <div className="app__end">
           <WhatsNewButton />
+          <SessionButton />
           <ConnectAiButton />
         </div>
       </header>
@@ -79,7 +85,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <ToolRail onPick={sheets.closeAndFocus} />
       </div>
       <main aria-label="Canvas" className="app__canvas">
-        <CanvasView onZoomChange={setZoom} />
+        <CollabCanvas onZoomChange={setZoom} />
       </main>
       <SheetButtons sheets={sheets} />
       <aside
@@ -99,6 +105,13 @@ export function App({ startupWarning }: AppProps): JSX.Element {
       )}
     </div>
   )
+}
+
+// Its own component so ~60 cursor updates a second re-render only the canvas, not the whole app.
+function CollabCanvas({ onZoomChange }: { onZoomChange: (zoom: number) => void }): JSX.Element {
+  const session = useCollabSession()
+  const markers = useCursorMarkers()
+  return <CanvasView onZoomChange={onZoomChange} onHover={session.moveCursor} markers={markers} />
 }
 
 // -- App menu --

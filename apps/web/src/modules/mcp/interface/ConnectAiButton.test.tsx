@@ -81,6 +81,16 @@ describe('ConnectAiButton', () => {
     expect(screen.getByText('Another tab took over the AI connection')).toBeTruthy()
   })
 
+  it('the badge title equals the shown status text', () => {
+    setup()
+    expect(screen.getByText('Not connected').getAttribute('title')).toBe('Not connected')
+    useLocalHelper()
+    act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+    act(() => sockets[0]?.onclose?.({ code: 4001 }))
+    const text = 'Another tab took over the AI connection'
+    expect(screen.getByText(text).getAttribute('title')).toBe(text)
+  })
+
   it('disconnects on unmount', () => {
     const view = setup()
     useLocalHelper()

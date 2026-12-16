@@ -13,6 +13,7 @@ import { flushSync } from 'react-dom'
 import { ColorPicker } from '../../../shared/color-picker/ColorPicker.tsx'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { useEditorService } from './EditorContext.tsx'
+import { LockTip } from './LockTip.tsx'
 import { useEditorState } from './use-editor-state.ts'
 import './palette-panel.css'
 
@@ -98,7 +99,7 @@ const nextTab = (key: string, current: Tab): Tab | undefined => {
 
 export function PalettePanel(): JSX.Element {
   const service = useEditorService()
-  const { activeColor, document: doc, recentColors } = useEditorState()
+  const { activeColor, document: doc, recentColors, sessionLocked: locked } = useEditorState()
   const rgb = activeColor.slice(0, 7)
   const alphaHex = activeColor.slice(7, 9)
   const alpha = alphaOf(activeColor)
@@ -317,24 +318,28 @@ export function PalettePanel(): JSX.Element {
           hidden={tab !== 'palette'}
         >
           <div className="palette__actions">
-            <button
-              ref={addRef}
-              type="button"
-              className="btn palette__add"
-              disabled={inPalette || doc.palette.length >= LIMITS.maxPalette}
-              onClick={() => service.addPaletteColor(activeColor)}
-            >
-              Add current color
-            </button>
-            <button
-              type="button"
-              className="btn palette__remove"
-              aria-label="Remove color"
-              disabled={!inPalette}
-              onClick={removeActive}
-            >
-              Remove
-            </button>
+            <LockTip locked={locked}>
+              <button
+                ref={addRef}
+                type="button"
+                className="btn palette__add"
+                disabled={locked || inPalette || doc.palette.length >= LIMITS.maxPalette}
+                onClick={() => service.addPaletteColor(activeColor)}
+              >
+                Add current color
+              </button>
+            </LockTip>
+            <LockTip locked={locked}>
+              <button
+                type="button"
+                className="btn palette__remove"
+                aria-label="Remove color"
+                disabled={locked || !inPalette}
+                onClick={removeActive}
+              >
+                Remove
+              </button>
+            </LockTip>
           </div>
           {doc.palette.length > 0 && (
             <ul className="palette__swatches">
@@ -348,7 +353,7 @@ export function PalettePanel(): JSX.Element {
                     hex={hex}
                     selected={hex === activeColor}
                     onPick={() => pick(hex)}
-                    onRemove={() => removeSwatch(hex)}
+                    onRemove={locked ? undefined : () => removeSwatch(hex)}
                   />
                 </li>
               ))}
@@ -363,24 +368,33 @@ export function PalettePanel(): JSX.Element {
               <span id={`${id}-clear-question`} className="palette__question">
                 Clear palette? This cannot be undone.
               </span>
-              <button type="button" className="btn palette__danger" onClick={confirmClear}>
-                Yes
-              </button>
+              <LockTip locked={locked}>
+                <button
+                  type="button"
+                  className="btn palette__danger"
+                  disabled={locked}
+                  onClick={confirmClear}
+                >
+                  Yes
+                </button>
+              </LockTip>
               <button ref={cancelRef} type="button" className="btn" onClick={closeConfirm}>
                 Cancel
               </button>
             </fieldset>
           ) : (
             <div className="palette__footer">
-              <button
-                ref={clearRef}
-                type="button"
-                className="btn"
-                disabled={doc.palette.length === 0}
-                onClick={openConfirm}
-              >
-                Clear
-              </button>
+              <LockTip locked={locked}>
+                <button
+                  ref={clearRef}
+                  type="button"
+                  className="btn"
+                  disabled={locked || doc.palette.length === 0}
+                  onClick={openConfirm}
+                >
+                  Clear
+                </button>
+              </LockTip>
             </div>
           )}
         </div>

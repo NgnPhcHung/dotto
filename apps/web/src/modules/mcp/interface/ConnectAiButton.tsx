@@ -305,7 +305,11 @@ export function ConnectAiButton(): JSX.Element {
 
   return (
     <section className="connect-ai" aria-label="AI connection">
-      <span aria-live="polite" className={`connect-ai__badge connect-ai__badge--${status}`}>
+      <span
+        aria-live="polite"
+        title={label}
+        className={`connect-ai__badge connect-ai__badge--${status}`}
+      >
         <span className="connect-ai__dot" aria-hidden="true" />
         {label}
       </span>

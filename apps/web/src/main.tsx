@@ -2,6 +2,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
 import { isUpdatesPath, UpdatesPage } from './modules/changelog/interface/UpdatesPage.tsx'
+import {
+  CollabProvider,
+  createCollabSession,
+  createPeerConnector,
+  createYjsOpLog,
+} from './modules/collab/collab.public.ts'
 import { createIndexedDbStore } from './modules/document/document.public.ts'
 import {
   createEditorService,
@@ -56,10 +62,24 @@ const start = async (root: HTMLElement): Promise<void> => {
     },
   })
 
+  const session = createCollabSession({
+    editor: service,
+    connector: createPeerConnector(),
+    createOpLog: createYjsOpLog,
+    now: Date.now,
+    setInterval: (fn, ms) => setInterval(fn, ms),
+    clearInterval: (handle) => {
+      if (typeof handle === 'number') clearInterval(handle)
+    },
+    logError: (message) => console.error(message),
+  })
+
   createRoot(root).render(
     <StrictMode>
       <EditorProvider service={service}>
-        <App startupWarning={startupWarning} />
+        <CollabProvider session={session}>
+          <App startupWarning={startupWarning} />
+        </CollabProvider>
       </EditorProvider>
     </StrictMode>,
   )

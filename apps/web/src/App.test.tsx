@@ -1,11 +1,27 @@
 // @vitest-environment jsdom
 import 'vitest-canvas-mock'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { expect, it, vi } from 'vitest'
 import { App, formatZoom } from './App.tsx'
 import { restoreEditor } from './main.tsx'
+import {
+  CollabProvider,
+  type CollabSession,
+  type CollabState,
+} from './modules/collab/collab.public.ts'
 import { createEditorService } from './modules/editor/editor.public.ts'
 import { EditorProvider } from './modules/editor/interface/EditorContext.tsx'
+import { ok } from './shared/result.ts'
+
+// App re-renders its non-memo children, so a render of this stub means App rendered.
+const appRenders = vi.hoisted(() => ({ count: 0 }))
+vi.mock('./modules/changelog/interface/WhatsNewButton.tsx', () => ({
+  WhatsNewButton: () => {
+    appRenders.count += 1
+    return null
+  },
+}))
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -16,6 +32,48 @@ vi.stubGlobal(
 )
 
 Element.prototype.scrollIntoView = vi.fn()
+
+const IDLE: CollabState = { phase: 'idle', message: null }
+
+const fakeSession = (): { session: CollabSession; set: (next: CollabState) => void } => {
+  let state: CollabState = IDLE
+  const listeners = new Set<() => void>()
+  const session = {
+    subscribe: (l: () => void) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    getSnapshot: () => state,
+    start: vi.fn(() => ok(undefined)),
+    invite: vi.fn(async () => ok('INVITE-CODE')),
+    acceptAnswer: vi.fn(async (_code: string) => ok(undefined)),
+    join: vi.fn(async (_code: string) => ok('REPLY-CODE')),
+    cancel: vi.fn(),
+    end: vi.fn(),
+    moveCursor: vi.fn(),
+  } satisfies CollabSession
+  const set = (next: CollabState): void => {
+    state = next
+    act(() => {
+      for (const l of listeners) l()
+    })
+  }
+  return { session, set }
+}
+
+const Providers = ({
+  service,
+  session = fakeSession().session,
+  children,
+}: {
+  service: ReturnType<typeof createEditorService>
+  session?: CollabSession
+  children: ReactNode
+}) => (
+  <EditorProvider service={service}>
+    <CollabProvider session={session}>{children}</CollabProvider>
+  </EditorProvider>
+)
 
 const createService = () => {
   let nextId = 0
@@ -29,9 +87,9 @@ const createService = () => {
 
 it('App: renders the tools, document, canvas, palette, layers, timeline and AI connection regions', () => {
   render(
-    <EditorProvider service={createService()}>
+    <Providers service={createService()}>
       <App startupWarning={null} />
-    </EditorProvider>,
+    </Providers>,
   )
 
   for (const label of [
@@ -49,9 +107,9 @@ it('App: renders the tools, document, canvas, palette, layers, timeline and AI c
 
 it('App: puts the Color panel in its own column, before the tools and outside the Layers aside', () => {
   render(
-    <EditorProvider service={createService()}>
+    <Providers service={createService()}>
       <App startupWarning={null} />
-    </EditorProvider>,
+    </Providers>,
   )
 
   const color = screen.getByLabelText('Color')
@@ -67,9 +125,9 @@ it('App: puts the Color panel in its own column, before the tools and outside th
 
 const renderApp = (): HTMLElement => {
   render(
-    <EditorProvider service={createService()}>
+    <Providers service={createService()}>
       <App startupWarning={null} />
-    </EditorProvider>,
+    </Providers>,
   )
   return screen.getByRole('button', { name: 'Menu' })
 }
@@ -269,9 +327,9 @@ it('App sheets: Escape on an inner confirm leaves the sheet open', () => {
 it('App sheets: the Color button swatch shows the active color and follows a change', () => {
   const service = createService()
   render(
-    <EditorProvider service={service}>
+    <Providers service={service}>
       <App startupWarning={null} />
-    </EditorProvider>,
+    </Providers>,
   )
   const swatch = (): HTMLElement | null =>
     screen.getByRole('button', { name: 'Color panel' }).querySelector('.app__sheet-swatch')
@@ -306,9 +364,9 @@ it('App tools sheet: the button toggles aria-expanded and controls the tools she
 it('App tools sheet: picking a tool sets it, closes the sheet and focuses the button', () => {
   const service = createService()
   render(
-    <EditorProvider service={service}>
+    <Providers service={service}>
       <App startupWarning={null} />
-    </EditorProvider>,
+    </Providers>,
   )
   fireEvent.click(toolButton())
   const eraser = screen.getByRole('button', { name: 'Eraser' })
@@ -343,15 +401,61 @@ it('App tools sheet: opening Color closes it', () => {
 it('App tools sheet: the button shows the active tool icon and follows a change', () => {
   const service = createService()
   render(
-    <EditorProvider service={service}>
+    <Providers service={service}>
       <App startupWarning={null} />
-    </EditorProvider>,
+    </Providers>,
   )
   expect(toolButton().innerHTML).toBe(screen.getByRole('button', { name: 'Pencil' }).innerHTML)
 
   act(() => service.setActiveTool('eraser'))
 
   expect(toolButton().innerHTML).toBe(screen.getByRole('button', { name: 'Eraser' }).innerHTML)
+})
+
+it('App: shows the Share button in the header', () => {
+  renderApp()
+
+  expect(screen.getByRole('banner').contains(screen.getByRole('button', { name: 'Share' }))).toBe(
+    true,
+  )
+})
+
+const ALICE = { slot: 0, name: 'Alice', color: '#e6194b' }
+const BOB = { slot: 1, name: 'Bob', color: '#4363d8' }
+const hostingWith = (cursors: { slot: number; x: number; y: number }[]): CollabState => ({
+  phase: 'hosting',
+  you: 0,
+  peers: [ALICE, BOB],
+  cursors,
+  message: null,
+})
+
+it('App: a cursor change does not re-render App', () => {
+  const { session, set } = fakeSession()
+  set(hostingWith([]))
+  render(
+    <Providers service={createService()} session={session}>
+      <App startupWarning={null} />
+    </Providers>,
+  )
+  const before = appRenders.count
+
+  set(hostingWith([{ slot: 1, x: 3, y: 4 }]))
+
+  expect(appRenders.count).toBe(before)
+})
+
+it('App: the canvas gets the cursor markers of the other peers', () => {
+  const { session, set } = fakeSession()
+  const { container } = render(
+    <Providers service={createService()} session={session}>
+      <App startupWarning={null} />
+    </Providers>,
+  )
+
+  set(hostingWith([{ slot: 1, x: 3, y: 4 }]))
+
+  expect(container.querySelector('.canvas-markers')?.children.length).toBe(1)
 })
 
 it('formatZoom: shows zoom below 1 as a fraction', () => {
@@ -361,9 +465,9 @@ it('formatZoom: shows zoom below 1 as a fraction', () => {
 
 it('App: shows the startup warning as an alert until it is dismissed', () => {
   render(
-    <EditorProvider service={createService()}>
+    <Providers service={createService()}>
       <App startupWarning="Autosave is not available" />
-    </EditorProvider>,
+    </Providers>,
   )
 
   expect(screen.getByRole('alert').textContent).toContain('Autosave is not available')

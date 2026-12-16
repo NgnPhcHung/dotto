@@ -533,6 +533,29 @@ describe('handleBridgeRequest: new_document', () => {
     expect(service.getDocumentInfo().width).toBe(8)
   })
 
+  it('the editor is locked: refuses without asking the user', async () => {
+    const service = makeService()
+    const asked: Array<unknown> = []
+
+    service.setSessionLock(true)
+
+    const response = await handleBridgeRequest(service, request, {
+      confirmNewDocument: async (size) => {
+        asked.push(size)
+
+        return 'replace'
+      },
+    })
+
+    expect(response).toEqual({
+      id: 'n1',
+      ok: false,
+      errors: [{ path: '', message: 'Locked during a shared session' }],
+    })
+    expect(asked).toEqual([])
+    expect(service.getDocumentInfo()).toMatchObject({ width: 8, height: 8 })
+  })
+
   it('a size over the limit: returns an error without asking the user', async () => {
     const asked: Array<unknown> = []
 

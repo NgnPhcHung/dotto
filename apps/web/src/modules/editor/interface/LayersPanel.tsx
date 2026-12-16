@@ -1,14 +1,16 @@
 import { LIMITS } from '@dotto/contract'
 import { type JSX, useRef, useState } from 'react'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
+import { LOCKED_MESSAGE } from '../application/editor.service.ts'
 import { useEditorService } from './EditorContext.tsx'
 import { DownIcon, EyeIcon, EyeOffIcon, PlusIcon, TrashIcon, UpIcon } from './icons.tsx'
+import { LockTip } from './LockTip.tsx'
 import { useEditorState } from './use-editor-state.ts'
 import './layers-panel.css'
 
 export function LayersPanel(): JSX.Element {
   const service = useEditorService()
-  const { document: doc, activeLayerId } = useEditorState()
+  const { document: doc, activeLayerId, sessionLocked: locked } = useEditorState()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const refocusId = useRef<string | null>(null)
@@ -34,24 +36,28 @@ export function LayersPanel(): JSX.Element {
       <div className="layers__head">
         <h2 className="panel-heading">Layers</h2>
         <div className="layers__actions">
-          <button
-            type="button"
-            className="layers__btn"
-            aria-label="Add layer"
-            disabled={doc.layers.length >= LIMITS.maxLayers}
-            onClick={() => service.addLayer()}
-          >
-            <PlusIcon />
-          </button>
-          <button
-            type="button"
-            className="layers__btn"
-            aria-label="Delete layer"
-            disabled={doc.layers.length <= 1}
-            onClick={() => service.deleteLayer(activeLayerId)}
-          >
-            <TrashIcon />
-          </button>
+          <LockTip locked={locked}>
+            <button
+              type="button"
+              className="layers__btn"
+              aria-label="Add layer"
+              disabled={locked || doc.layers.length >= LIMITS.maxLayers}
+              onClick={() => service.addLayer()}
+            >
+              <PlusIcon />
+            </button>
+          </LockTip>
+          <LockTip locked={locked}>
+            <button
+              type="button"
+              className="layers__btn"
+              aria-label="Delete layer"
+              disabled={locked || doc.layers.length <= 1}
+              onClick={() => service.deleteLayer(activeLayerId)}
+            >
+              <TrashIcon />
+            </button>
+          </LockTip>
         </div>
       </div>
       <ul className="layers__list">
@@ -70,15 +76,18 @@ export function LayersPanel(): JSX.Element {
                 .join(' ')}
               aria-current={active ? 'true' : undefined}
             >
-              <button
-                type="button"
-                className="layers__btn"
-                aria-pressed={!layer.visible}
-                aria-label={`${layer.visible ? 'Hide' : 'Show'} ${layer.name}`}
-                onClick={() => service.setLayerVisible(layer.id, !layer.visible)}
-              >
-                {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
-              </button>
+              <LockTip locked={locked}>
+                <button
+                  type="button"
+                  className="layers__btn"
+                  aria-pressed={!layer.visible}
+                  aria-label={`${layer.visible ? 'Hide' : 'Show'} ${layer.name}`}
+                  disabled={locked}
+                  onClick={() => service.setLayerVisible(layer.id, !layer.visible)}
+                >
+                  {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
+                </button>
+              </LockTip>
               {editingId === layer.id ? (
                 <input
                   className="layers__input"
@@ -96,7 +105,10 @@ export function LayersPanel(): JSX.Element {
                   }}
                 />
               ) : (
-                <Tooltip content="Double-click or F2 to rename" placement="left">
+                <Tooltip
+                  content={locked ? LOCKED_MESSAGE : 'Double-click or F2 to rename'}
+                  placement="left"
+                >
                   <button
                     type="button"
                     className="layers__name"
@@ -107,35 +119,39 @@ export function LayersPanel(): JSX.Element {
                       }
                     }}
                     data-testid="layer-name"
-                    aria-keyshortcuts="F2"
+                    aria-keyshortcuts={locked ? undefined : 'F2'}
                     onClick={() => service.setActiveLayer(layer.id)}
-                    onDoubleClick={() => startEdit(layer.id, layer.name)}
+                    onDoubleClick={() => !locked && startEdit(layer.id, layer.name)}
                     onKeyDown={(e) => {
-                      if (e.key === 'F2') startEdit(layer.id, layer.name)
+                      if (e.key === 'F2' && !locked) startEdit(layer.id, layer.name)
                     }}
                   >
                     {layer.name}
                   </button>
                 </Tooltip>
               )}
-              <button
-                type="button"
-                className="layers__btn"
-                aria-label="Move layer up"
-                disabled={index === last}
-                onClick={() => service.moveLayer(layer.id, index + 1)}
-              >
-                <UpIcon />
-              </button>
-              <button
-                type="button"
-                className="layers__btn"
-                aria-label="Move layer down"
-                disabled={index === 0}
-                onClick={() => service.moveLayer(layer.id, index - 1)}
-              >
-                <DownIcon />
-              </button>
+              <LockTip locked={locked}>
+                <button
+                  type="button"
+                  className="layers__btn"
+                  aria-label="Move layer up"
+                  disabled={locked || index === last}
+                  onClick={() => service.moveLayer(layer.id, index + 1)}
+                >
+                  <UpIcon />
+                </button>
+              </LockTip>
+              <LockTip locked={locked}>
+                <button
+                  type="button"
+                  className="layers__btn"
+                  aria-label="Move layer down"
+                  disabled={locked || index === 0}
+                  onClick={() => service.moveLayer(layer.id, index - 1)}
+                >
+                  <DownIcon />
+                </button>
+              </LockTip>
             </li>
           )
         })}

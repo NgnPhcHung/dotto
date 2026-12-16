@@ -365,4 +365,16 @@ describe('Timeline', () => {
     runFrames()
     expect(put).toHaveBeenCalledTimes(2)
   })
+
+  it('disables frame controls with a lock tooltip during a shared session', () => {
+    vi.useFakeTimers()
+    const service = setup(1)
+    act(() => service.setSessionLock(true))
+    const locked = screen.getByRole('button', { name: 'Add frame' })
+    expect(locked.hasAttribute('disabled')).toBe(true)
+    fireEvent.pointerEnter(locked, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(400))
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
+    expect(screen.getByRole('button', { name: 'Onion skin' }).hasAttribute('disabled')).toBe(false)
+  })
 })
