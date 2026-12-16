@@ -7,7 +7,10 @@ import { createEditorService } from '../application/editor.service.ts'
 import { EditorProvider } from './EditorContext.tsx'
 import { PalettePanel } from './PalettePanel.tsx'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 const setup = (recentColors?: RecentColorsStore) => {
   const service = createEditorService({
@@ -578,5 +581,19 @@ describe('PalettePanel', () => {
       expect(screen.queryByText(QUESTION)).toBeNull()
       expect(button('Clear').hasAttribute('disabled')).toBe(true)
     })
+  })
+
+  it('disables palette controls with a lock tooltip during a shared session', () => {
+    vi.useFakeTimers()
+    const service = setup()
+    act(() => service.setSessionLock(true))
+    const locked = screen.getByRole('button', { name: 'Add current color' })
+    expect(locked.hasAttribute('disabled')).toBe(true)
+    fireEvent.pointerEnter(locked, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(400))
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
+    expect(
+      screen.getByRole('button', { name: 'Use color #000000ff' }).hasAttribute('disabled'),
+    ).toBe(false)
   })
 })

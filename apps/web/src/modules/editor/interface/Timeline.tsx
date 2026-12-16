@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useRef, useState } from 'react'
 import type { Result } from '../../../shared/result.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
+import { LOCKED_MESSAGE } from '../application/editor.service.ts'
 import { frameCount } from '../domain/layer.ts'
 import { useEditorService } from './EditorContext.tsx'
 import { createFramePreviews, previewBox } from './frame-preview.ts'
@@ -15,6 +16,7 @@ import {
   PreviewsIcon,
   TrashIcon,
 } from './icons.tsx'
+import { LockTip } from './LockTip.tsx'
 import { useEditorState } from './use-editor-state.ts'
 import './timeline.css'
 
@@ -38,7 +40,7 @@ const savePreviewsOn = (on: boolean): void => {
 
 export function Timeline(): JSX.Element {
   const service = useEditorService()
-  const { document: doc, activeFrame, onionSkin, playing } = useEditorState()
+  const { document: doc, activeFrame, onionSkin, playing, sessionLocked: locked } = useEditorState()
   const [previewsOn, setPreviewsOn] = useState(loadPreviewsOn)
   const [previews] = useState(createFramePreviews)
   const [draft, setDraft] = useState<string | null>(null)
@@ -131,54 +133,56 @@ export function Timeline(): JSX.Element {
           </Tooltip>
         </div>
         <div className="timeline__group">
-          <Tooltip content="Add frame" placement="top">
+          <Tooltip content={locked ? LOCKED_MESSAGE : 'Add frame'} placement="top">
             <button
               type="button"
               className="timeline__btn"
               aria-label="Add frame"
+              disabled={locked}
               onClick={() => run(service.addFrame())}
             >
               <PlusIcon />
             </button>
           </Tooltip>
-          <Tooltip content="Duplicate frame" placement="top">
+          <Tooltip content={locked ? LOCKED_MESSAGE : 'Duplicate frame'} placement="top">
             <button
               type="button"
               className="timeline__btn"
               aria-label="Duplicate frame"
+              disabled={locked}
               onClick={() => run(service.duplicateFrame())}
             >
               <DuplicateIcon />
             </button>
           </Tooltip>
-          <Tooltip content="Delete frame" placement="top">
+          <Tooltip content={locked ? LOCKED_MESSAGE : 'Delete frame'} placement="top">
             <button
               type="button"
               className="timeline__btn"
               aria-label="Delete frame"
-              disabled={n <= 1}
+              disabled={locked || n <= 1}
               onClick={() => run(service.deleteFrame())}
             >
               <TrashIcon />
             </button>
           </Tooltip>
-          <Tooltip content="Move frame left" placement="top">
+          <Tooltip content={locked ? LOCKED_MESSAGE : 'Move frame left'} placement="top">
             <button
               type="button"
               className="timeline__btn timeline__btn--wide-only"
               aria-label="Move frame left"
-              disabled={activeFrame === 0}
+              disabled={locked || activeFrame === 0}
               onClick={() => run(service.moveFrame(-1))}
             >
               <FrameLeftIcon />
             </button>
           </Tooltip>
-          <Tooltip content="Move frame right" placement="top">
+          <Tooltip content={locked ? LOCKED_MESSAGE : 'Move frame right'} placement="top">
             <button
               type="button"
               className="timeline__btn timeline__btn--wide-only"
               aria-label="Move frame right"
-              disabled={activeFrame >= n - 1}
+              disabled={locked || activeFrame >= n - 1}
               onClick={() => run(service.moveFrame(1))}
             >
               <FrameRightIcon />
@@ -199,17 +203,20 @@ export function Timeline(): JSX.Element {
           </Tooltip>
           <label className="timeline__fps">
             FPS
-            <input
-              type="number"
-              min={1}
-              max={30}
-              value={draft ?? String(fps)}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') commitFps()
-              }}
-              onBlur={commitFps}
-            />
+            <LockTip locked={locked}>
+              <input
+                type="number"
+                disabled={locked}
+                min={1}
+                max={30}
+                value={draft ?? String(fps)}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitFps()
+                }}
+                onBlur={commitFps}
+              />
+            </LockTip>
           </label>
         </div>
         <span className="timeline__count">

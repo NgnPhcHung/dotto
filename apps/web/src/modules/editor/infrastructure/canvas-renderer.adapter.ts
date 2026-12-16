@@ -3,7 +3,7 @@ import { compositeLayers, type FrameView } from '../domain/composite.ts'
 import type { Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
 import { TILE } from '../domain/pixel-tiles.ts'
-import type { Camera } from './camera.ts'
+import { type Camera, snapToDevicePixel } from './camera.ts'
 
 export type CanvasRenderer = Renderer & {
   setCamera(cam: Camera): void
@@ -61,8 +61,8 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     ctx.clearRect(0, 0, cssW, cssH)
     if (!doc) return
     const { zoom } = cam
-    const panX = Math.round(cam.panX * dpr) / dpr
-    const panY = Math.round(cam.panY * dpr) / dpr
+    const panX = snapToDevicePixel(cam.panX, dpr)
+    const panY = snapToDevicePixel(cam.panY, dpr)
     const w = doc.width * zoom
     const h = doc.height * zoom
     ctx.save()

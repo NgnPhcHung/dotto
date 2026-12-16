@@ -28,7 +28,10 @@ const nth = (els: HTMLElement[], i: number): HTMLElement => {
   return el
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe('LayersPanel', () => {
   it('disables add at 8 layers', () => {
@@ -180,5 +183,23 @@ describe('LayersPanel', () => {
     setup(0)
     act(() => screen.getByTestId('layer-name').focus())
     expect(screen.getByRole('tooltip').textContent).toBe('Double-click or F2 to rename')
+  })
+
+  it('disables structural layer controls with a lock tooltip during a shared session', () => {
+    vi.useFakeTimers()
+    const service = setup(1)
+    act(() => service.setSessionLock(true))
+    const locked = screen.getByRole('button', { name: 'Add layer' })
+    expect(locked.hasAttribute('disabled')).toBe(true)
+    fireEvent.pointerEnter(locked, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(400))
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
+    expect(screen.getAllByTestId('layer-name')[0]?.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('drops the F2 shortcut hint from the layer name while locked', () => {
+    const service = setup(0)
+    act(() => service.setSessionLock(true))
+    expect(screen.getByTestId('layer-name').hasAttribute('aria-keyshortcuts')).toBe(false)
   })
 })

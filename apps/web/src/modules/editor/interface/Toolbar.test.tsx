@@ -285,6 +285,15 @@ describe('Toolbar', () => {
     expect(service.getSnapshot().activeFrame).toBe(1)
   })
 
+  it('ignores [ while typing in an input', () => {
+    const service = setup()
+    act(() => service.setBrushSize(5))
+    const input = document.body.appendChild(document.createElement('input'))
+    fireEvent.keyDown(input, { key: '[' })
+    input.remove()
+    expect(service.getSnapshot().brushSize).toBe(5)
+  })
+
   it('exports the active frame as PNG', () => {
     const service = setup()
     act(() => {
@@ -306,5 +315,28 @@ describe('Toolbar', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'Export sheet' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Sheet too big.'))
+  })
+
+  it('disables New and Open with a lock tooltip during a shared session', () => {
+    vi.useFakeTimers()
+    const service = setup()
+    act(() => service.setSessionLock(true))
+    const locked = screen.getByRole('button', { name: 'New' })
+    expect(locked.hasAttribute('disabled')).toBe(true)
+    fireEvent.pointerEnter(locked, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(400))
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
+    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('changes the brush size with [ and ] and clamps at 1 and 32', () => {
+    const service = setup()
+    fireEvent.keyDown(window, { key: '[' })
+    expect(service.getSnapshot().brushSize).toBe(1)
+    fireEvent.keyDown(window, { key: ']' })
+    expect(service.getSnapshot().brushSize).toBe(2)
+    service.setBrushSize(32)
+    fireEvent.keyDown(window, { key: ']' })
+    expect(service.getSnapshot().brushSize).toBe(32)
   })
 })

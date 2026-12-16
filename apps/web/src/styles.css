@@ -284,6 +284,17 @@ input[type="number"] {
   white-space: nowrap;
 }
 
+/* Mid desktop widths: tighter gaps keep the bar on one row while sharing (it needs 18px more). */
+@media (min-width: 821px) and (max-width: 1300px) {
+  .app__toolbar {
+    column-gap: var(--space-1);
+  }
+
+  .app__wordmark {
+    margin-right: var(--space-1);
+  }
+}
+
 .app__tool-button,
 .app__sheet-buttons,
 .app__sheet-scrim {
@@ -575,4 +586,54 @@ input[type="number"] {
   width: 100%;
   height: 100%;
   touch-action: none;
+}
+
+/* Markers sit over the canvas; the label pill uses surface colors so it reads on any canvas color. */
+.canvas-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.canvas-brush {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  /* Black outside, white inside: visible on both light and dark pixels. */
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.85),
+    inset 0 0 0 1px rgb(255 255 255 / 0.95);
+}
+
+.canvas-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  filter: drop-shadow(0 0 1px var(--color-bg)) drop-shadow(0 0 1px var(--color-bg));
+}
+
+.canvas-marker__pointer {
+  display: block;
+  width: 12px;
+  height: 16px;
+  background: var(--marker-color);
+  clip-path: polygon(0 0, 100% 62%, 52% 62%, 0 100%);
+}
+
+.canvas-marker__label {
+  position: absolute;
+  top: 14px;
+  left: 8px;
+  max-width: 12ch;
+  overflow: hidden;
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--marker-color);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-min);
+  line-height: var(--line-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

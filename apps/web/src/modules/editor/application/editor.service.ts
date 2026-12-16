@@ -43,6 +43,8 @@ import type { DocumentStore, RecentColorsStore } from './editor.ports.ts'
 
 // -- Types --
 
+export const MAX_BRUSH_SIZE = 32
+
 export type Tool = 'pencil' | 'eraser' | 'line' | 'rect' | 'fill' | 'picker'
 
 export type EditorState = {
@@ -53,15 +55,30 @@ export type EditorState = {
   readonly playing: boolean
   readonly activeColor: string
   readonly activeTool: Tool
+  /** Side of the square brush shared by the pencil and the eraser; not saved. */
+  readonly brushSize: number
   /** Colors the user painted with, newest first. AI batches, the eraser, the picker and see-through (alpha 0) colors never add. */
   readonly recentColors: readonly string[]
   readonly canUndo: boolean
   readonly canRedo: boolean
   readonly revision: number
   readonly dirty: Rect | 'all'
+  /** Frames whose pixels the last commit changed. */
+  readonly dirtyFrames: readonly number[]
   readonly saveError: boolean
   // Paint order of the last AI batch, only when it asked for a reveal.
   readonly reveal: Uint32Array | undefined
+  /** True during a shared session: the document structure, fps and palette cannot change. */
+  readonly sessionLocked: boolean
+}
+
+/** Pixels written on one cel. `colors[n]` is the packed 0xRRGGBBAA value for `indices[n]` (y * width + x). */
+export type PixelChange = {
+  readonly layerId: string
+  /** 0-based frame index. */
+  readonly frame: number
+  readonly indices: Uint32Array
+  readonly colors: Uint32Array
 }
 
 export type EditorDeps = {
@@ -108,6 +125,8 @@ export type EditorService = {
   setPlaying(on: boolean): Result<void>
   setActiveColor(hex: string): Result<void>
   setActiveTool(tool: Tool): void
+  /** Floors and clamps to 1..MAX_BRUSH_SIZE; NaN is ignored. Works during a session lock. */
+  setBrushSize(size: number): void
   addPaletteColor(hex: string): Result<void>
   removePaletteColor(hex: string): void
   clearPalette(): void
@@ -122,6 +141,11 @@ export type EditorService = {
   endStroke(): void
   cancelStroke(): void
   pickColor(p: Point): void
+  /** Called after every local pixel write. The arrays are never changed later by the editor; listeners must not change them, because the undo history shares them. */
+  subscribePixels(listener: (change: PixelChange) => void): () => void
+  /** Writes pixels from a peer: no history, no recent colors, no `subscribePixels` call. */
+  applyRemotePixels(changes: readonly PixelChange[]): Result<void>
+  setSessionLock(on: boolean): void
 }
 
 // -- Pure helpers --
@@ -129,6 +153,7 @@ export type EditorService = {
 const AUTOSAVE_MS = 1000
 const DEFAULT_SIDE = 32
 const MAX_POINTER_COORD = 65_536
+export const LOCKED_MESSAGE = 'Locked during a shared session'
 
 const isValidSide = (side: number): boolean =>
   Number.isInteger(side) && side >= 1 && side <= LIMITS.maxSide
@@ -260,6 +285,10 @@ const isRegionInside = (doc: EditorDocument, args: RegionArgs): boolean =>
   inBounds(doc.width, doc.height, args) &&
   inBounds(doc.width, doc.height, { x: args.x + args.w - 1, y: args.y + args.h - 1 })
 
+// The first pixel of a brush square: odd sizes centre on the point, even ones grow right and down.
+export const brushStart = (point: number, size: number): number =>
+  point - Math.floor((size - 1) / 2)
+
 // -- Service --
 
 export const createEditorService = (
@@ -271,6 +300,7 @@ export const createEditorService = (
   }
   const history = createHistory()
   const listeners = new Set<() => void>()
+  const pixelListeners = new Set<(change: PixelChange) => void>()
   let doc = createBlankDocument({
     ...init,
     layerId: deps.newId(),
@@ -282,14 +312,17 @@ export const createEditorService = (
   let playing = false
   let activeColor = '#000000ff'
   let activeTool: Tool = 'pencil'
+  let brushSize = 1
   let recentColors = loadRecentColors(deps.recentColors)
   let revision = 0
   let dirty: Rect | 'all' = 'all'
+  let dirtyFrames: readonly number[] = [0]
   let saveError = false
   let reveal: Uint32Array | undefined
   let saveTimer: unknown
   let saveSeq = 0
   let stroke: OpenStroke | undefined
+  let sessionLocked = false
 
   const buildSnapshot = (): EditorState => ({
     document: doc,
@@ -299,13 +332,16 @@ export const createEditorService = (
     playing,
     activeColor,
     activeTool,
+    brushSize,
     recentColors,
     canUndo: history.canUndo(),
     canRedo: history.canRedo(),
     revision,
     dirty,
+    dirtyFrames,
     saveError,
     reveal,
+    sessionLocked,
   })
   let snapshot = buildSnapshot()
 
@@ -313,6 +349,15 @@ export const createEditorService = (
     snapshot = buildSnapshot()
     for (const listener of listeners) listener()
   }
+
+  const emitPixels = (change: PixelChange): void => {
+    if (change.indices.length === 0) return
+    for (const listener of pixelListeners) listener(change)
+  }
+
+  // History never mutates patch arrays, so they can be handed out as they are.
+  const emitPatch = (patch: Patch, colors: Uint32Array): void =>
+    emitPixels({ layerId: patch.layerId, frame: patch.frame, indices: patch.indices, colors })
 
   const scheduleSave = (): void => {
     const { store } = deps
@@ -343,12 +388,14 @@ export const createEditorService = (
     next: EditorDocument,
     nextDirty: Rect | 'all',
     nextReveal?: Uint32Array,
+    nextDirtyFrames: readonly number[] = [activeFrame],
   ): void => {
     doc = next
     if (frameCount(doc) <= 1) playing = false
     reveal = nextReveal
     revision += 1
     dirty = nextDirty
+    dirtyFrames = nextDirtyFrames
     scheduleSave()
     publish()
   }
@@ -357,8 +404,14 @@ export const createEditorService = (
     next: EditorDocument,
     nextDirty: Rect | 'all',
     nextReveal?: Uint32Array,
+    nextDirtyFrames?: readonly number[],
   ): void => {
-    replaceDocument({ ...next, modifiedAt: deps.now().toISOString() }, nextDirty, nextReveal)
+    replaceDocument(
+      { ...next, modifiedAt: deps.now().toISOString() },
+      nextDirty,
+      nextReveal,
+      nextDirtyFrames,
+    )
   }
 
   /** Updates and saves the list, but does not publish: the caller does. */
@@ -638,6 +691,7 @@ export const createEditorService = (
         patchesDirty(patches, doc.width),
         seen ? order.slice(0, count) : undefined,
       )
+      for (const patch of patches) emitPatch(patch, patch.after)
     }
     return { ok: true, applied: ops.length }
   }
@@ -669,15 +723,38 @@ export const createEditorService = (
     if (!stroke) return
     const { builder, cel, color } = stroke
     let bounds: Rect | undefined
+    const written: number[] = []
+    const seen = new Set<number>()
     for (const p of linePoints(from, to)) {
-      if (!inBounds(doc.width, doc.height, p)) continue
-      builder.set(p.x, p.y, color)
-      writePixel(cel.pixels, p.x, p.y, color)
-      const r = { x: p.x, y: p.y, w: 1, h: 1 }
+      const bx = brushStart(p.x, brushSize)
+      const by = brushStart(p.y, brushSize)
+      const x0 = Math.max(0, bx)
+      const y0 = Math.max(0, by)
+      const x1 = Math.min(doc.width, bx + brushSize)
+      const y1 = Math.min(doc.height, by + brushSize)
+      if (x0 >= x1 || y0 >= y1) continue
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const index = y * doc.width + x
+          if (seen.has(index)) continue
+          seen.add(index)
+          builder.set(x, y, color)
+          writePixel(cel.pixels, x, y, color)
+          written.push(index)
+        }
+      }
+      const r = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
       bounds = bounds ? unionRect(bounds, r) : r
     }
     stroke.last = to
-    if (bounds) commitDocument(doc, bounds)
+    if (!bounds) return
+    commitDocument(doc, bounds)
+    emitPixels({
+      layerId: cel.layerId,
+      frame: cel.frame,
+      indices: Uint32Array.from(written),
+      colors: new Uint32Array(written.length).fill(color),
+    })
   }
 
   const beginStroke = (point: Point): void => {
@@ -722,6 +799,7 @@ export const createEditorService = (
     applyPatch(cel, patch, 'backward')
     const dirty = patchBounds(patch, doc.width)
     if (dirty) commitDocument(doc, dirty)
+    emitPatch(patch, patch.before)
   }
 
   const pickColor = (p: Point): void => {
@@ -735,15 +813,21 @@ export const createEditorService = (
       restoreLayers(direction === 'backward' ? entry.before : entry.after)
       return
     }
+    const applied: Patch[] = []
     for (const patch of entry.patches) {
       const layer = findLayer(patch.layerId)
-      if (layer) applyPatch(celOf(layer, patch.frame), patch, direction)
+      if (!layer) continue
+      applyPatch(celOf(layer, patch.frame), patch, direction)
+      applied.push(patch)
     }
     // Undo and redo show the frame the step drew on; a new frame needs a full redraw.
     const frame = entry.patches[0]?.frame ?? activeFrame
     const isSameFrame = frame === activeFrame
     activeFrame = frame
     commitDocument(doc, isSameFrame ? patchesDirty(entry.patches, doc.width) : 'all')
+    for (const patch of applied) {
+      emitPatch(patch, direction === 'forward' ? patch.after : patch.before)
+    }
   }
 
   const undo = (): boolean => {
@@ -776,6 +860,14 @@ export const createEditorService = (
   const setActiveTool = (tool: Tool): void => {
     if (tool === activeTool) return
     activeTool = tool
+    publish()
+  }
+
+  const setBrushSize = (size: number): void => {
+    if (Number.isNaN(size)) return
+    const next = Math.min(MAX_BRUSH_SIZE, Math.max(1, Math.floor(size)))
+    if (next === brushSize) return
+    brushSize = next
     publish()
   }
 
@@ -839,6 +931,71 @@ export const createEditorService = (
     return ok(undefined)
   }
 
+  // -- Shared session --
+
+  const checkRemotePixels = (change: PixelChange): Result<Cel> => {
+    const layer = findLayer(change.layerId)
+    if (!layer) return unknownLayer(change.layerId)
+    const { frame, indices, colors } = change
+    const isFrame = Number.isInteger(frame) && frame >= 0 && frame < frameCount(doc)
+    if (!isFrame) return err(`unknown frame: ${frame}`)
+    if (indices.length !== colors.length) return err('indices and colors differ in length')
+    const maxPixels = LIMITS.maxSide ** 2
+    if (indices.length > maxPixels) return err(`at most ${maxPixels} pixels per change`)
+    const size = doc.width * doc.height
+    if (indices.some((index) => index >= size)) return err('a pixel index is outside the canvas')
+    return ok(celOf(layer, frame))
+  }
+
+  const applyRemotePixels = (changes: readonly PixelChange[]): Result<void> => {
+    let skipped = 0
+    let firstError = ''
+    let bounds: Rect | undefined
+    const frames = new Set<number>()
+    for (const change of changes) {
+      const checked = checkRemotePixels(change)
+      if (!checked.ok) {
+        if (skipped === 0) firstError = checked.error
+        skipped += 1
+        continue
+      }
+      const { layerId, frame, indices, colors } = change
+      // Never pushed to history, so `before` is never read.
+      const patch: Patch = { layerId, frame, indices, before: colors, after: colors }
+      applyPatch(checked.value, patch, 'forward')
+      const patchDirty = patchBounds(patch, doc.width)
+      if (!patchDirty) continue
+      bounds = bounds ? unionRect(bounds, patchDirty) : patchDirty
+      frames.add(frame)
+    }
+    // One commit for the whole batch, so the canvas redraws once.
+    if (bounds) commitDocument(doc, bounds, undefined, [...frames])
+    return skipped === 0
+      ? ok(undefined)
+      : err(`${skipped} of ${changes.length} changes skipped: ${firstError}`)
+  }
+
+  const setSessionLock = (on: boolean): void => {
+    if (on === sessionLocked) return
+    sessionLocked = on
+    if (on) {
+      endStroke()
+      history.clear()
+    }
+    publish()
+  }
+
+  const unlessLocked =
+    <TArgs extends unknown[], TValue>(fn: (...args: TArgs) => Result<TValue>) =>
+    (...args: TArgs): Result<TValue> =>
+      sessionLocked ? err(LOCKED_MESSAGE) : fn(...args)
+
+  const skipWhenLocked =
+    <TArgs extends unknown[]>(fn: (...args: TArgs) => void) =>
+    (...args: TArgs): void => {
+      if (!sessionLocked) fn(...args)
+    }
+
   // -- Queries --
 
   const getDocumentInfo = (): DocumentInfo => ({
@@ -874,29 +1031,30 @@ export const createEditorService = (
     },
     getSnapshot: () => snapshot,
     applyOps,
-    addLayer,
-    deleteLayer,
-    renameLayer,
-    moveLayer,
-    setLayerVisible,
+    addLayer: unlessLocked(addLayer),
+    deleteLayer: unlessLocked(deleteLayer),
+    renameLayer: unlessLocked(renameLayer),
+    moveLayer: unlessLocked(moveLayer),
+    setLayerVisible: unlessLocked(setLayerVisible),
     setActiveLayer,
     setActiveFrame,
-    addFrame,
-    duplicateFrame,
-    deleteFrame,
-    moveFrame,
-    setFps,
+    addFrame: unlessLocked(addFrame),
+    duplicateFrame: unlessLocked(duplicateFrame),
+    deleteFrame: unlessLocked(deleteFrame),
+    moveFrame: unlessLocked(moveFrame),
+    setFps: unlessLocked(setFps),
     setOnionSkin,
     setPlaying,
     setActiveColor,
     setActiveTool,
-    addPaletteColor,
-    removePaletteColor,
-    clearPalette,
+    setBrushSize,
+    addPaletteColor: unlessLocked(addPaletteColor),
+    removePaletteColor: skipWhenLocked(removePaletteColor),
+    clearPalette: skipWhenLocked(clearPalette),
     undo,
     redo,
-    newDocument,
-    openDocument: resetDocument,
+    newDocument: unlessLocked(newDocument),
+    openDocument: skipWhenLocked(resetDocument),
     getDocumentInfo,
     getRegion,
     beginStroke,
@@ -904,5 +1062,13 @@ export const createEditorService = (
     endStroke,
     cancelStroke,
     pickColor,
+    subscribePixels(listener) {
+      pixelListeners.add(listener)
+      return () => {
+        pixelListeners.delete(listener)
+      }
+    },
+    applyRemotePixels,
+    setSessionLock,
   }
 }

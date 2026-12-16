@@ -2,6 +2,21 @@
 
 All notable changes to Dotto are listed here. Versions follow Semantic Versioning.
 
+## [1.1.0] - 2026-12-16
+
+### Added
+
+- Draw together live: up to 4 people (the host and 3 guests) draw on one canvas at the same time. It runs peer to peer in the browser, with no account and no server.
+- To start, the host clicks Share and sends an invite code. The guest pastes it and sends back a reply code.
+- You see the other people's cursors, with names and colors. The header button shows "Sharing n/4" or "Joined n/4".
+- While you share, layers and frames are locked, and undo only changes your own strokes.
+- When the host ends the session, guests keep a copy of the drawing.
+- Brush size for the pencil and eraser: a square from 1 to 32 pixels. Both tools share one size.
+
+### Changed
+
+- On desktop, the Connect AI status shows as a small dot, with a different shape for each state. Hover it to read the status.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added
@@ -23,4 +38,5 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 - Pinch to zoom and two-finger move on touch screens and trackpads.
 - Phone layout on screens 820px wide or less, with a menu, a tool button and sheets for Color and Layers.
 
+[1.1.0]: https://github.com/NgnPhcHung/dotto/releases/tag/v1.1.0
 [1.0.0]: https://github.com/NgnPhcHung/dotto/releases/tag/v1.0.0

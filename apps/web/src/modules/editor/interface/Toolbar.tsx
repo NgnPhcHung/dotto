@@ -6,6 +6,7 @@ import { exportPngFile, exportSpriteSheetFile, MAX_PNG_SIDE } from '../../export
 import { frameCount } from '../domain/layer.ts'
 import { useEditorService } from './EditorContext.tsx'
 import { ExportIcon, NewIcon, OpenIcon, RedoIcon, SaveIcon, UndoIcon } from './icons.tsx'
+import { LockTip } from './LockTip.tsx'
 import { NewDocumentDialog } from './NewDocumentDialog.tsx'
 import { TOOLS } from './ToolRail.tsx'
 import { useEditorState } from './use-editor-state.ts'
@@ -52,6 +53,10 @@ export function Toolbar(): JSX.Element {
         const { activeFrame, document: doc } = service.getSnapshot()
         const n = frameCount(doc)
         service.setActiveFrame((activeFrame + (key === '.' ? 1 : n - 1)) % n)
+        return
+      }
+      if (key === '[' || key === ']') {
+        service.setBrushSize(service.getSnapshot().brushSize + (key === ']' ? 1 : -1))
         return
       }
       const found = TOOLS.find((t) => t.key.toLowerCase() === key)
@@ -115,14 +120,29 @@ export function Toolbar(): JSX.Element {
         </Tooltip>
       </div>
       <div className="toolbar__group">
-        <button ref={newButton} type="button" className="btn" onClick={() => setShowNew(true)}>
-          <NewIcon />
-          New
-        </button>
-        <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
-          <OpenIcon />
-          Open
-        </button>
+        <LockTip locked={state.sessionLocked}>
+          <button
+            ref={newButton}
+            type="button"
+            className="btn"
+            disabled={state.sessionLocked}
+            onClick={() => setShowNew(true)}
+          >
+            <NewIcon />
+            New
+          </button>
+        </LockTip>
+        <LockTip locked={state.sessionLocked}>
+          <button
+            type="button"
+            className="btn"
+            disabled={state.sessionLocked}
+            onClick={() => fileInput.current?.click()}
+          >
+            <OpenIcon />
+            Open
+          </button>
+        </LockTip>
         <input
           ref={fileInput}
           type="file"

@@ -22,10 +22,12 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 - Export sheet: save all frames in one PNG (a sprite sheet).
 - Connect AI: let Claude draw on your canvas.
 - AI drawing mode: Blast (the drawing appears at once) or Realtime (pixels appear one by one).
+- Draw together: up to 4 people draw on one canvas live, peer to peer, with no account.
+- Brush size: 1 to 32 px for the pencil and eraser.
 
 ## What's new
 
-The current version is 1.0.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
+The current version is 1.1.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
 
 ## How to use
 
@@ -134,3 +136,4 @@ The MCP tools:
 - Tool calls and their replies pass through Redis for a short time and expire after 60 seconds. Replies can include pixels the AI reads with get_region.
 - Your private link token is kept in your browser's localStorage.
 - Anyone with your link can draw on your page, so keep it private.
+- When you draw together, your drawing, cursor and the invite and reply codes go directly to the other people's browsers, and nothing is stored on a server. The browsers share their IP addresses with each other and with Google's STUN server (stun.l.google.com), so they can find a direct link.

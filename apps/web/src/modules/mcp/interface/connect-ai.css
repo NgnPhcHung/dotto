@@ -17,29 +17,52 @@
   white-space: nowrap;
 }
 
+/* Only the dot shows. The clipped label is still read out, and `aria-live` still fires; `title` shows it to the pointer. */
+.connect-ai__badge {
+  flex-shrink: 0;
+  width: 8px;
+  gap: 0;
+  overflow: hidden;
+}
+
+.connect-ai__dot {
+  flex-shrink: 0;
+}
+
 .connect-ai__badge--connected {
   color: var(--color-text);
 }
 
+/* Shape per state (not colour alone, WCAG 1.4.1); always 8x8 so the header never shifts. */
 .connect-ai__dot {
+  box-sizing: border-box;
   width: 8px;
   height: 8px;
+  border: 2px solid var(--color-border-strong);
   border-radius: 50%;
-  background: var(--color-border-strong);
+  background: transparent;
 }
 
 .connect-ai__badge--connecting .connect-ai__dot {
-  background: var(--color-warning);
+  border-color: var(--color-warning);
+  background: linear-gradient(90deg, var(--color-warning) 50%, transparent 50%);
   animation: connect-ai-pulse 1.6s ease-in-out infinite;
 }
 
 .connect-ai__badge--connected .connect-ai__dot {
+  border-color: var(--color-success);
   background: var(--color-success);
 }
 
-.connect-ai__badge--replaced .connect-ai__dot,
 .connect-ai__badge--error .connect-ai__dot {
+  border-color: var(--color-danger);
+  border-radius: 0;
   background: var(--color-danger);
+}
+
+.connect-ai__badge--replaced .connect-ai__dot {
+  border-color: var(--color-danger);
+  border-radius: 0;
 }
 
 @keyframes connect-ai-pulse {
@@ -207,18 +230,6 @@
   /* The badge and buttons become items of the app header, which lays them out as its bar and menu rows. */
   .connect-ai {
     display: contents;
-  }
-
-  /* Only the dot shows on the bar. The clipped label is still read out, and `aria-live` still fires. */
-  .connect-ai__badge {
-    flex-shrink: 0;
-    width: 8px;
-    gap: 0;
-    overflow: hidden;
-  }
-
-  .connect-ai__dot {
-    flex-shrink: 0;
   }
 
   .connect-ai__help-toggle,

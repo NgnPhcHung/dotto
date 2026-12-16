@@ -1,6 +1,6 @@
 import type { Op } from '@dotto/contract'
-import { type JSX, type PointerEvent, useEffect, useRef } from 'react'
-import type { Tool } from '../application/editor.service.ts'
+import { type JSX, type PointerEvent, useEffect, useLayoutEffect, useRef } from 'react'
+import { brushStart, type Tool } from '../application/editor.service.ts'
 import type { FrameView } from '../domain/composite.ts'
 import type { Point, Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
@@ -10,6 +10,7 @@ import {
   MAX_ZOOM,
   panBy,
   screenToDoc,
+  snapToDevicePixel,
   wheelZoomFactor,
   zoomAt,
 } from '../infrastructure/camera.ts'
@@ -45,9 +46,17 @@ type Viewport = {
   zoom(): number
   pinchTo(sx: number, sy: number, target: number): void
   toDoc(sx: number, sy: number): Point
+  camera(): Camera
+  size(): { width: number; height: number }
 }
 
-type CanvasViewProps = { onZoomChange(zoom: number): void }
+export type CanvasMarker = { x: number; y: number; color: string; label: string }
+
+type CanvasViewProps = {
+  onZoomChange(zoom: number): void
+  onHover?(point: Point | null): void
+  markers?: readonly CanvasMarker[]
+}
 
 // -- Viewport --
 
@@ -61,6 +70,7 @@ const IDLE: Gesture = { kind: 'idle' }
 const createViewport = (
   renderer: CanvasRenderer,
   onZoomChange: (zoom: number) => void,
+  onCamera: () => void,
 ): Viewport => {
   let camera: Camera = { zoom: 1, panX: 0, panY: 0 }
   let view = { width: 0, height: 0 }
@@ -74,6 +84,7 @@ const createViewport = (
     camera = next
     renderer.setCamera(next)
     onZoomChange(next.zoom)
+    onCamera()
   }
 
   // Fit once per document size, and only when the view has a real size.
@@ -90,6 +101,7 @@ const createViewport = (
       view = { width, height }
       renderer.resize(width, height, dpr)
       fitIfNeeded()
+      onCamera()
     },
     render(next, dirty, revision, frameView, reveal) {
       // The renderer only redraws the rect it is given, so a skipped revision needs a full redraw.
@@ -128,6 +140,8 @@ const createViewport = (
       }
     },
     toDoc: (sx, sy) => screenToDoc(camera, sx, sy),
+    camera: () => camera,
+    size: () => view,
   }
 }
 
@@ -145,7 +159,7 @@ const isPressTool = (tool: Tool): tool is PressTool =>
 
 // -- Component --
 
-export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
+export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps): JSX.Element {
   const service = useEditorService()
   const {
     document: doc,
@@ -157,23 +171,34 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     activeColor,
     activeFrame,
     onionSkin,
+    brushSize,
   } = useEditorState()
   const containerRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const viewportRef = useRef<Viewport | null>(null)
   const gestureRef = useRef<Gesture>(IDLE)
   const isSpaceHeldRef = useRef(false)
-  const spacePannedRef = useRef(false)
   const activePointerRef = useRef<number | null>(null)
   // Screen points of at most two touch pointers; mouse and pen never enter.
   const touchesRef = useRef(new Map<number, Point>())
+  const layerRef = useRef<HTMLDivElement>(null)
+  const placeMarkersRef = useRef<() => void>(() => undefined)
+  const hoverRef = useRef<Point | null>(null)
+  const pointerRef = useRef<Point | null>(null)
+  const recheckHoverRef = useRef<() => void>(() => undefined)
+  const brushRef = useRef<HTMLDivElement>(null)
+  const placeBrushRef = useRef<() => void>(() => undefined)
+  const isTouchRef = useRef(false)
 
   useEffect(() => {
     const canvas = canvasRef.current
     const container = containerRef.current
     if (!canvas || !container) return
     const renderer = createCanvasRenderer(canvas)
-    const viewport = createViewport(renderer, onZoomChange)
+    const viewport = createViewport(renderer, onZoomChange, () => {
+      placeMarkersRef.current()
+      recheckHoverRef.current()
+    })
     viewportRef.current = viewport
     const {
       document: current,
@@ -232,20 +257,59 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     )
   }, [doc, dirty, revision, reveal, activeFrame, onionSkin])
 
+  // Markers move by direct style writes, so a pan or zoom never re-renders React.
+  useLayoutEffect(() => {
+    const place = (): void => {
+      const viewport = viewportRef.current
+      const layer = layerRef.current
+      if (!viewport || !layer) return
+      const { zoom, panX, panY } = viewport.camera()
+      const { width, height } = viewport.size()
+      markers?.forEach((marker, index) => {
+        const el = layer.children[index]
+        if (!(el instanceof HTMLElement)) return
+        const x = panX + (marker.x + 0.5) * zoom
+        const y = panY + (marker.y + 0.5) * zoom
+        el.hidden = x < 0 || y < 0 || x > width || y > height
+        el.style.transform = `translate(${x}px, ${y}px)`
+        el.style.setProperty('--marker-color', marker.color)
+      })
+    }
+    placeMarkersRef.current = place
+    place()
+  }, [markers])
+
+  // The brush outline moves by direct style writes too; touch has no hover, so it hides.
+  useLayoutEffect(() => {
+    const place = (): void => {
+      const viewport = viewportRef.current
+      const el = brushRef.current
+      if (!viewport || !el) return
+      const screen = pointerRef.current
+      const point = screen && viewport.toDoc(screen.x, screen.y)
+      const isBrush = activeTool === 'pencil' || activeTool === 'eraser'
+      el.hidden = !point || !isBrush || isTouchRef.current || gestureRef.current.kind === 'pan'
+      if (el.hidden || !point) return
+      const { zoom, panX, panY } = viewport.camera()
+      const dpr = window.devicePixelRatio
+      const x = snapToDevicePixel(panX, dpr) + brushStart(point.x, brushSize) * zoom
+      const y = snapToDevicePixel(panY, dpr) + brushStart(point.y, brushSize) * zoom
+      el.style.transform = `translate(${x}px, ${y}px)`
+      el.style.width = `${brushSize * zoom}px`
+      el.style.height = `${brushSize * zoom}px`
+    }
+    placeBrushRef.current = place
+    place()
+  }, [activeTool, brushSize])
+
   useEffect(() => {
     const handleKey = (event: KeyboardEvent): void => {
       if (event.code !== 'Space') return
       isSpaceHeldRef.current = event.type === 'keydown'
-      // Stops the keyup that would click a focused button after a Space + drag pan.
-      if (event.type === 'keyup' && spacePannedRef.current) {
-        event.preventDefault()
-        spacePannedRef.current = false
-      }
     }
     // A key released while the window is in the background never sends keyup.
     const handleBlur = (): void => {
       isSpaceHeldRef.current = false
-      spacePannedRef.current = false
     }
     window.addEventListener('keydown', handleKey)
     window.addEventListener('keyup', handleKey)
@@ -261,6 +325,29 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     const screen = toScreen(event, event.currentTarget)
     return viewportRef.current?.toDoc(screen.x, screen.y)
   }
+
+  // Only the pixel under the pointer matters, so a move inside one pixel is silent.
+  const reportHover = (point: Point | null): void => {
+    placeBrushRef.current()
+    const last = hoverRef.current
+    if (last?.x === point?.x && last?.y === point?.y) return
+    hoverRef.current = point
+    onHover?.(point)
+  }
+
+  const hoverPixel = (point: Point | undefined): void => {
+    const isInside =
+      point && point.x >= 0 && point.y >= 0 && point.x < doc.width && point.y < doc.height
+    reportHover(isInside ? point : null)
+  }
+
+  // Runs on every camera change, so a pan or zoom under a resting pointer updates the hover.
+  useLayoutEffect(() => {
+    recheckHoverRef.current = () => {
+      const screen = pointerRef.current
+      if (screen) hoverPixel(viewportRef.current?.toDoc(screen.x, screen.y))
+    }
+  })
 
   const runPressTool = (tool: PressTool, from: Point, to: Point): void => {
     if (tool === 'picker') {
@@ -287,6 +374,8 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     activePointerRef.current = null
+    pointerRef.current = null
+    reportHover(null)
     gestureRef.current = {
       kind: 'pinch',
       startDist: distance(a, b),
@@ -320,26 +409,33 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
 
   const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
     const touches = touchesRef.current
+    const screen = toScreen(event, event.currentTarget)
     // Fingers are ignored while a pen or mouse stroke is active.
     const isTouchOwned = activePointerRef.current === null || touches.has(activePointerRef.current)
     if (event.pointerType === 'touch' && touches.size < 2 && isTouchOwned) {
-      touches.set(event.pointerId, toScreen(event, event.currentTarget))
+      touches.set(event.pointerId, screen)
       if (touches.size === 2) {
         startPinch(event)
         return
       }
     }
+    // The pointer that owns a gesture, or a pinch, owns the hover; other contacts are ignored.
     if (gestureRef.current.kind !== 'idle') return
+    pointerRef.current = screen
+    isTouchRef.current = event.pointerType === 'touch'
+    const point = viewportRef.current?.toDoc(screen.x, screen.y)
+    hoverPixel(point)
     const isPan =
       event.button === MIDDLE_BUTTON || (event.button === LEFT_BUTTON && isSpaceHeldRef.current)
-    const point = toDocPoint(event)
     if ((!isPan && event.button !== LEFT_BUTTON) || !point) return
+    // preventDefault stops the native focus change, so blur by hand (drops the Size draft).
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     activePointerRef.current = event.pointerId
     if (isPan) {
-      if (isSpaceHeldRef.current) spacePannedRef.current = true
       gestureRef.current = { kind: 'pan', lastX: event.clientX, lastY: event.clientY }
+      placeBrushRef.current()
       return
     }
     if (isPressTool(activeTool)) {
@@ -351,22 +447,27 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
   }
 
   const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>): void => {
-    if (touchesRef.current.has(event.pointerId)) {
-      touchesRef.current.set(event.pointerId, toScreen(event, event.currentTarget))
-      const gesture = gestureRef.current
-      if (gesture.kind === 'pinch') {
-        movePinch(gesture)
-        return
-      }
-    }
-    if (event.pointerId !== activePointerRef.current) return
+    const screen = toScreen(event, event.currentTarget)
+    const isTouch = touchesRef.current.has(event.pointerId)
+    if (isTouch) touchesRef.current.set(event.pointerId, screen)
     const gesture = gestureRef.current
-    if (gesture.kind === 'pan') {
+    if (gesture.kind === 'pinch') {
+      if (isTouch) movePinch(gesture)
+      return
+    }
+    const owner = activePointerRef.current
+    if (owner !== null && event.pointerId !== owner) return
+    pointerRef.current = screen
+    isTouchRef.current = event.pointerType === 'touch'
+    if (owner !== null && gesture.kind === 'pan') {
+      // The camera change re-checks the hover with the pointer's new position.
       viewportRef.current?.panBy(event.clientX - gesture.lastX, event.clientY - gesture.lastY)
       gestureRef.current = { ...gesture, lastX: event.clientX, lastY: event.clientY }
       return
     }
-    const point = toDocPoint(event)
+    const point = viewportRef.current?.toDoc(screen.x, screen.y)
+    hoverPixel(point)
+    if (owner === null) return
     if (gesture.kind === 'stroke' && point) service.strokeTo(point)
   }
 
@@ -377,6 +478,7 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     const point = toDocPoint(event)
     gestureRef.current = IDLE
     activePointerRef.current = null
+    placeBrushRef.current()
     if (gesture.kind === 'stroke') service.endStroke()
     if (gesture.kind === 'press' && point) runPressTool(gesture.tool, gesture.from, point)
   }
@@ -387,6 +489,7 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
     if (gestureRef.current.kind === 'stroke') service.endStroke()
     gestureRef.current = IDLE
     activePointerRef.current = null
+    placeBrushRef.current()
   }
 
   return (
@@ -398,9 +501,24 @@ export function CanvasView({ onZoomChange }: CanvasViewProps): JSX.Element {
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerLeave={(event) => {
+          const owner = activePointerRef.current
+          if (owner !== null && event.pointerId !== owner) return
+          pointerRef.current = null
+          reportHover(null)
+        }}
         onPointerCancel={cancelGesture}
         onLostPointerCapture={cancelGesture}
       />
+      <div ref={layerRef} className="canvas-markers" aria-hidden="true">
+        {markers?.map((marker) => (
+          <div key={`${marker.label}:${marker.color}`} className="canvas-marker">
+            <span className="canvas-marker__pointer" />
+            <span className="canvas-marker__label">{marker.label}</span>
+          </div>
+        ))}
+      </div>
+      <div ref={brushRef} className="canvas-brush" aria-hidden="true" hidden />
     </div>
   )
 }

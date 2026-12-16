@@ -2,7 +2,7 @@ import type { Op } from '@dotto/contract'
 import { describe, expect, it } from 'vitest'
 import { celOf } from '../domain/layer.ts'
 import { readPixel, toDense } from '../domain/pixel-tiles.ts'
-import { createEditorService, type EditorDeps } from './editor.service.ts'
+import { createEditorService, type EditorDeps, MAX_BRUSH_SIZE } from './editor.service.ts'
 
 const makeDeps = (): EditorDeps => {
   let n = 0
@@ -252,5 +252,114 @@ describe('strokes', () => {
     const { revision } = s.getSnapshot()
     s.cancelStroke()
     expect(s.getSnapshot().revision).toBe(revision)
+  })
+
+  describe('brush size', () => {
+    const filled = (s: ReturnType<typeof make>) => {
+      const out: string[] = []
+      for (let y = 0; y < 8; y++)
+        for (let x = 0; x < 8; x++) if (px(s, x, y) !== 0) out.push(`${x},${y}`)
+      return out
+    }
+    const dot = (s: ReturnType<typeof make>, x: number, y: number) => {
+      s.beginStroke({ x, y })
+      s.endStroke()
+    }
+
+    it('size 3 is centred', () => {
+      const s = make()
+      s.setBrushSize(3)
+      dot(s, 3, 3)
+      expect(filled(s)).toHaveLength(9)
+      expect(px(s, 2, 2)).not.toBe(0)
+      expect(px(s, 4, 4)).not.toBe(0)
+      expect(px(s, 1, 1)).toBe(0)
+      expect(s.getSnapshot().dirty).toEqual({ x: 2, y: 2, w: 3, h: 3 })
+    })
+
+    it('size 2 grows right and down', () => {
+      const s = make()
+      s.setBrushSize(2)
+      dot(s, 3, 3)
+      expect(filled(s)).toEqual(['3,3', '4,3', '3,4', '4,4'])
+    })
+
+    it('clips at the canvas edge', () => {
+      const s = make()
+      s.setBrushSize(3)
+      dot(s, 0, 0)
+      expect(filled(s)).toEqual(['0,0', '1,0', '0,1', '1,1'])
+      expect(s.getSnapshot().dirty).toEqual({ x: 0, y: 0, w: 2, h: 2 })
+    })
+
+    it('clips right and bottom on a non-square canvas, centre outside', () => {
+      const s = createEditorService(makeDeps(), { width: 8, height: 4 })
+      s.setBrushSize(3)
+      dot(s, 8, 4)
+      expect(filled(s)).toEqual(['7,3'])
+      expect(s.getSnapshot().dirty).toEqual({ x: 7, y: 3, w: 1, h: 1 })
+    })
+
+    it('a stroke wholly outside commits nothing', () => {
+      const s = make()
+      s.setBrushSize(3)
+      const { revision } = s.getSnapshot()
+      s.beginStroke({ x: 3, y: -2 })
+      s.strokeTo({ x: 9, y: -2 })
+      s.strokeTo({ x: 9, y: 3 })
+      s.endStroke()
+      expect(s.getSnapshot().revision).toBe(revision)
+      expect(s.getSnapshot().canUndo).toBe(false)
+    })
+
+    it('a diagonal segment at size 32 emits unique indices', () => {
+      const s = createEditorService(makeDeps(), { width: 64, height: 64 })
+      s.setBrushSize(32)
+      const changes: number[][] = []
+      s.subscribePixels((c) => changes.push(Array.from(c.indices)))
+      s.beginStroke({ x: 0, y: 0 })
+      s.strokeTo({ x: 63, y: 63 })
+      s.endStroke()
+      const all = changes[1] ?? []
+      expect(all.length).toBeGreaterThan(0)
+      expect(new Set(all).size).toBe(all.length)
+      expect(s.undo()).toBe(true)
+      expect(s.undo()).toBe(false)
+    })
+
+    it('clamps and ignores NaN', () => {
+      const s = make()
+      s.setBrushSize(0)
+      expect(s.getSnapshot().brushSize).toBe(1)
+      s.setBrushSize(33)
+      expect(s.getSnapshot().brushSize).toBe(MAX_BRUSH_SIZE)
+      s.setBrushSize(5.9)
+      expect(s.getSnapshot().brushSize).toBe(5)
+      s.setBrushSize(Number.NaN)
+      expect(s.getSnapshot().brushSize).toBe(5)
+    })
+
+    it('eraser at size 4 clears a square, undo restores', () => {
+      const s = make()
+      s.setBrushSize(8)
+      dot(s, 3, 3)
+      const painted = bytes(s)
+      s.setBrushSize(4)
+      s.setActiveTool('eraser')
+      dot(s, 4, 4)
+      expect(filled(s)).toHaveLength(64 - 16)
+      expect(px(s, 3, 3)).toBe(0)
+      expect(px(s, 6, 6)).toBe(0)
+      expect(px(s, 2, 2)).not.toBe(0)
+      expect(s.undo()).toBe(true)
+      expect(bytes(s)).toEqual(painted)
+    })
+
+    it('setBrushSize works while locked', () => {
+      const s = make()
+      s.setSessionLock(true)
+      s.setBrushSize(4)
+      expect(s.getSnapshot().brushSize).toBe(4)
+    })
   })
 })

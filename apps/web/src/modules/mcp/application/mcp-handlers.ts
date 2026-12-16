@@ -170,6 +170,11 @@ const createDocument = async (
   size: NewDocumentArgs,
   confirm: ConfirmNewDocument | undefined,
 ): Promise<Outcome> => {
+  // A locked editor refuses anyway, so skip the useless prompt and return its refusal.
+  if (service.getSnapshot().sessionLocked) {
+    return fromResult(service.newDocument(size.width, size.height))
+  }
+
   const answer = (await confirm?.(size)) ?? 'cancel'
 
   if (answer !== 'replace') return refused(REFUSED_MESSAGES[answer])

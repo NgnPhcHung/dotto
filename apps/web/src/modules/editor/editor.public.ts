@@ -10,6 +10,7 @@ export {
   type EditorDeps,
   type EditorService,
   type EditorState,
+  type PixelChange,
   type Tool,
 } from './application/editor.service.ts'
 export { parseHex, type Rgba, toHex } from './domain/color.ts'

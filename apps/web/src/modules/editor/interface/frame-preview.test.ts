@@ -145,6 +145,7 @@ describe('staleFrames', () => {
   const state = (document: EditorDocument, dirty: 'all' | { x: number; y: number } = 'all') => ({
     document,
     activeFrame: 1,
+    dirtyFrames: [1],
     dirty: dirty === 'all' ? dirty : { ...dirty, w: 1, h: 1 },
   })
 
@@ -166,8 +167,14 @@ describe('staleFrames', () => {
     expect(staleFrames(state(doc), state({ ...doc, palette: ['#ff0000ff'] }))).toEqual([1])
   })
 
+  it('redraws the dirty frames, which a remote write can put off the active frame', () => {
+    expect(staleFrames(state(doc), { ...state({ ...doc }), dirtyFrames: [0, 2] })).toEqual([0, 2])
+  })
+
   it('redraws the frame an undo moved to', () => {
-    expect(staleFrames(state(doc), { ...state({ ...doc }), activeFrame: 2 })).toEqual([2])
+    expect(
+      staleFrames(state(doc), { ...state({ ...doc }), activeFrame: 2, dirtyFrames: [2] }),
+    ).toEqual([2])
   })
 
   it('redraws the frames whose visible cels changed', () => {
@@ -185,6 +192,7 @@ describe('createFramePreviews', () => {
   const state = {
     document: makeDoc(4, 4, [createLayer('a', 'A', 4, 4, FRAMES)]),
     activeFrame: 0,
+    dirtyFrames: [0],
     dirty: 'all' as const,
   }
 

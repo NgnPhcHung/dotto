@@ -104,16 +104,17 @@ export type PreviewState = {
   readonly document: EditorDocument
   readonly activeFrame: number
   readonly dirty: Rect | 'all'
+  readonly dirtyFrames: readonly number[]
 }
 
 const sameCels = (a: readonly PixelTiles[], b: readonly PixelTiles[]): boolean =>
   a.length === b.length && a.every((cel, i) => cel === b[i])
 
 /**
- * Which previews an editor update makes stale. Pixels change in place and only ever on the
- * snapshot's `activeFrame` (strokes and op batches draw there; undo and redo move `activeFrame` to
- * the frame they replay), so a new `document` with the same `layers` stales that frame alone,
- * whatever `dirty` says (palette or fps changes touch no pixels). New `layers` (frame or layer
+ * Which previews an editor update makes stale. Pixels change in place, on the frames the
+ * commit reports in `dirtyFrames` (the active frame for local edits, undo and redo; any frame for
+ * remote batches), so a new `document` with the same `layers` stales those frames alone, whatever
+ * `dirty` says (palette or fps changes touch no pixels). New `layers` (frame or layer
  * ops, visibility) only stale the frames whose visible cels differ. The same `document` is a view
  * change (frame switch, onion skin), so playback redraws nothing.
  */
@@ -125,7 +126,7 @@ export const staleFrames = (
   const after = next.document
   if (!before || before.width !== after.width || before.height !== after.height) return 'all'
   if (before === after) return []
-  if (before.layers === after.layers) return [next.activeFrame]
+  if (before.layers === after.layers) return next.dirtyFrames
   const beforeFrames = frameCount(before)
   const stale = new Set<number>()
   for (let frame = 0; frame < frameCount(after); frame++) {
