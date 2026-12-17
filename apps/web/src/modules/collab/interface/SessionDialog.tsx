@@ -1,4 +1,4 @@
-import { LIMITS } from '@dotto/contract'
+import { formatRoomCode, LIMITS, normalizeRoomCode } from '@dotto/contract'
 import {
   type JSX,
   type ReactNode,
@@ -11,14 +11,15 @@ import {
 import { createPortal } from 'react-dom'
 import type { Result } from '../../../shared/result.ts'
 import type { CollabPeer, CollabSession } from '../application/collab-session.ts'
-import { useCollabSession } from './CollabContext.tsx'
+import type { RoomState } from '../application/room-controller.ts'
+import { useCollabSession, useRoomController } from './CollabContext.tsx'
 
 export const JOIN_WARNING = 'Joining replaces your current drawing. Save it first to keep it.'
 export const LOCK_LINE = 'Layers, frames, palette, New and Open are locked while sharing.'
 
 type CopyState = 'idle' | 'copied' | 'failed'
 
-const FOCUSABLE = 'button:not(:disabled), textarea:not(:disabled)'
+const FOCUSABLE = 'button:not(:disabled), textarea:not(:disabled), input:not(:disabled)'
 
 function CodeBox({ label, value }: { label: string; value: string }): JSX.Element {
   const id = useId()
@@ -50,12 +51,41 @@ function CodeBox({ label, value }: { label: string; value: string }): JSX.Elemen
   )
 }
 
+function RoomCodeBox({ code }: { code: string }): JSX.Element {
+  const id = useId()
+  const formatted = formatRoomCode(code)
+  const [copy, setCopy] = useState<CopyState>('idle')
+
+  const onCopy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(formatted)
+      setCopy('copied')
+    } catch {
+      setCopy('failed')
+    }
+  }
+
+  return (
+    <div className="collab-field">
+      <span id={id}>Room code: your guests enter it under Join a drawing</span>
+      <output className="collab-room-code" aria-labelledby={id}>
+        {formatted}
+      </output>
+      <button type="button" className="btn" onClick={onCopy}>
+        {copy === 'copied' ? 'Copied' : 'Copy'}
+      </button>
+      {copy === 'failed' && <p role="status">Copy failed. Copy the code by hand.</p>}
+    </div>
+  )
+}
+
 function PasteBox({
   label,
   action,
   busy,
   error,
   onSubmit,
+  singleLine = false,
   children,
 }: {
   label: string
@@ -63,24 +93,34 @@ function PasteBox({
   busy: boolean
   error: string | null
   onSubmit: (text: string) => void
+  singleLine?: boolean
   children?: ReactNode
 }): JSX.Element {
   const id = useId()
   const errorId = `${id}-error`
   const [text, setText] = useState('')
+  const field = {
+    id,
+    value: text,
+    spellCheck: false,
+    'aria-invalid': error !== null,
+    'aria-describedby': error === null ? undefined : errorId,
+  }
 
   return (
     <div className="collab-field">
       <label htmlFor={id}>{label}</label>
-      <textarea
-        id={id}
-        rows={4}
-        value={text}
-        spellCheck={false}
-        aria-invalid={error !== null}
-        aria-describedby={error === null ? undefined : errorId}
-        onChange={(e) => setText(e.target.value)}
-      />
+      {singleLine ? (
+        <input
+          {...field}
+          type="text"
+          autoComplete="off"
+          autoCapitalize="characters"
+          onChange={(e) => setText(e.target.value)}
+        />
+      ) : (
+        <textarea {...field} rows={4} onChange={(e) => setText(e.target.value)} />
+      )}
       <p id={errorId} role="status" className="collab-message collab-message--field">
         {error}
       </p>
@@ -117,7 +157,7 @@ function PeerList({
   )
 }
 
-function Host({ session, peers, you, invite, setInvite }: HostProps): JSX.Element {
+function Host({ session, room, peers, you, invite, setInvite }: HostProps): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [making, setMaking] = useState(false)
   const [inviteError, setInviteError] = useState<string | null>(null)
@@ -149,22 +189,42 @@ function Host({ session, peers, you, invite, setInvite }: HostProps): JSX.Elemen
     setMaking(false)
   }
 
+  const roomCode = room.phase === 'hosting' ? room.code : null
+  const isOpening = room.phase === 'hosting' && room.code === null && room.message === null
+  const isFull = peers.length >= LIMITS.maxPeers
+
   return (
     <>
       <PeerList peers={peers} you={you} />
-      <button
-        type="button"
-        className="btn btn--primary"
-        disabled={busy || peers.length >= LIMITS.maxPeers}
-        onClick={makeInvite}
-      >
-        {making ? 'Making code…' : invite === null ? 'Invite a person' : 'New invite code'}
-      </button>
-      <p role="status" className="collab-message">
-        {inviteError}
-      </p>
-      {peers.length >= LIMITS.maxPeers && <p>The session is full ({LIMITS.maxPeers} people).</p>}
-      {invite !== null && (
+      {room.phase === 'hosting' && (
+        <p role="status" className="collab-message">
+          {room.message}
+        </p>
+      )}
+      {isOpening && <p>Opening a room…</p>}
+      {roomCode !== null && (
+        <>
+          <RoomCodeBox code={roomCode} />
+          {!isFull && <p>Waiting for guests…</p>}
+        </>
+      )}
+      {isFull && <p>The session is full ({LIMITS.maxPeers} people).</p>}
+      {roomCode === null && !isOpening && (
+        <>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy || isFull}
+            onClick={makeInvite}
+          >
+            {making ? 'Making code…' : invite === null ? 'Invite a person' : 'New invite code'}
+          </button>
+          <p role="status" className="collab-message">
+            {inviteError}
+          </p>
+        </>
+      )}
+      {roomCode === null && invite !== null && (
         <>
           <CodeBox label="Invite code: send it to your guest" value={invite} />
           <PasteBox
@@ -195,6 +255,7 @@ function Host({ session, peers, you, invite, setInvite }: HostProps): JSX.Elemen
 
 type HostProps = {
   session: CollabSession
+  room: RoomState
   peers: readonly CollabPeer[]
   you: number | null
   invite: string | null
@@ -212,7 +273,9 @@ export function SessionDialog({
   setInvite: (invite: string | null) => void
 }): JSX.Element {
   const session = useCollabSession()
+  const room = useRoomController()
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot)
+  const roomState = useSyncExternalStore(room.subscribe, room.getSnapshot)
   const titleId = useId()
   const dialog = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -247,17 +310,19 @@ export function SessionDialog({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
+  // A short room code goes through the server; a long pd1. invite code is joined by hand.
   const join = async (code: string): Promise<void> => {
     setJoinError(null)
     setBusy(true)
-    const result = await session.join(code)
+    const result =
+      normalizeRoomCode(code) === null ? await session.join(code) : await room.join(code)
     setBusy(false)
     if (!result.ok) setJoinError(result.error)
   }
 
   const start = (): void => {
     setJoinError(null)
-    session.start()
+    void room.host()
   }
 
   const message = state.phase === 'waiting' ? null : state.message
@@ -283,7 +348,17 @@ export function SessionDialog({
             {message}
           </p>
           {shared && <p className="collab-lock">{LOCK_LINE}</p>}
-          {state.phase === 'idle' && (
+          {roomState.phase === 'joining' && (
+            <>
+              <p role="status">
+                Joining room {formatRoomCode(roomState.code)}. Waiting for the host to let you in…
+              </p>
+              <button type="button" className="btn" onClick={() => room.cancel()}>
+                Cancel
+              </button>
+            </>
+          )}
+          {state.phase === 'idle' && roomState.phase !== 'joining' && (
             <>
               <section aria-labelledby={`${titleId}-host`}>
                 <h3 id={`${titleId}-host`}>Share your drawing</h3>
@@ -295,18 +370,28 @@ export function SessionDialog({
               <section aria-labelledby={`${titleId}-join`}>
                 <h3 id={`${titleId}-join`}>Join a drawing</h3>
                 <PasteBox
-                  label="Invite code from the host"
+                  label="Room code from the host"
                   action="Join"
                   busy={busy}
                   error={joinError}
                   onSubmit={join}
+                  singleLine
                 >
+                  <p className="collab-hint">A long invite code works here too.</p>
                   <p className="collab-warning">{JOIN_WARNING}</p>
                 </PasteBox>
               </section>
             </>
           )}
-          {state.phase === 'waiting' && (
+          {state.phase === 'waiting' && roomState.phase === 'connecting' && (
+            <>
+              <p role="status">Connecting to the host…</p>
+              <button type="button" className="btn" onClick={() => room.cancel()}>
+                Cancel
+              </button>
+            </>
+          )}
+          {state.phase === 'waiting' && roomState.phase !== 'connecting' && (
             <>
               {state.answerCode === null ? (
                 <p>Making your reply code…</p>
@@ -322,6 +407,7 @@ export function SessionDialog({
           {state.phase === 'hosting' && (
             <Host
               session={session}
+              room={roomState}
               peers={state.peers}
               you={state.you}
               invite={invite}

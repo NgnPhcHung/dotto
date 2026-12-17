@@ -85,8 +85,16 @@
   margin-bottom: calc(var(--space-2) * -1);
 }
 
-.collab-lock {
+.collab-lock,
+.collab-hint {
   color: var(--color-text-muted);
+}
+
+.collab-room-code {
+  font-family: var(--font-mono);
+  font-size: 2rem;
+  letter-spacing: 0.15em;
+  user-select: all;
 }
 
 .collab-field {
@@ -97,7 +105,8 @@
   width: 100%;
 }
 
-.collab-field textarea {
+.collab-field textarea,
+.collab-field input {
   width: 100%;
   box-sizing: border-box;
   padding: var(--space-2);
