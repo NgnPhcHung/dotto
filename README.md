@@ -22,18 +22,26 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 - Export sheet: save all frames in one PNG (a sprite sheet).
 - Connect AI: let Claude draw on your canvas.
 - AI drawing mode: Blast (the drawing appears at once) or Realtime (pixels appear one by one).
-- Draw together: up to 4 people draw on one canvas live, peer to peer, with no account.
+- Draw together: up to 4 people draw on one canvas live, peer to peer, with no account. Join with a short room code.
 - Brush size: 1 to 32 px for the pencil and eraser.
 
 ## What's new
 
-The current version is 1.1.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
+The current version is 1.2.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
 
 ## How to use
 
 ### Draw by hand
 
 Open the live site (its link is in the repo's About box on GitHub). Pick a tool and a color, and draw on the canvas. Use Save to download your drawing, or Export PNG to get an image.
+
+### Draw together
+
+1. The host clicks Share, then Start sharing. A room code like `K7Q-4PX` shows.
+2. The host sends the code to a guest.
+3. The guest clicks Share, types the code under Join a drawing, and clicks Join.
+
+The browsers then connect directly. Up to 4 people can join, the host included. If room codes are not available, the host gets a long invite code to send instead, and the guest sends back a reply code.
 
 ### Let Claude draw (hosted, no install)
 
@@ -136,4 +144,4 @@ The MCP tools:
 - Tool calls and their replies pass through Redis for a short time and expire after 60 seconds. Replies can include pixels the AI reads with get_region.
 - Your private link token is kept in your browser's localStorage.
 - Anyone with your link can draw on your page, so keep it private.
-- When you draw together, your drawing, cursor and the invite and reply codes go directly to the other people's browsers, and nothing is stored on a server. The browsers share their IP addresses with each other and with Google's STUN server (stun.l.google.com), so they can find a direct link.
+- When you draw together, your drawing and cursor go directly to the other people's browsers. With a room code, the server keeps the connection codes (which hold your IP address) for up to 30 minutes, only to pass them between the host and the guests; it never sees the drawing. The browsers share their IP addresses with each other and with Google's STUN server (stun.l.google.com), so they can find a direct link.

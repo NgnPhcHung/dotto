@@ -6,6 +6,8 @@ import {
   CollabProvider,
   createCollabSession,
   createPeerConnector,
+  createRoomController,
+  createRoomSignaling,
   createYjsOpLog,
 } from './modules/collab/collab.public.ts'
 import { createIndexedDbStore } from './modules/document/document.public.ts'
@@ -73,11 +75,17 @@ const start = async (root: HTMLElement): Promise<void> => {
     },
     logError: (message) => console.error(message),
   })
+  const room = createRoomController({
+    session,
+    signaling: createRoomSignaling(),
+    now: Date.now,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  })
 
   createRoot(root).render(
     <StrictMode>
       <EditorProvider service={service}>
-        <CollabProvider session={session}>
+        <CollabProvider session={session} room={room}>
           <App startupWarning={startupWarning} />
         </CollabProvider>
       </EditorProvider>

@@ -2,6 +2,17 @@
 
 All notable changes to Dotto are listed here. Versions follow Semantic Versioning.
 
+## [1.2.0] - 2026-12-17
+
+### Added
+
+- Room codes for Draw together: the host clicks Start sharing and gets a short code like K7Q-4PX. The guest types it under Join a drawing, and the browsers connect by themselves. No more copying codes back and forth.
+- The server only carries the connection codes for a few seconds. The drawing still goes directly between the browsers.
+
+### Changed
+
+- The long invite and reply codes still work. The host sees them only when room codes are not available, and the guest can paste a long invite code into the same Join field.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added

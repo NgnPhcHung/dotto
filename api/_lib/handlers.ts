@@ -132,3 +132,5 @@ export const handleReply = async (request: Request): Promise<Response> => {
 
   return new Response(null, { status: 204 })
 }
+
+export { handleRoom } from './room.ts'

@@ -53,6 +53,7 @@ export const DIRECT_LINK_FAILED_MESSAGE =
 export const HOST_LEFT_MESSAGE = 'The host left. You keep a copy of the drawing.'
 export const OUT_OF_SYNC_MESSAGE = 'The shared drawing went out of sync. Join again.'
 export const LINK_ENDED_MESSAGE = 'The connection ended before the drawing arrived. Join again.'
+export const SESSION_FULL_MESSAGE = `A session has at most ${LIMITS.maxPeers} people`
 
 const HOST_SLOT = 0
 const FLUSH_MS = 50
@@ -501,7 +502,7 @@ export const createCollabSession = (deps: CollabDeps): CollabSession => {
     const unanswered = [...host.guests.values()].find((guest) => guest.stage === 'invited')
     if (unanswered) removeGuest(host, unanswered)
     if (freeSlot(host.guests) === undefined) {
-      return err(`A session has at most ${LIMITS.maxPeers} people`)
+      return err(SESSION_FULL_MESSAGE)
     }
     // An old error (a failed join) must not show beside a new, good invite.
     notice = null

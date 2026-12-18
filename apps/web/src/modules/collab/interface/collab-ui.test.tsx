@@ -9,6 +9,7 @@ import {
   type CollabState,
   HOST_LEFT_MESSAGE,
 } from '../application/collab-session.ts'
+import type { RoomController, RoomState } from '../application/room-controller.ts'
 import { CollabProvider } from './CollabContext.tsx'
 import { SessionButton } from './SessionButton.tsx'
 import { useCursorMarkers } from './use-cursor-markers.ts'
@@ -55,17 +56,40 @@ const fakeSession = (initial: CollabState) => {
   return { session, set }
 }
 
+const fakeRoom = (session: CollabSession) => {
+  let state: RoomState = { phase: 'off' }
+  const listeners = new Set<() => void>()
+  const room = {
+    subscribe: (l: () => void) => {
+      listeners.add(l)
+      return () => listeners.delete(l)
+    },
+    getSnapshot: () => state,
+    host: vi.fn(async () => session.start()),
+    join: vi.fn(async (_text: string) => ok(undefined)),
+    cancel: vi.fn(),
+  } satisfies RoomController
+  const setRoom = (next: RoomState): void => {
+    state = next
+    act(() => {
+      for (const l of listeners) l()
+    })
+  }
+  return { room, setRoom }
+}
+
 const setup = (initial: CollabState) => {
   const fake = fakeSession(initial)
+  const { room, setRoom } = fakeRoom(fake.session)
   const onRender = vi.fn()
   render(
-    <CollabProvider session={fake.session}>
+    <CollabProvider session={fake.session} room={room}>
       <Profiler id="button" onRender={onRender}>
         <SessionButton />
       </Profiler>
     </CollabProvider>,
   )
-  return { ...fake, onRender }
+  return { ...fake, room, setRoom, onRender }
 }
 
 const open = (): void => {
@@ -216,7 +240,7 @@ describe('guest flow', () => {
       screen.getByText('Joining replaces your current drawing. Save it first to keep it.'),
     ).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText(/Invite code from the host/), {
+    fireEvent.change(screen.getByLabelText(/Room code from the host/), {
       target: { value: 'pd1.abc' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Join' }))
@@ -236,7 +260,7 @@ describe('stale reply code', () => {
     const { session, set } = setup(IDLE)
     open()
     const join = async (): Promise<void> => {
-      fireEvent.change(screen.getByLabelText(/Invite code from the host/), {
+      fireEvent.change(screen.getByLabelText(/Room code from the host/), {
         target: { value: 'pd1.abc' },
       })
       fireEvent.click(screen.getByRole('button', { name: 'Join' }))
@@ -279,12 +303,12 @@ describe('messages', () => {
     const { session } = setup(IDLE)
     session.join.mockResolvedValueOnce(err('This code is not valid'))
     open()
-    fireEvent.change(screen.getByLabelText(/Invite code from the host/), {
+    fireEvent.change(screen.getByLabelText(/Room code from the host/), {
       target: { value: 'bad' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Join' }))
     const error = await screen.findByText('This code is not valid')
-    const field = screen.getByLabelText(/Invite code from the host/)
+    const field = screen.getByLabelText(/Room code from the host/)
     expect(field.parentElement?.contains(error)).toBe(true)
     expect(field.getAttribute('aria-describedby')).toBe(error.id)
     expect(field.getAttribute('aria-invalid')).toBe('true')
@@ -321,12 +345,105 @@ describe('useCursorMarkers', () => {
       }),
     )
     const { result } = renderHook(() => useCursorMarkers(), {
-      wrapper: ({ children }) => <CollabProvider session={session}>{children}</CollabProvider>,
+      wrapper: ({ children }) => (
+        <CollabProvider session={session} room={fakeRoom(session).room}>
+          {children}
+        </CollabProvider>
+      ),
     })
     expect(result.current).toEqual([
       { x: 1, y: 2, color: BOB.color, label: 'Bob' },
       { x: 3, y: 4, color: BOB2.color, label: 'Bob' },
     ])
     expect(new Set(result.current.map((m) => `${m.label}:${m.color}`)).size).toBe(2)
+  })
+})
+
+describe('room code: host', () => {
+  it('Start sharing opens a room', () => {
+    const { room } = setup(IDLE)
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Start sharing' }))
+    expect(room.host).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the room code with a dash, copies it, and hides the invite by hand', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { setRoom } = setup(hosting())
+    setRoom({ phase: 'hosting', code: 'K7Q4PX', message: null })
+    open()
+
+    expect(screen.getByText('K7Q-4PX')).toBeTruthy()
+    expect(screen.getByText('Waiting for guests…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Invite a person' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('K7Q-4PX'))
+  })
+
+  it('while the room opens: no invite button yet', () => {
+    const { setRoom } = setup(hosting())
+    setRoom({ phase: 'hosting', code: null, message: null })
+    open()
+
+    expect(screen.getByText('Opening a room…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Invite a person' })).toBeNull()
+  })
+
+  it('when room codes are not available: the message and the invite by hand', () => {
+    const { setRoom } = setup(hosting())
+    setRoom({ phase: 'hosting', code: null, message: 'Room codes are not available right now.' })
+    open()
+
+    expect(screen.getByText('Room codes are not available right now.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Invite a person' })).toBeTruthy()
+  })
+})
+
+describe('room code: guest', () => {
+  it('a short code joins through the room, not by hand', async () => {
+    const { session, room } = setup(IDLE)
+    open()
+    fireEvent.change(screen.getByLabelText(/Room code from the host/), {
+      target: { value: 'k7q-4px' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+
+    await vi.waitFor(() => expect(room.join).toHaveBeenCalledWith('k7q-4px'))
+    expect(session.join).not.toHaveBeenCalled()
+  })
+
+  it('shows a room join error by the field', async () => {
+    const { room } = setup(IDLE)
+    room.join.mockResolvedValueOnce(err('This room is full.'))
+    open()
+    fireEvent.change(screen.getByLabelText(/Room code from the host/), {
+      target: { value: 'K7Q4PX' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+
+    expect(await screen.findByText('This room is full.')).toBeTruthy()
+  })
+
+  it('while knocking: the button says Joining, and Cancel stops the room join', () => {
+    const { room, setRoom } = setup(IDLE)
+    setRoom({ phase: 'joining', code: 'K7Q4PX' })
+    expect(screen.getByRole('button', { name: 'Joining…' })).toBeTruthy()
+    open()
+
+    expect(screen.getByText(/Joining room K7Q-4PX/)).toBeTruthy()
+    expect(screen.queryByLabelText(/Room code from the host/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(room.cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('connecting through the room: no reply code to copy', () => {
+    const { set, setRoom } = setup(IDLE)
+    setRoom({ phase: 'connecting' })
+    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+    open()
+
+    expect(screen.getByText('Connecting to the host…')).toBeTruthy()
+    expect(screen.queryByDisplayValue('REPLY-CODE')).toBeNull()
   })
 })

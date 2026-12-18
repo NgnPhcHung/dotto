@@ -9,6 +9,8 @@ import {
   CollabProvider,
   type CollabSession,
   type CollabState,
+  type RoomController,
+  type RoomState,
 } from './modules/collab/collab.public.ts'
 import { createEditorService } from './modules/editor/editor.public.ts'
 import { EditorProvider } from './modules/editor/interface/EditorContext.tsx'
@@ -61,6 +63,16 @@ const fakeSession = (): { session: CollabSession; set: (next: CollabState) => vo
   return { session, set }
 }
 
+const ROOM_OFF: RoomState = { phase: 'off' }
+
+const fakeRoom = (session: CollabSession): RoomController => ({
+  subscribe: () => () => {},
+  getSnapshot: () => ROOM_OFF,
+  host: async () => session.start(),
+  join: async () => ok(undefined),
+  cancel: () => {},
+})
+
 const Providers = ({
   service,
   session = fakeSession().session,
@@ -71,7 +83,9 @@ const Providers = ({
   children: ReactNode
 }) => (
   <EditorProvider service={service}>
-    <CollabProvider session={session}>{children}</CollabProvider>
+    <CollabProvider session={session} room={fakeRoom(session)}>
+      {children}
+    </CollabProvider>
   </EditorProvider>
 )
 

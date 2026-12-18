@@ -47,7 +47,8 @@ export type CreatePeerConnection = (config: RTCConfiguration) => LinkPeerConnect
 
 // -- Constants --
 
-// REQ-07: the public STUN server is the only server the link contacts.
+// REQ-07: the public STUN server is the only server the link contacts. Room codes pass the
+// connection codes through /api/room before the link exists; the link itself never uses it.
 const RTC_CONFIG: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
 // Both sides create the same channel, so no ondatachannel round trip is needed.
 const CHANNEL_INIT: RTCDataChannelInit = { negotiated: true, id: 0, ordered: true }
