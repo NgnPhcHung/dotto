@@ -196,6 +196,7 @@ export function LayersPanel(): JSX.Element {
                   <DownIcon />
                 </button>
               </LockTip>
+              {drag['data-drag'] && <span className="drag-grip" aria-hidden="true" />}
             </li>
           )
         })}

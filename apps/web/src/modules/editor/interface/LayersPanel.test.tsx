@@ -318,6 +318,27 @@ describe('LayersPanel', () => {
       expect(overlay()).toBeNull()
     })
 
+    it('gives each draggable row one hidden grip cue, and the drag still lands', () => {
+      const { service, ids } = setupFour()
+      for (const row of screen.getAllByRole('listitem')) {
+        const grips = row.querySelectorAll(':scope > .drag-grip')
+        expect(grips).toHaveLength(1)
+        expect(grips[0]?.getAttribute('aria-hidden')).toBe('true')
+      }
+      const spy = vi.spyOn(service, 'moveLayer')
+      drag(nth(names(), 0), 120)
+      expect(spy).toHaveBeenCalledWith(ids[3], 1)
+    })
+
+    it('shows no grip cue when a row cannot be dragged', () => {
+      const { service } = setupFour()
+      act(() => service.setSessionLock(true))
+      expect(screen.getByRole('list').querySelector('.drag-grip')).toBeNull()
+      cleanup()
+      setup(0)
+      expect(screen.getByRole('list').querySelector('.drag-grip')).toBeNull()
+    })
+
     it.each(['Hide Layer 3', 'Move layer up', 'Move layer down'])(
       'never starts a drag from the %s button',
       (name) => {
