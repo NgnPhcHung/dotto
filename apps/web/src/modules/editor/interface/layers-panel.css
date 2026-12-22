@@ -123,3 +123,20 @@
     min-height: var(--size-touch);
   }
 }
+
+/**
+ * The grip sits in the name button's end padding, a grab surface: in the default corner it lay
+ * on "Move layer down", which ignores presses, so a hold there clicked the button instead.
+ * Its end offset is the row padding, both move buttons with their gaps, and one more space.
+ */
+@media (pointer: coarse) {
+  .layers__name {
+    padding-inline-end: calc(var(--space-2) * 2);
+  }
+
+  .layers__row > .drag-grip {
+    inset-block: 0;
+    inset-inline-end: calc(var(--space-1) * 4 + var(--size-touch) * 2);
+    margin-block: auto;
+  }
+}
