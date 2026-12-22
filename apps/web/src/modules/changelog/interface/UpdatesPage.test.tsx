@@ -63,7 +63,7 @@ describe('UpdatesPage', () => {
     const { container } = render(<UpdatesPage releases={fakeReleases} />)
 
     const time = container.querySelector('time[datetime="2026-12-07"]')
-    expect(time?.textContent).toBe('7 Dec 2026')
+    expect(time?.textContent).toBe(formatReleaseDate('2026-12-07'))
   })
 
   it('links to the editor', () => {
@@ -100,7 +100,22 @@ describe('isUpdatesPath', () => {
 
 describe('formatReleaseDate', () => {
   it('never shifts a day', () => {
-    expect(formatReleaseDate('2026-01-01')).toBe('1 Jan 2026')
+    expect(formatReleaseDate('2026-01-01', 'en-GB')).toBe('1 Jan 2026')
+  })
+
+  it('formats with the given locale', () => {
+    expect(formatReleaseDate('2026-12-07', 'en-GB')).toBe('7 Dec 2026')
+    expect(formatReleaseDate('2026-12-07', 'en-US')).toBe('Dec 7, 2026')
+  })
+
+  it('uses the default locale when none is given', () => {
+    const expected = new Intl.DateTimeFormat(undefined, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date('2026-12-07T00:00:00Z'))
+    expect(formatReleaseDate('2026-12-07')).toBe(expected)
   })
 
   it('keeps an invalid date as it is', () => {

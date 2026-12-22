@@ -1,74 +1,30 @@
-.collab-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: grid;
-  place-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  padding: var(--space-3);
-  background: rgb(0 0 0 / 0.5);
-}
-
-.collab-dialog {
-  display: flex;
-  flex-direction: column;
-  width: 480px;
-  max-width: 100%;
-  max-height: 80dvh;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-pop);
-  font-size: var(--font-size-label);
-}
-
-.collab-dialog__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-
-.collab-dialog__header h2,
-.collab-dialog__body h3 {
+.collab-dialog__content h3 {
   margin: 0;
   font-size: var(--font-size-ui);
 }
 
-.collab-dialog__body {
+.collab-dialog__content {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);
-  overflow-y: auto;
-  padding: var(--space-4);
 }
 
-.collab-dialog__body p,
-.collab-dialog__body section {
+.collab-dialog__content:focus {
+  outline: none;
+}
+
+.collab-dialog__content p,
+.collab-dialog__content section {
   margin: 0;
 }
 
-.collab-dialog__body section {
+.collab-dialog__content section {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
   width: 100%;
-}
-
-.collab-dialog .btn {
-  min-height: 44px;
-}
-
-.collab-dialog .btn:not(.btn--primary) {
-  background: var(--color-surface-2);
-}
-
-.collab-dialog .btn:not(.btn--primary):hover:not(:disabled) {
-  background: var(--color-surface-3);
 }
 
 .collab-message,
@@ -81,6 +37,7 @@
   margin-bottom: calc(var(--space-3) * -1);
 }
 
+.collab-copy-status:empty,
 .collab-message--field:empty {
   margin-bottom: calc(var(--space-2) * -1);
 }
@@ -105,19 +62,40 @@
   width: 100%;
 }
 
-.collab-field textarea,
-.collab-field input {
-  width: 100%;
-  box-sizing: border-box;
+.collab-field textarea {
   padding: var(--space-2);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-bg);
   color: var(--color-text);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-min);
   overflow-wrap: anywhere;
   resize: vertical;
+}
+
+.collab-field textarea,
+.collab-field input {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-min);
+}
+
+.collab-confirm {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.collab-confirm legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+
+.collab-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .collab-peers {

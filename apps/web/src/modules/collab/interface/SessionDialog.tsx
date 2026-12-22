@@ -1,14 +1,17 @@
 import { formatRoomCode, LIMITS, normalizeRoomCode } from '@dotto/contract'
 import {
+  type FormEvent,
   type JSX,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
-import { createPortal } from 'react-dom'
+import { useCopy } from '../../../shared/copy/use-copy.ts'
+import { Dialog } from '../../../shared/dialog/Dialog.tsx'
 import type { Result } from '../../../shared/result.ts'
 import type { CollabPeer, CollabSession } from '../application/collab-session.ts'
 import type { RoomState } from '../application/room-controller.ts'
@@ -17,36 +20,46 @@ import { useCollabSession, useRoomController } from './CollabContext.tsx'
 export const JOIN_WARNING = 'Joining replaces your current drawing. Save it first to keep it.'
 export const LOCK_LINE = 'Layers, frames, palette, New and Open are locked while sharing.'
 
-type CopyState = 'idle' | 'copied' | 'failed'
+/** Copy button whose result is announced by a polite live region. */
+function CopyButton({
+  text,
+  failedMessage,
+  onFail,
+}: {
+  text: string
+  failedMessage: string
+  onFail?: () => void
+}): JSX.Element {
+  const { state, announced, copy } = useCopy(text, { onFail })
 
-const FOCUSABLE = 'button:not(:disabled), textarea:not(:disabled), input:not(:disabled)'
+  return (
+    <>
+      <button type="button" className="btn" onClick={copy}>
+        {state === 'copied' ? 'Copied' : 'Copy'}
+      </button>
+      <span className="sr-only" aria-live="polite">
+        {announced === 'copied' ? 'Copied' : ''}
+      </span>
+      <p role="status" className="collab-copy-status">
+        {state === 'failed' ? failedMessage : ''}
+      </p>
+    </>
+  )
+}
 
 function CodeBox({ label, value }: { label: string; value: string }): JSX.Element {
   const id = useId()
   const box = useRef<HTMLTextAreaElement>(null)
-  const [copy, setCopy] = useState<CopyState>('idle')
-
-  const onCopy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopy('copied')
-    } catch {
-      // No clipboard access: select the text so the user can copy by hand.
-      box.current?.select()
-      setCopy('failed')
-    }
-  }
 
   return (
     <div className="collab-field">
       <label htmlFor={id}>{label}</label>
       <textarea id={id} ref={box} readOnly rows={4} value={value} />
-      <button type="button" className="btn" onClick={onCopy}>
-        {copy === 'copied' ? 'Copied' : 'Copy'}
-      </button>
-      {copy === 'failed' && (
-        <p role="status">Copy failed. The code is selected: copy it by hand.</p>
-      )}
+      <CopyButton
+        text={value}
+        failedMessage="Copy failed. The code is selected: copy it by hand."
+        onFail={() => box.current?.select()}
+      />
     </div>
   )
 }
@@ -54,16 +67,6 @@ function CodeBox({ label, value }: { label: string; value: string }): JSX.Elemen
 function RoomCodeBox({ code }: { code: string }): JSX.Element {
   const id = useId()
   const formatted = formatRoomCode(code)
-  const [copy, setCopy] = useState<CopyState>('idle')
-
-  const onCopy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(formatted)
-      setCopy('copied')
-    } catch {
-      setCopy('failed')
-    }
-  }
 
   return (
     <div className="collab-field">
@@ -71,69 +74,154 @@ function RoomCodeBox({ code }: { code: string }): JSX.Element {
       <output className="collab-room-code" aria-labelledby={id}>
         {formatted}
       </output>
-      <button type="button" className="btn" onClick={onCopy}>
-        {copy === 'copied' ? 'Copied' : 'Copy'}
-      </button>
-      {copy === 'failed' && <p role="status">Copy failed. Copy the code by hand.</p>}
+      <CopyButton text={formatted} failedMessage="Copy failed. Copy the code by hand." />
     </div>
+  )
+}
+
+/**
+ * A button that asks first. Clicking it swaps in a short question with a danger confirm button
+ * and Cancel. Focus goes to Cancel (the safe choice) and returns to the button on cancel.
+ */
+function ConfirmButton({
+  label,
+  question,
+  confirmLabel,
+  onConfirm,
+}: {
+  label: string
+  question: string
+  confirmLabel: string
+  onConfirm: () => void
+}): JSX.Element {
+  const [asking, setAsking] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const returning = useRef(false)
+
+  useEffect(() => {
+    if (asking) cancel.current?.focus()
+    else if (returning.current) {
+      returning.current = false
+      trigger.current?.focus()
+    }
+  }, [asking])
+
+  if (!asking) {
+    return (
+      <button ref={trigger} type="button" className="btn" onClick={() => setAsking(true)}>
+        {label}
+      </button>
+    )
+  }
+
+  return (
+    <fieldset className="collab-confirm">
+      <legend>{question}</legend>
+      <div className="collab-confirm__actions">
+        <button type="button" className="btn btn--danger" onClick={onConfirm}>
+          {confirmLabel}
+        </button>
+        <button
+          ref={cancel}
+          type="button"
+          className="btn"
+          onClick={() => {
+            returning.current = true
+            setAsking(false)
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+    </fieldset>
   )
 }
 
 function PasteBox({
   label,
   action,
+  busyAction,
   busy,
   error,
   onSubmit,
+  onEdit,
+  placeholder,
   singleLine = false,
   children,
 }: {
   label: string
   action: string
+  busyAction: string
   busy: boolean
   error: string | null
   onSubmit: (text: string) => void
+  /** Called when the user edits the field, so the parent can clear its server error. */
+  onEdit: () => void
+  placeholder?: string
   singleLine?: boolean
   children?: ReactNode
 }): JSX.Element {
   const id = useId()
   const errorId = `${id}-error`
+  const input = useRef<HTMLInputElement>(null)
+  const area = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
+  const [emptyError, setEmptyError] = useState(false)
+  const shown = emptyError ? 'Enter a code first.' : error
   const field = {
     id,
     value: text,
     spellCheck: false,
-    'aria-invalid': error !== null,
-    'aria-describedby': error === null ? undefined : errorId,
+    placeholder,
+    'aria-invalid': shown !== null,
+    'aria-describedby': shown === null ? undefined : errorId,
+  }
+  const change = (value: string): void => {
+    setText(value)
+    setEmptyError(false)
+    onEdit()
+  }
+
+  const submit = (e: FormEvent): void => {
+    e.preventDefault()
+    if (busy) return
+    const value = text.trim()
+    if (value === '') {
+      setEmptyError(true)
+      ;(singleLine ? input : area).current?.focus()
+      return
+    }
+    setEmptyError(false)
+    onSubmit(value)
   }
 
   return (
-    <div className="collab-field">
+    <form className="collab-field" onSubmit={submit}>
       <label htmlFor={id}>{label}</label>
       {singleLine ? (
         <input
           {...field}
+          ref={input}
           type="text"
           autoComplete="off"
           autoCapitalize="characters"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => change(e.target.value)}
         />
       ) : (
-        <textarea {...field} rows={4} onChange={(e) => setText(e.target.value)} />
+        <textarea {...field} ref={area} rows={4} onChange={(e) => change(e.target.value)} />
       )}
       <p id={errorId} role="status" className="collab-message collab-message--field">
-        {error}
+        {shown}
       </p>
       {children}
-      <button
-        type="button"
-        className="btn btn--primary"
-        disabled={busy || text.trim() === ''}
-        onClick={() => onSubmit(text.trim())}
-      >
-        {action}
+      <button type="submit" className="btn btn--primary" aria-disabled={busy} aria-busy={busy}>
+        {busy ? busyAction : action}
       </button>
-    </div>
+      <span className="sr-only" aria-live="polite">
+        {busy ? busyAction : ''}
+      </span>
+    </form>
   )
 }
 
@@ -157,9 +245,10 @@ function PeerList({
   )
 }
 
-function Host({ session, room, peers, you, invite, setInvite }: HostProps): JSX.Element {
+function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [making, setMaking] = useState(false)
+  const [connecting, setConnecting] = useState(false)
   const [inviteError, setInviteError] = useState<string | null>(null)
   const [answerError, setAnswerError] = useState<string | null>(null)
 
@@ -231,24 +320,27 @@ function Host({ session, room, peers, you, invite, setInvite }: HostProps): JSX.
             key={invite}
             label="Reply code: paste what your guest sends back"
             action="Connect"
-            busy={busy}
+            busyAction="Connecting…"
+            busy={connecting}
             error={answerError}
-            onSubmit={(code) =>
-              run(session.acceptAnswer(code), () => setInvite(null), setAnswerError)
-            }
+            onEdit={() => setAnswerError(null)}
+            onSubmit={async (code) => {
+              setConnecting(true)
+              await run(session.acceptAnswer(code), () => setInvite(null), setAnswerError)
+              setConnecting(false)
+            }}
           />
         </>
       )}
-      <button
-        type="button"
-        className="btn"
-        onClick={() => {
+      <ConfirmButton
+        label="End session"
+        question="End the session for everyone?"
+        confirmLabel="End session"
+        onConfirm={() => {
           setInvite(null)
-          session.end()
+          onEnd()
         }}
-      >
-        End session
-      </button>
+      />
     </>
   )
 }
@@ -260,15 +352,19 @@ type HostProps = {
   you: number | null
   invite: string | null
   setInvite: (invite: string | null) => void
+  onEnd: () => void
 }
 
-/** A modal on document.body: Escape or Close closes it, Tab stays inside. */
+/** The Draw together modal: a shared `Dialog`, so Escape, the X button and the backdrop close it. */
 export function SessionDialog({
   onClose,
+  returnFocus,
   invite,
   setInvite,
 }: {
   onClose: () => void
+  /** The button that opened the dialog; focus goes back to it on close. */
+  returnFocus?: RefObject<HTMLElement | null>
   invite: string | null
   setInvite: (invite: string | null) => void
 }): JSX.Element {
@@ -277,38 +373,30 @@ export function SessionDialog({
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const roomState = useSyncExternalStore(room.subscribe, room.getSnapshot)
   const titleId = useId()
-  const dialog = useRef<HTMLDivElement>(null)
-  const closeButton = useRef<HTMLButtonElement>(null)
   const [joinError, setJoinError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const content = useRef<HTMLDivElement>(null)
+  const startButton = useRef<HTMLButtonElement>(null)
+  const ended = useRef(false)
+
+  /**
+   * Ends the session. The confirm button unmounts at once, so focus first moves to the content
+   * wrapper, which stays mounted in every phase. Once the idle state renders, the effect below
+   * moves focus on to `Start sharing`.
+   */
+  const end = (): void => {
+    ended.current = true
+    content.current?.focus()
+    session.end()
+  }
 
   useEffect(() => {
-    closeButton.current?.focus()
-    const { overflow } = document.body.style
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = overflow
+    if (!ended.current) return
+    if (state.phase === 'idle') {
+      ended.current = false
+      startButton.current?.focus()
     }
-  }, [])
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        onClose()
-        return
-      }
-      const root = dialog.current
-      if (e.key !== 'Tab' || !root) return
-      const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)]
-      const edge = e.shiftKey ? items[0] : items.at(-1)
-      if (document.activeElement === edge || !root.contains(document.activeElement)) {
-        e.preventDefault()
-        ;(e.shiftKey ? items.at(-1) : items[0])?.focus()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [state.phase])
 
   // A short room code goes through the server; a long pd1. invite code is joined by hand.
   const join = async (code: string): Promise<void> => {
@@ -328,103 +416,95 @@ export function SessionDialog({
   const message = state.phase === 'waiting' ? null : state.message
   const shared = state.phase === 'hosting' || state.phase === 'joined'
 
-  return createPortal(
-    <div className="collab-backdrop" role="presentation">
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="collab-dialog"
-      >
-        <header className="collab-dialog__header">
-          <h2 id={titleId}>Draw together</h2>
-          <button ref={closeButton} type="button" className="btn" onClick={onClose}>
-            Close
-          </button>
-        </header>
-        <div className="collab-dialog__body">
-          <p role="status" className="collab-message">
-            {message}
-          </p>
-          {shared && <p className="collab-lock">{LOCK_LINE}</p>}
-          {roomState.phase === 'joining' && (
-            <>
-              <p role="status">
-                Joining room {formatRoomCode(roomState.code)}. Waiting for the host to let you in…
-              </p>
-              <button type="button" className="btn" onClick={() => room.cancel()}>
-                Cancel
+  return (
+    <Dialog title="Draw together" onClose={onClose} returnFocus={returnFocus}>
+      <div ref={content} tabIndex={-1} className="collab-dialog__content">
+        <p role="status" className="collab-message">
+          {message}
+        </p>
+        {shared && <p className="collab-lock">{LOCK_LINE}</p>}
+        {roomState.phase === 'joining' && (
+          <>
+            <p role="status">
+              Joining room {formatRoomCode(roomState.code)}. Waiting for the host to let you in…
+            </p>
+            <button type="button" className="btn" onClick={() => room.cancel()}>
+              Cancel
+            </button>
+          </>
+        )}
+        {state.phase === 'idle' && roomState.phase !== 'joining' && (
+          <>
+            <section aria-labelledby={`${titleId}-host`}>
+              <h3 id={`${titleId}-host`}>Share your drawing</h3>
+              <p>Up to {LIMITS.maxPeers} people, you included.</p>
+              <button ref={startButton} type="button" className="btn btn--primary" onClick={start}>
+                Start sharing
               </button>
-            </>
-          )}
-          {state.phase === 'idle' && roomState.phase !== 'joining' && (
-            <>
-              <section aria-labelledby={`${titleId}-host`}>
-                <h3 id={`${titleId}-host`}>Share your drawing</h3>
-                <p>Up to {LIMITS.maxPeers} people, you included.</p>
-                <button type="button" className="btn btn--primary" onClick={start}>
-                  Start sharing
-                </button>
-              </section>
-              <section aria-labelledby={`${titleId}-join`}>
-                <h3 id={`${titleId}-join`}>Join a drawing</h3>
-                <PasteBox
-                  label="Room code from the host"
-                  action="Join"
-                  busy={busy}
-                  error={joinError}
-                  onSubmit={join}
-                  singleLine
-                >
-                  <p className="collab-hint">A long invite code works here too.</p>
-                  <p className="collab-warning">{JOIN_WARNING}</p>
-                </PasteBox>
-              </section>
-            </>
-          )}
-          {state.phase === 'waiting' && roomState.phase === 'connecting' && (
-            <>
-              <p role="status">Connecting to the host…</p>
-              <button type="button" className="btn" onClick={() => room.cancel()}>
-                Cancel
-              </button>
-            </>
-          )}
-          {state.phase === 'waiting' && roomState.phase !== 'connecting' && (
-            <>
-              {state.answerCode === null ? (
-                <p>Making your reply code…</p>
-              ) : (
-                <CodeBox label="Reply code: send it to the host" value={state.answerCode} />
-              )}
-              <p role="status">Waiting for the host to paste your reply code…</p>
-              <button type="button" className="btn" onClick={() => session.cancel()}>
-                Cancel
-              </button>
-            </>
-          )}
-          {state.phase === 'hosting' && (
-            <Host
-              session={session}
-              room={roomState}
-              peers={state.peers}
-              you={state.you}
-              invite={invite}
-              setInvite={setInvite}
+            </section>
+            <section aria-labelledby={`${titleId}-join`}>
+              <h3 id={`${titleId}-join`}>Join a drawing</h3>
+              <PasteBox
+                label="Room code from the host"
+                action="Join"
+                busyAction="Joining…"
+                busy={busy}
+                error={joinError}
+                onSubmit={join}
+                onEdit={() => setJoinError(null)}
+                placeholder="e.g. K7Q-4PX…"
+                singleLine
+              >
+                <p className="collab-hint">A long invite code works here too.</p>
+                <p className="collab-warning">{JOIN_WARNING}</p>
+              </PasteBox>
+            </section>
+          </>
+        )}
+        {state.phase === 'waiting' && roomState.phase === 'connecting' && (
+          <>
+            <p role="status">Connecting to the host…</p>
+            <button type="button" className="btn" onClick={() => room.cancel()}>
+              Cancel
+            </button>
+          </>
+        )}
+        {state.phase === 'waiting' && roomState.phase !== 'connecting' && (
+          <>
+            {state.answerCode === null ? (
+              <p>Making your reply code…</p>
+            ) : (
+              <CodeBox label="Reply code: send it to the host" value={state.answerCode} />
+            )}
+            <p role="status">Waiting for the host to paste your reply code…</p>
+            <button type="button" className="btn" onClick={() => session.cancel()}>
+              Cancel
+            </button>
+          </>
+        )}
+        {state.phase === 'hosting' && (
+          <Host
+            session={session}
+            room={roomState}
+            peers={state.peers}
+            you={state.you}
+            invite={invite}
+            setInvite={setInvite}
+            onEnd={end}
+          />
+        )}
+        {state.phase === 'joined' && (
+          <>
+            <PeerList peers={state.peers} you={state.you} />
+            <ConfirmButton
+              label="Leave session"
+              question="Leave this session?"
+              confirmLabel="Leave"
+              onConfirm={end}
             />
-          )}
-          {state.phase === 'joined' && (
-            <>
-              <PeerList peers={state.peers} you={state.you} />
-              <button type="button" className="btn" onClick={() => session.end()}>
-                Leave session
-              </button>
-            </>
-          )}
-        </div>
+          </>
+        )}
       </div>
-    </div>,
-    document.body,
+    </Dialog>
   )
 }

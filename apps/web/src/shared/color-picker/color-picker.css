@@ -27,11 +27,6 @@
   user-select: none;
 }
 
-.color-picker__square:focus-visible {
-  outline: 2px solid var(--color-ring);
-  outline-offset: 2px;
-}
-
 .color-picker__marker {
   position: absolute;
   width: 14px;
@@ -54,11 +49,6 @@
   cursor: pointer;
   touch-action: none;
   appearance: none;
-}
-
-.color-picker__hue:focus-visible {
-  outline: 2px solid var(--color-ring);
-  outline-offset: 2px;
 }
 
 .color-picker__hue::-webkit-slider-runnable-track {

@@ -43,7 +43,7 @@ afterEach(() => {
 
 const PREVIEWS_KEY = 'dotto.frame-previews'
 
-const previewsButton = (): HTMLElement => screen.getByRole('button', { name: 'Previews' })
+const previewsButton = (): HTMLElement => screen.getByRole('button', { name: 'Frame previews' })
 
 const cellCanvases = (): (HTMLCanvasElement | null)[] =>
   screen.getAllByRole('button', { name: /^Frame \d+$/ }).map((cell) => cell.querySelector('canvas'))
@@ -120,7 +120,7 @@ describe('Timeline', () => {
     expect(service.getSnapshot().activeFrame).toBe(1)
     act(() => vi.advanceTimersByTime(rate * 2))
     expect(service.getSnapshot().activeFrame).toBe(0)
-    click('Play')
+    click('Pause')
     act(() => vi.advanceTimersByTime(rate * 3))
     expect(service.getSnapshot().activeFrame).toBe(0)
     click('Play')
@@ -128,7 +128,7 @@ describe('Timeline', () => {
     const at = service.getSnapshot().activeFrame
     act(() => vi.advanceTimersByTime(rate * 3))
     expect(service.getSnapshot().activeFrame).toBe(at)
-    expect(screen.getByRole('button', { name: 'Play' }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
   })
 
   it('commits fps on blur only and keeps focus while typing', () => {
@@ -244,11 +244,38 @@ describe('Timeline', () => {
       service.addFrame()
     })
     click('Play')
-    expect(screen.getByRole('button', { name: 'Play' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
     act(() => {
       service.undo()
     })
-    expect(screen.getByRole('button', { name: 'Play' }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy()
+  })
+
+  it('labels the Play button Pause while playing, with no aria-pressed', () => {
+    vi.useFakeTimers()
+    setup(1)
+    const play = screen.getByRole('button', { name: 'Play' })
+    expect(play.hasAttribute('aria-pressed')).toBe(false)
+    click('Play')
+    const pause = screen.getByRole('button', { name: 'Pause' })
+    expect(pause.hasAttribute('aria-pressed')).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull()
+    act(() => pause.focus())
+    expect(screen.getByRole('tooltip').textContent).toBe('Pause')
+  })
+
+  it('names the previews toggle Frame previews in label and tooltip', () => {
+    setup(0)
+    act(() => previewsButton().focus())
+    expect(screen.getByRole('tooltip').textContent).toBe('Frame previews')
+  })
+
+  it('gives the FPS input a name, numeric keyboard and no autocomplete', () => {
+    setup(0)
+    const input = screen.getByLabelText('FPS')
+    expect(input.getAttribute('name')).toBe('fps')
+    expect(input.getAttribute('inputmode')).toBe('numeric')
+    expect(input.getAttribute('autocomplete')).toBe('off')
   })
 
   it('exposes the prev/next keys and shows them in the tooltip', () => {
@@ -296,26 +323,26 @@ describe('Timeline', () => {
 
   it('toggles previews and plain numbers, keeping the cell labels', () => {
     setup(1)
-    click('Previews')
+    click('Frame previews')
     expect(previewsButton().getAttribute('aria-pressed')).toBe('false')
     expect(cellCanvases()).toEqual([null, null])
     expect(screen.getByRole('button', { name: 'Frame 1' }).textContent).toBe('1')
     expect(screen.getByRole('button', { name: 'Frame 2' }).getAttribute('aria-current')).toBe(
       'true',
     )
-    click('Previews')
+    click('Frame previews')
     expect(previewsButton().getAttribute('aria-pressed')).toBe('true')
     expect(cellCanvases().every((canvas) => canvas !== null)).toBe(true)
   })
 
   it('stores the previews choice and reads it back', () => {
     const service = setup(0)
-    click('Previews')
+    click('Frame previews')
     expect(localStorage.getItem(PREVIEWS_KEY)).toBe('off')
     service.unmount()
     setup(0)
     expect(previewsButton().getAttribute('aria-pressed')).toBe('false')
-    click('Previews')
+    click('Frame previews')
     expect(localStorage.getItem(PREVIEWS_KEY)).toBe('on')
   })
 
@@ -327,7 +354,7 @@ describe('Timeline', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
     setup(0)
     expect(previewsButton().getAttribute('aria-pressed')).toBe('true')
-    click('Previews')
+    click('Frame previews')
     expect(previewsButton().getAttribute('aria-pressed')).toBe('false')
   })
 
@@ -366,15 +393,89 @@ describe('Timeline', () => {
     expect(put).toHaveBeenCalledTimes(2)
   })
 
-  it('disables frame controls with a lock tooltip during a shared session', () => {
+  it('locks frame controls with a lock tooltip during a shared session', () => {
     vi.useFakeTimers()
     const service = setup(1)
     act(() => service.setSessionLock(true))
     const locked = screen.getByRole('button', { name: 'Add frame' })
-    expect(locked.hasAttribute('disabled')).toBe(true)
+    expect(locked.hasAttribute('disabled')).toBe(false)
+    expect(locked.getAttribute('aria-disabled')).toBe('true')
     fireEvent.pointerEnter(locked, { pointerType: 'mouse' })
     act(() => vi.advanceTimersByTime(400))
+    expect(screen.getAllByRole('tooltip').map((t) => t.textContent)).toEqual([
+      'Locked during a shared session',
+    ])
+    expect(screen.getByRole('button', { name: 'Onion skin' }).hasAttribute('aria-disabled')).toBe(
+      false,
+    )
+  })
+
+  it('ignores locked frame controls and tells why on keyboard focus', () => {
+    const service = setup(1)
+    act(() => service.setSessionLock(true))
+    for (const name of [
+      'Add frame',
+      'Duplicate frame',
+      'Delete frame',
+      'Move frame left',
+      'Move frame right',
+    ]) {
+      expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(screen.getByRole('button', { name }))
+    }
+    expect(screen.getAllByRole('button', { name: /^Frame \d/ })).toHaveLength(2)
+    expect(service.getSnapshot().activeFrame).toBe(1)
+    const add = screen.getByRole('button', { name: 'Add frame' })
+    act(() => add.focus())
     expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
-    expect(screen.getByRole('button', { name: 'Onion skin' }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('picks the lock over the first-frame reason for Move frame left', () => {
+    const service = setup(1)
+    act(() => service.setActiveFrame(0))
+    expect(disabled('Move frame left')).toBe(true)
+    act(() => service.setSessionLock(true))
+    expect(disabled('Move frame left')).toBe(false)
+    act(() => service.setSessionLock(false))
+    expect(disabled('Move frame left')).toBe(true)
+  })
+
+  it('makes the FPS input read-only while locked and tells why on keyboard focus', () => {
+    const service = setup(0)
+    const before = service.getSnapshot().document.fps
+    act(() => service.setSessionLock(true))
+    const fps = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'FPS' })
+    expect(fps.hasAttribute('disabled')).toBe(false)
+    expect(fps.readOnly).toBe(true)
+    expect(fps.getAttribute('aria-disabled')).toBe('true')
+    act(() => fps.focus())
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
+    fireEvent.change(fps, { target: { value: '24' } })
+    fireEvent.keyDown(fps, { key: 'Enter' })
+    fireEvent.blur(fps)
+    expect(service.getSnapshot().document.fps).toBe(before)
+    expect(fps.value).toBe(String(before))
+  })
+
+  it('drops an fps draft typed before the lock, so blur does not commit it', () => {
+    const service = setup(0)
+    const before = service.getSnapshot().document.fps
+    const fps = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'FPS' })
+    act(() => fps.focus())
+    fireEvent.change(fps, { target: { value: '24' } })
+    act(() => service.setSessionLock(true))
+    expect(document.activeElement).toBe(fps)
+    expect(fps.value).toBe(String(before))
+    fireEvent.blur(fps)
+    expect(service.getSnapshot().document.fps).toBe(before)
+    expect(screen.getByRole('status').textContent).toBe('')
+    act(() => service.setSessionLock(false))
+    expect(fps.value).toBe(String(before))
+  })
+
+  it('shows only the frame tooltip while unlocked', () => {
+    setup(1)
+    act(() => screen.getByRole('button', { name: 'Add frame' }).focus())
+    expect(screen.getAllByRole('tooltip').map((t) => t.textContent)).toEqual(['Add frame'])
   })
 })

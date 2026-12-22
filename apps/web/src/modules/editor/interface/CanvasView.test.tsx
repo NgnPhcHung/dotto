@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'vitest-canvas-mock'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEditorService } from '../application/editor.service.ts'
 import type { Point } from '../domain/geometry.ts'
@@ -753,5 +753,104 @@ describe('CanvasView', () => {
       hoverAt(canvas, 'touch')
       expect(outline(canvas)?.hidden).toBe(true)
     })
+  })
+})
+
+describe('CanvasView zoom controls', () => {
+  const zooms = (onZoom: ReturnType<typeof vi.fn>) => onZoom.mock.calls.map(([zoom]) => zoom)
+  const press = (key: string, init: KeyboardEventInit = {}, target: Element | Window = window) =>
+    fireEvent.keyDown(target, { key, ...init })
+
+  it('groups the three buttons under the name Zoom', () => {
+    setup()
+    const group = screen.getByRole('group', { name: 'Zoom' })
+    expect(group.querySelectorAll('button')).toHaveLength(3)
+  })
+
+  it('zoom in and zoom out buttons move one wheel step', () => {
+    const onZoom = vi.fn()
+    setup(onZoom)
+    onZoom.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+    expect(zooms(onZoom)).toEqual([10, 7])
+  })
+
+  it('reset zoom returns to the fitted view', () => {
+    const onZoom = vi.fn()
+    setup(onZoom)
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    onZoom.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }))
+    expect(zooms(onZoom)).toEqual([8])
+  })
+
+  it('a wheel over the zoom group zooms the canvas and is default-prevented', () => {
+    const onZoom = vi.fn()
+    setup(onZoom)
+    onZoom.mockClear()
+    const button = screen.getByRole('button', { name: 'Zoom in' })
+    const event = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      deltaY: -100,
+      ctrlKey: true,
+    })
+    button.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(zooms(onZoom)).toEqual([10])
+  })
+
+  it('+ and = zoom in, - zooms out, 0 resets', () => {
+    const onZoom = vi.fn()
+    setup(onZoom)
+    onZoom.mockClear()
+    press('+')
+    press('=')
+    press('-')
+    press('0')
+    press('+', { shiftKey: true })
+    expect(zooms(onZoom)).toEqual([10, 13, 10, 8, 10])
+  })
+
+  it('ignores keys while typing, in a modal, or with Ctrl, Cmd or Alt held', () => {
+    const onZoom = vi.fn()
+    setup(onZoom)
+    onZoom.mockClear()
+    const input = document.body.appendChild(document.createElement('input'))
+    press('+', {}, input)
+    input.remove()
+    press('+', { ctrlKey: true })
+    press('+', { metaKey: true })
+    press('+', { altKey: true })
+    const modal = document.body.appendChild(document.createElement('div'))
+    modal.setAttribute('aria-modal', 'true')
+    press('+')
+    modal.remove()
+    expect(zooms(onZoom)).toEqual([])
+  })
+
+  it('does nothing at the zoom limits', () => {
+    const onZoom = vi.fn()
+    setup(onZoom)
+    for (let i = 0; i < 80; i++) press('+')
+    onZoom.mockClear()
+    press('+')
+    expect(zooms(onZoom)).toEqual([])
+    for (let i = 0; i < 80; i++) press('-')
+    onZoom.mockClear()
+    press('-')
+    expect(zooms(onZoom)).toEqual([])
+  })
+
+  it('a click on a button does not draw', () => {
+    const { service } = setup()
+    const beginStroke = vi.spyOn(service, 'beginStroke')
+    const button = screen.getByRole('button', { name: 'Zoom in' })
+    fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientX: 28, clientY: 20 })
+    fireEvent.pointerUp(button, { button: 0, pointerId: 1, clientX: 28, clientY: 20 })
+    fireEvent.click(button)
+    expect(beginStroke).not.toHaveBeenCalled()
+    expect(service.getSnapshot().canUndo).toBe(false)
   })
 })

@@ -1,6 +1,5 @@
 import { LIMITS } from '@dotto/contract'
 import { type JSX, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { focusOrMenuButton } from '../../../shared/app-menu.ts'
 import type { CollabState } from '../application/collab-session.ts'
 import type { RoomState } from '../application/room-controller.ts'
 import { useCollabSession, useRoomController } from './CollabContext.tsx'
@@ -25,23 +24,20 @@ export function SessionButton(): JSX.Element {
   )
   const phase = useSyncExternalStore(session.subscribe, () => session.getSnapshot().phase)
   const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
   // Kept here so closing the dialog does not lose the open invite.
   const [invite, setInvite] = useState<string | null>(null)
 
   useEffect(() => {
     if (phase !== 'hosting') setInvite(null)
   }, [phase])
-  const button = useRef<HTMLButtonElement>(null)
 
-  const close = (): void => {
-    setOpen(false)
-    focusOrMenuButton(button.current)
-  }
+  const close = (): void => setOpen(false)
 
   return (
     <>
       <button
-        ref={button}
+        ref={trigger}
         type="button"
         className="btn collab-session-button"
         aria-haspopup="dialog"
@@ -50,7 +46,14 @@ export function SessionButton(): JSX.Element {
       >
         {label}
       </button>
-      {open && <SessionDialog onClose={close} invite={invite} setInvite={setInvite} />}
+      {open && (
+        <SessionDialog
+          onClose={close}
+          returnFocus={trigger}
+          invite={invite}
+          setInvite={setInvite}
+        />
+      )}
     </>
   )
 }

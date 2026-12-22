@@ -29,7 +29,7 @@
  */
 .layers__row {
   display: flex;
-  padding-inline: 6px;
+  padding-inline: var(--space-1);
   align-items: center;
   gap: var(--space-1);
   height: 40px;
@@ -43,8 +43,8 @@
 
 .layers__btn {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: var(--size-control);
+  height: var(--size-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -54,12 +54,7 @@
   color: var(--color-text);
 }
 
-.layers__btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.layers__btn:hover:not(:disabled) {
+.layers__btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--color-surface-2);
 }
 
@@ -71,7 +66,7 @@
 .layers__input {
   flex: 1;
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--size-control);
   padding: 0 var(--space-2);
   border: none;
   background: transparent;
@@ -95,16 +90,16 @@
 
 @media (max-width: 820px) {
   .layers__btn {
-    width: 44px;
-    height: 44px;
+    width: var(--size-touch);
+    height: var(--size-touch);
   }
 
   .layers__row {
-    height: 44px;
+    height: var(--size-touch);
   }
 
   .layers__name,
   .layers__input {
-    min-height: 44px;
+    min-height: var(--size-touch);
   }
 }

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { stubDialog } from '../dialog/test-dialog.ts'
 import { Tooltip } from './Tooltip.tsx'
 
 const rect = (top: number, left: number, width: number, height: number): DOMRect =>
@@ -32,6 +33,14 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
+
+const DialogWithTooltip = () => (
+  <dialog data-testid="dialog">
+    <Tooltip content="Close" shortcut="Esc">
+      <button type="button">x</button>
+    </Tooltip>
+  </dialog>
+)
 
 describe('Tooltip', () => {
   it('shows after 400 ms of mouse hover, not before', () => {
@@ -221,6 +230,43 @@ describe('Tooltip', () => {
     expect(screen.getByRole('button', { name: 'b' }).getAttribute('aria-keyshortcuts')).toBe('B')
   })
 
+  it('maps the plus key to Plus in aria-keyshortcuts and keeps the kbd text', () => {
+    render(
+      <>
+        <Tooltip content="Zoom in" shortcut="+">
+          <button type="button">in</button>
+        </Tooltip>
+        <Tooltip content="Zoom in" shortcut="Ctrl++">
+          <button type="button">ctrl</button>
+        </Tooltip>
+      </>,
+    )
+    const bare = screen.getByRole('button', { name: 'in' })
+    expect(bare.getAttribute('aria-keyshortcuts')).toBe('Plus')
+    act(() => bare.focus())
+    expect(screen.getByRole('tooltip').querySelector('kbd')?.textContent).toBe('+')
+    act(() => bare.blur())
+
+    const ctrl = screen.getByRole('button', { name: 'ctrl' })
+    expect(ctrl.getAttribute('aria-keyshortcuts')).toBe('Control+Plus Meta+Plus')
+    act(() => ctrl.focus())
+    expect(screen.getByRole('tooltip').querySelector('kbd')?.textContent).toBe('Ctrl++')
+  })
+
+  it.each(['[', ']', ',', 'Esc', '-'])(
+    'leaves the %s shortcut unchanged in aria-keyshortcuts',
+    (key) => {
+      render(
+        <Tooltip content="x" shortcut={key}>
+          <button type="button" aria-label={key}>
+            k
+          </button>
+        </Tooltip>,
+      )
+      expect(screen.getByRole('button', { name: key }).getAttribute('aria-keyshortcuts')).toBe(key)
+    },
+  )
+
   it('hides an open tooltip when the child becomes disabled', () => {
     const view = render(
       <Tooltip content="Undo">
@@ -391,6 +437,78 @@ describe('Tooltip', () => {
     expect(button.getAttribute('aria-describedby')).toBe('hint')
   })
 
+  it('does not add its id when the trigger already describes the text', () => {
+    render(
+      <Tooltip content="Locked" triggerDescribed>
+        <button type="button" aria-describedby="reason">
+          u
+        </button>
+      </Tooltip>,
+    )
+    const button = screen.getByRole('button')
+    act(() => button.focus())
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked')
+    expect(button.getAttribute('aria-describedby')).toBe('reason')
+  })
+
+  it.each([
+    ['empty', ''],
+    ['null', null],
+  ])('renders only the child for %s content', (_, content) => {
+    const onFocus = vi.fn()
+    render(
+      <Tooltip content={content} shortcut="Ctrl+Z">
+        <button type="button" onFocus={onFocus}>
+          u
+        </button>
+      </Tooltip>,
+    )
+    const button = screen.getByRole('button')
+    hover(button)
+    act(() => vi.advanceTimersByTime(400))
+    act(() => button.focus())
+    expect(queryTooltip()).toBeNull()
+    expect(onFocus).toHaveBeenCalledOnce()
+    expect(button.hasAttribute('aria-describedby')).toBe(false)
+    expect(button.hasAttribute('aria-keyshortcuts')).toBe(false)
+  })
+
+  it('keeps the trigger and its focus when content turns empty and back', () => {
+    const ref = createRef<HTMLButtonElement>()
+    const view = render(
+      <Tooltip content="Undo">
+        <button type="button" ref={ref}>
+          u
+        </button>
+      </Tooltip>,
+    )
+    const button = screen.getByRole('button')
+    act(() => button.focus())
+    expect(queryTooltip()).not.toBeNull()
+    view.rerender(
+      <Tooltip content={null}>
+        <button type="button" ref={ref}>
+          u
+        </button>
+      </Tooltip>,
+    )
+    expect(queryTooltip()).toBeNull()
+    expect(screen.getByRole('button')).toBe(button)
+    expect(document.activeElement).toBe(button)
+    expect(ref.current).toBe(button)
+    view.rerender(
+      <Tooltip content="Undo">
+        <button type="button" ref={ref}>
+          u
+        </button>
+      </Tooltip>,
+    )
+    expect(queryTooltip()).toBeNull()
+    expect(screen.getByRole('button')).toBe(button)
+    expect(document.activeElement).toBe(button)
+    expect(ref.current).toBe(button)
+  })
+
   it('keeps the child onPointerLeave and onPointerDown working', () => {
     const onPointerLeave = vi.fn()
     const onPointerDown = vi.fn()
@@ -470,5 +588,77 @@ describe('Tooltip', () => {
     )
     expect(view.container.firstElementChild).toBe(screen.getByRole('button'))
     expect(view.container.childElementCount).toBe(1)
+  })
+
+  describe('inside a modal dialog', () => {
+    let restoreDialog: () => void
+
+    beforeEach(() => {
+      restoreDialog = stubDialog()
+    })
+
+    afterEach(() => {
+      restoreDialog()
+    })
+
+    it('portals the tooltip into the open dialog', () => {
+      render(<DialogWithTooltip />)
+      const dialog = screen.getByTestId('dialog') as HTMLDialogElement
+      dialog.showModal()
+      act(() => screen.getByRole('button', { hidden: true }).focus())
+      const tooltip = screen.getByRole('tooltip', { hidden: true })
+      expect(tooltip.parentElement).toBe(dialog)
+    })
+
+    it('uses document.body when the dialog is not open', () => {
+      render(<DialogWithTooltip />)
+      hover(screen.getByRole('button', { hidden: true }))
+      act(() => vi.advanceTimersByTime(400))
+      expect(screen.getByRole('tooltip', { hidden: true }).parentElement).toBe(document.body)
+    })
+
+    it('recomputes the host on every show', () => {
+      render(<DialogWithTooltip />)
+      const dialog = screen.getByTestId('dialog') as HTMLDialogElement
+      const button = screen.getByRole('button', { hidden: true })
+      dialog.showModal()
+      hover(button)
+      act(() => vi.advanceTimersByTime(400))
+      expect(screen.getByRole('tooltip', { hidden: true }).parentElement).toBe(dialog)
+      fireEvent.pointerLeave(button, { pointerType: 'mouse' })
+      expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
+      dialog.removeAttribute('open')
+      hover(button)
+      act(() => vi.advanceTimersByTime(400))
+      expect(screen.getByRole('tooltip', { hidden: true }).parentElement).toBe(document.body)
+    })
+
+    it('hides on Escape and shows one tooltip at a time in a dialog', () => {
+      render(
+        <dialog data-testid="dialog">
+          <Tooltip content="A">
+            <button type="button">a</button>
+          </Tooltip>
+          <Tooltip content="B">
+            <button type="button">b</button>
+          </Tooltip>
+        </dialog>,
+      )
+      ;(screen.getByTestId('dialog') as HTMLDialogElement).showModal()
+      act(() => screen.getByRole('button', { name: 'a', hidden: true }).focus())
+      act(() => screen.getByRole('button', { name: 'b', hidden: true }).focus())
+      expect(screen.getAllByRole('tooltip', { hidden: true })).toHaveLength(1)
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull()
+    })
+
+    it('removes the tooltip when the dialog unmounts', () => {
+      const view = render(<DialogWithTooltip />)
+      ;(screen.getByTestId('dialog') as HTMLDialogElement).showModal()
+      act(() => screen.getByRole('button', { hidden: true }).focus())
+      expect(screen.queryByRole('tooltip', { hidden: true })).not.toBeNull()
+      view.unmount()
+      expect(document.querySelector('[role="tooltip"]')).toBeNull()
+    })
   })
 })

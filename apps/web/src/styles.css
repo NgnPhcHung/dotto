@@ -40,11 +40,14 @@
   --color-accent-hover: #d4f5b4;
   --color-on-accent: #0f1f10;
   --color-danger: #ff7a7a;
+  --color-danger-hover: #ff9a9a;
   --color-warning: #f2b84b;
   --color-warning-tint: rgb(242 184 75 / 0.12);
   --color-success: #86d993;
   --color-ring: #c6f19d;
   --color-canvas-backdrop: #0d0d0f;
+  --color-swatch-edge: rgb(255 255 255 / 0.12);
+  --color-tooltip-bg: #0b0b0c;
   --shadow-pop: 0 12px 32px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.06);
 
   --font-sans:
@@ -64,6 +67,10 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-16: 64px;
 
   --radius-sm: 2px;
   --radius-md: 4px;
@@ -73,9 +80,14 @@
   --size-rail: 48px;
   --size-panel: 280px;
   --size-status: 28px;
+  --size-control-sm: 28px;
+  --size-control: 32px;
+  --size-control-lg: 36px;
+  --size-touch: 44px;
   --border-width: 1px;
   --bento-gap: var(--space-2);
   --transition-color: color 150ms, background-color 150ms, border-color 150ms;
+  --transition-field: var(--transition-color), box-shadow 150ms;
   --transform-press: translateY(1px);
 }
 
@@ -90,6 +102,19 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+}
+
+/* Hidden from sight, still read by screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 body {
@@ -107,17 +132,45 @@ select {
   transition: var(--transition-color);
 }
 
+input,
+select,
+textarea {
+  transition: var(--transition-field);
+}
+
+/** Buttons have their own press state, so the default tap flash is redundant. */
+button,
+a,
+input,
+select {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 button:enabled {
   cursor: pointer;
 }
 
-button:enabled:active {
+button:disabled,
+button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+button[aria-busy="true"],
+.btn[aria-busy="true"] {
+  opacity: 1;
+  cursor: progress;
+}
+
+button:enabled:active:not([aria-disabled="true"], [aria-busy="true"]) {
   transform: var(--transform-press);
 }
 
 select,
-input:not([type="range"], [type="checkbox"]) {
-  height: 32px;
+input:not([type="range"], [type="checkbox"], [type="radio"]) {
+  height: var(--size-control);
+  padding: 0 var(--space-2);
   border: var(--border-width) solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background: var(--color-bg);
@@ -139,9 +192,61 @@ input[type="number"] {
   outline-offset: 2px;
 }
 
+/**
+ * Text fields show an input state instead of the ring: the 1px border plus a 1px inset shadow
+ * reads as a 2px edge without shifting layout. The transparent outline is invisible normally but
+ * is repainted in a system color in forced-colors mode, where borders and shadows are overridden.
+ * Color, file, range, checkbox, radio and button inputs keep the ring.
+ */
+:is(
+  select,
+  textarea,
+  input:not(
+    [type="range"],
+    [type="checkbox"],
+    [type="radio"],
+    [type="color"],
+    [type="file"],
+    [type="button"],
+    [type="submit"],
+    [type="reset"],
+    [type="image"]
+  )
+):focus {
+  outline: 2px solid transparent;
+  border-color: var(--color-ring);
+  box-shadow: inset 0 0 0 1px var(--color-ring);
+
+  &[aria-invalid="true"] {
+    border-color: var(--color-danger);
+    box-shadow: inset 0 0 0 1px var(--color-danger);
+  }
+}
+
+/**
+ * A locked text field (readOnly with aria-disabled, see LockTip) looks like a locked button.
+ * On any focus it drops the input state, and keyboard focus shows the ring. The attribute is
+ * doubled to reach (0,3,1): that ties the invalid variant of the input state, and this rule
+ * wins by coming later.
+ */
+:is(input, select, textarea)[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+:is(input, select, textarea)[aria-disabled="true"][aria-disabled="true"]:focus {
+  border-color: var(--color-border-strong);
+  box-shadow: none;
+}
+
+:is(input, select, textarea)[aria-disabled="true"]:focus-visible {
+  outline: 2px solid var(--color-ring);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --transition-color: none;
+    --transition-field: none;
     --transform-press: none;
   }
 }
@@ -152,8 +257,8 @@ input[type="number"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 32px;
+  gap: var(--space-2);
+  height: var(--size-control);
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--radius-md);
@@ -169,12 +274,7 @@ input[type="number"] {
   height: 16px;
 }
 
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   background: var(--color-surface-2);
 }
 
@@ -183,8 +283,21 @@ input[type="number"] {
   color: var(--color-on-accent);
 }
 
-.btn--primary:hover:not(:disabled) {
+.btn--primary:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   background: var(--color-accent-hover);
+}
+
+.btn--danger {
+  background: var(--color-danger);
+  color: var(--color-bg);
+}
+
+.btn--danger:focus-visible {
+  outline-color: var(--color-danger);
+}
+
+.btn--danger:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+  background: var(--color-danger-hover);
 }
 
 /* -- App shell -- */
@@ -208,13 +321,16 @@ input[type="number"] {
     "status status status status";
   gap: var(--bento-gap);
   height: 100dvh;
-  padding: var(--bento-gap);
+  padding: max(var(--bento-gap), env(safe-area-inset-top))
+    max(var(--bento-gap), env(safe-area-inset-right))
+    max(var(--bento-gap), env(safe-area-inset-bottom))
+    max(var(--bento-gap), env(safe-area-inset-left));
   overflow: hidden;
 }
 
 /** The empty banner row still gets a gap above the toolbar, so that gap stands in for the top padding. */
 .app:not(:has(> .app__banner)) {
-  padding-top: 0;
+  padding-top: env(safe-area-inset-top);
 }
 
 .app__banner,
@@ -252,11 +368,16 @@ input[type="number"] {
   padding: var(--space-1) var(--space-3);
 }
 
-.app__toolbar .btn:not(.btn--primary) {
+.app__toolbar .btn:not(.btn--primary, .btn--danger) {
   background: var(--color-surface-2);
 }
 
-.app__toolbar .btn:not(.btn--primary):hover:not(:disabled) {
+.app__toolbar
+  .btn:not(.btn--primary, .btn--danger):hover:not(
+    :disabled,
+    [aria-disabled="true"],
+    [aria-busy="true"]
+  ) {
   background: var(--color-surface-3);
 }
 
@@ -374,7 +495,7 @@ input[type="number"] {
 
   .btn,
   .connect-ai__mode {
-    min-height: 44px;
+    min-height: var(--size-touch);
   }
 
   .app__end {
@@ -394,7 +515,7 @@ input[type="number"] {
    * here. A 12px row gap under 44px controls gives the 56px menu rows.
    */
   .app__toolbar {
-    --menu-row: calc(44px + var(--space-3));
+    --menu-row: calc(var(--size-touch) + var(--space-3));
     position: relative;
     row-gap: var(--space-3);
     padding-block: var(--space-2);
@@ -402,7 +523,7 @@ input[type="number"] {
 
   .app__menu-button {
     display: inline-flex;
-    width: 44px;
+    width: var(--size-touch);
     padding: 0;
   }
 
@@ -476,8 +597,8 @@ input[type="number"] {
   .app__tool-button {
     display: inline-flex;
     z-index: 1;
-    width: 44px;
-    height: 44px;
+    width: var(--size-touch);
+    height: var(--size-touch);
     margin: var(--space-2);
     padding: 0;
   }
@@ -488,9 +609,10 @@ input[type="number"] {
     grid-row: canvas-start / status-end;
     display: block;
     z-index: 4;
-    max-height: calc(100% - 44px - 3 * var(--space-2));
-    margin: calc(44px + 2 * var(--space-2)) var(--space-2) var(--space-2);
+    max-height: calc(100% - var(--size-touch) - 3 * var(--space-2));
+    margin: calc(var(--size-touch) + 2 * var(--space-2)) var(--space-2) var(--space-2);
     padding-inline: var(--space-1);
+    overscroll-behavior: contain;
   }
 
   /* Closed panels leave the grid; the open one is a sheet over the timeline and status bar. */
@@ -502,12 +624,14 @@ input[type="number"] {
   .app__colors--open,
   .app__panel--open {
     position: fixed;
-    inset: auto var(--bento-gap) var(--bento-gap);
+    inset: auto max(var(--bento-gap), env(safe-area-inset-right))
+      max(var(--bento-gap), env(safe-area-inset-bottom))
+      max(var(--bento-gap), env(safe-area-inset-left));
     z-index: 4;
     max-height: 60dvh;
     padding: var(--space-3);
-    padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .app__colors--open {
@@ -533,15 +657,15 @@ input[type="number"] {
   }
 
   .app__sheet-button {
-    width: 44px;
-    height: 44px;
+    width: var(--size-touch);
+    height: var(--size-touch);
     padding: 0;
   }
 
   .app__sheet-swatch {
     width: 24px;
     height: 24px;
-    border: var(--border-width) solid rgb(255 255 255 / 0.12);
+    border: var(--border-width) solid var(--color-swatch-edge);
     border-radius: var(--radius-sm);
   }
 

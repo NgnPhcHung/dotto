@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
+import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
 import { exportDocumentFile } from '../../document/document.public.ts'
 import { exportPngFile, exportSpriteSheetFile } from '../../export/export.public.ts'
 import { createEditorService } from '../application/editor.service.ts'
@@ -40,9 +41,17 @@ const setup = (width = 32, height = 32) => {
   return service
 }
 
+let restoreDialog: () => void
+
+beforeEach(() => {
+  restoreDialog = stubDialog()
+})
+
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  restoreDialog()
 })
 
 describe('Toolbar', () => {
@@ -113,6 +122,13 @@ describe('Toolbar', () => {
     const select = screen.getByLabelText('Scale')
     const values = [...select.querySelectorAll('option')].map((o) => o.value)
     expect(values).toEqual(['1', '2', '4', '8', '16'])
+    expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
+      '1×',
+      '2×',
+      '4×',
+      '8×',
+      '16×',
+    ])
   })
 
   it('disables scales over the PNG limit for a 2000 wide document', () => {
@@ -195,6 +211,16 @@ describe('Toolbar', () => {
     expect(document.activeElement).toBe(newButton)
   })
 
+  it('returns focus to New after Cancel when the click did not focus it', () => {
+    setup()
+    const newButton = screen.getByRole('button', { name: 'New' })
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.click(newButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(newButton)
+  })
+
   it('moves focus to the app menu button after Cancel when New cannot take focus', () => {
     const menuButton = document.createElement('button')
     menuButton.id = APP_MENU_BUTTON_ID
@@ -211,7 +237,7 @@ describe('Toolbar', () => {
   it('closes the dialog on Escape', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'New' }))
-    fireEvent.keyDown(screen.getByLabelText('Width'), { key: 'Escape' })
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -231,7 +257,7 @@ describe('Toolbar', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe('Could not create the file.'),
+      expect(screen.getByRole('alert').textContent).toBe('Could not create the file. Try again.'),
     )
   })
 
@@ -240,7 +266,9 @@ describe('Toolbar', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }))
     await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe('Could not create the file.'),
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Could not create the file. Try again, or try a smaller scale.',
+      ),
     )
   })
 
@@ -317,16 +345,31 @@ describe('Toolbar', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Sheet too big.'))
   })
 
-  it('disables New and Open with a lock tooltip during a shared session', () => {
+  it('locks New and Open with a lock tooltip during a shared session', () => {
     vi.useFakeTimers()
     const service = setup()
     act(() => service.setSessionLock(true))
     const locked = screen.getByRole('button', { name: 'New' })
-    expect(locked.hasAttribute('disabled')).toBe(true)
+    expect(locked.hasAttribute('disabled')).toBe(false)
+    expect(locked.getAttribute('aria-disabled')).toBe('true')
     fireEvent.pointerEnter(locked, { pointerType: 'mouse' })
     act(() => vi.advanceTimersByTime(400))
     expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
-    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Open' }).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('aria-disabled')).toBe(false)
+  })
+
+  it('ignores New and Open while locked and tells why on keyboard focus', () => {
+    const pick = vi.spyOn(HTMLInputElement.prototype, 'click')
+    const service = setup()
+    act(() => service.setSessionLock(true))
+    const newButton = screen.getByRole('button', { name: 'New' })
+    fireEvent.click(newButton)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    expect(pick).not.toHaveBeenCalled()
+    act(() => newButton.focus())
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
   })
 
   it('changes the brush size with [ and ] and clamps at 1 and 32', () => {

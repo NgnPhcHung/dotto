@@ -1,7 +1,6 @@
 .palette {
   --palette-radius-card: var(--radius-lg);
   --palette-radius-control: var(--radius-md);
-  --palette-swatch-edge: rgb(255 255 255 / 0.12);
 
   display: flex;
   flex-direction: column;
@@ -49,7 +48,7 @@
   height: 32px;
   border-radius: var(--palette-radius-control);
   background: var(--swatch);
-  box-shadow: inset 0 0 0 1px var(--palette-swatch-edge);
+  box-shadow: inset 0 0 0 1px var(--color-swatch-edge);
 }
 
 .palette__field {
@@ -59,10 +58,10 @@
   min-width: 0;
 }
 
-/** 64px = 7 chars x 7px + 2 x 6px padding + 2 x 1px border + 1px spare; never shrinks below `#RRGGBB`. */
+/** 68px = 7 chars x 6.5px + 2 x 8px padding + 2 x 1px border = 63.5px, rounded up; never shrinks below `#RRGGBB`. */
 .palette__field--hex {
-  flex: 1 1 64px;
-  min-width: 64px;
+  flex: 1 1 68px;
+  min-width: 68px;
 }
 
 .palette__field--alpha {
@@ -79,14 +78,12 @@
   width: 100%;
   min-width: 0;
   margin: 0;
-  padding: 0 var(--space-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-label);
 }
 
 /** Two classes beat the global `input:not(...)` rule; inputs step up from the card surface. */
 .palette .palette__input {
-  padding-inline: 6px;
   border-radius: var(--palette-radius-control);
   background: var(--color-surface-3);
 }
@@ -99,37 +96,6 @@
   margin: calc(-1 * var(--space-2)) 0 0;
   color: var(--color-danger);
   font-size: var(--font-size-min);
-}
-
-.palette__tabs {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg);
-}
-
-.palette__tab {
-  flex: 1;
-  height: 28px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-label);
-  font-weight: 500;
-}
-
-.palette__tab:hover {
-  color: var(--color-text);
-}
-
-.palette__tab[aria-selected="true"] {
-  background: var(--color-surface-3);
-  color: var(--color-text);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
 }
 
 .palette__tabpanel {
@@ -152,14 +118,18 @@
   flex: 1;
 }
 
-/** Buttons step up from the card surface; hover shows the stronger border. */
-.palette .btn {
+/** Buttons step up from the card surface; hover lifts to the stronger border tone. Danger keeps its own colors. */
+.palette .btn:not(.btn--danger) {
   border-radius: var(--palette-radius-control);
   background: var(--color-surface-3);
 }
 
-.palette .btn:hover:not(:disabled) {
-  border-color: var(--color-border-strong);
+.palette .btn:not(.btn--danger):hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--color-border-strong);
+}
+
+.palette .btn--danger {
+  border-radius: var(--palette-radius-control);
 }
 
 .palette__swatches {
@@ -187,7 +157,7 @@
   border: 0;
   border-radius: var(--radius-md);
   background: var(--swatch);
-  box-shadow: inset 0 0 0 1px var(--palette-swatch-edge);
+  box-shadow: inset 0 0 0 1px var(--color-swatch-edge);
 }
 
 /** Inset ink ring (not outline) so neighbors can't clip it; ink differs from the focus ring. */
@@ -223,10 +193,6 @@
   font-size: var(--font-size-label);
 }
 
-.palette__danger {
-  color: var(--color-danger);
-}
-
 .palette__empty {
   margin: 0;
   color: var(--color-text-muted);
@@ -240,7 +206,6 @@
   }
 
   .palette__input,
-  .palette__tab,
   .palette .btn {
     min-height: 44px;
   }

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
-import { Profiler } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Profiler, StrictMode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
+import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
 import { err, ok } from '../../../shared/result.ts'
 import {
   type CollabSession,
@@ -96,10 +97,24 @@ const open = (): void => {
   fireEvent.click(screen.getByRole('button', { name: /Share|Sharing|Joined|Joining/ }))
 }
 
+let restore: () => void
+
+beforeEach(() => {
+  restore = stubDialog()
+})
+
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  restore()
 })
+
+const cancelDialog = (): void => {
+  fireEvent(
+    screen.getByRole('dialog', { name: 'Draw together' }),
+    new Event('cancel', { cancelable: true }),
+  )
+}
 
 describe('SessionButton', () => {
   it('shows the status and the people count', () => {
@@ -122,10 +137,21 @@ describe('SessionButton', () => {
   it('moves focus into the dialog, closes on Escape and returns focus to the button', () => {
     setup(IDLE)
     const button = screen.getByRole('button', { name: 'Share' })
+    button.focus()
     open()
     const dialog = screen.getByRole('dialog', { name: 'Draw together' })
     expect(dialog.contains(document.activeElement)).toBe(true)
-    fireEvent.keyDown(document, { key: 'Escape' })
+    cancelDialog()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('returns focus to the button when the click did not focus it', () => {
+    setup(IDLE)
+    const button = screen.getByRole('button', { name: 'Share' })
+    expect(document.activeElement).toBe(document.body)
+    open()
+    cancelDialog()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(button)
   })
@@ -136,9 +162,10 @@ describe('SessionButton', () => {
     document.body.append(menu)
     setup(IDLE)
     const button = screen.getByRole('button', { name: 'Share' })
+    button.focus()
     open()
     button.setAttribute('disabled', '')
-    fireEvent.keyDown(document, { key: 'Escape' })
+    cancelDialog()
     expect(document.activeElement).toBe(menu)
     menu.remove()
   })
@@ -169,6 +196,8 @@ describe('host flow', () => {
     await vi.waitFor(() => expect(session.acceptAnswer).toHaveBeenCalledWith('REPLY'))
 
     fireEvent.click(screen.getByRole('button', { name: 'End session' }))
+    expect(session.end).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'End session' }))
     expect(session.end).toHaveBeenCalledTimes(1)
   })
 
@@ -190,6 +219,20 @@ describe('host flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     expect(await screen.findByText(/Copy failed/)).toBeTruthy()
   })
+
+  it('keeps the copy status mounted and empty until a copy fails', async () => {
+    const writeText = vi.fn(() => Promise.reject(new Error('denied')))
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    setup(hosting())
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
+    await screen.findByLabelText(/Invite code/)
+    const status = document.querySelector('.collab-copy-status')
+    expect(status?.textContent).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await screen.findByText(/Copy failed/)
+    expect(document.querySelector('.collab-copy-status')).toBe(status)
+  })
 })
 
 describe('invite across close', () => {
@@ -198,7 +241,7 @@ describe('invite across close', () => {
     open()
     fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
     await screen.findByLabelText(/Invite code/)
-    fireEvent.keyDown(document, { key: 'Escape' })
+    cancelDialog()
     expect(screen.queryByRole('dialog')).toBeNull()
     open()
     const invite = screen.getByLabelText(/Invite code/)
@@ -213,7 +256,7 @@ describe('invite reset', () => {
     open()
     fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
     await screen.findByLabelText(/Invite code/)
-    fireEvent.keyDown(document, { key: 'Escape' })
+    cancelDialog()
     set(IDLE)
     set(hosting())
     open()
@@ -445,5 +488,248 @@ describe('room code: guest', () => {
 
     expect(screen.getByText('Connecting to the host…')).toBeTruthy()
     expect(screen.queryByDisplayValue('REPLY-CODE')).toBeNull()
+  })
+})
+
+describe('paste form', () => {
+  const roomField = (): HTMLElement => screen.getByLabelText(/Room code from the host/)
+
+  it('has a placeholder example that ends with an ellipsis', () => {
+    setup(IDLE)
+    open()
+    expect(roomField().getAttribute('placeholder')).toBe('e.g. K7Q-4PX…')
+  })
+
+  it('submits on Enter in the field', async () => {
+    const { room } = setup(IDLE)
+    open()
+    fireEvent.change(roomField(), { target: { value: 'K7Q4PX' } })
+    const form = roomField().closest('form') as HTMLFormElement
+    const submitters = form.querySelectorAll('button[type="submit"], input[type="submit"]')
+    expect(submitters).toHaveLength(1)
+    expect(submitters[0]).toBe(screen.getByRole('button', { name: 'Join' }))
+    fireEvent.submit(form)
+    await vi.waitFor(() => expect(room.join).toHaveBeenCalledWith('K7Q4PX'))
+  })
+
+  it('clears a server error and aria-invalid when the field is edited', async () => {
+    const { room } = setup(IDLE)
+    room.join.mockResolvedValueOnce(err('This room is full.'))
+    open()
+    fireEvent.change(roomField(), { target: { value: 'K7Q4PX' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+    await screen.findByText('This room is full.')
+    expect(roomField().getAttribute('aria-invalid')).toBe('true')
+    fireEvent.change(roomField(), { target: { value: 'K7Q4P' } })
+    expect(screen.queryByText('This room is full.')).toBeNull()
+    expect(roomField().getAttribute('aria-invalid')).toBe('false')
+  })
+
+  it('keeps the button enabled and shows an error for an empty value', () => {
+    const { room } = setup(IDLE)
+    open()
+    const join = screen.getByRole('button', { name: 'Join' })
+    expect(join.getAttribute('aria-disabled')).not.toBe('true')
+    expect(join.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(join)
+    const error = screen.getByText('Enter a code first.')
+    expect(roomField().getAttribute('aria-invalid')).toBe('true')
+    expect(roomField().getAttribute('aria-describedby')).toBe(error.id)
+    expect(document.activeElement).toBe(roomField())
+    expect(room.join).not.toHaveBeenCalled()
+    fireEvent.change(roomField(), { target: { value: 'K' } })
+    expect(screen.queryByText('Enter a code first.')).toBeNull()
+  })
+
+  it('shows Joining… while busy and does not submit twice', async () => {
+    const { room } = setup(IDLE)
+    let finish: (value: ReturnType<typeof ok<undefined>>) => void = () => {}
+    room.join.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    open()
+    fireEvent.change(roomField(), { target: { value: 'K7Q4PX' } })
+    const form = roomField().closest('form') as HTMLFormElement
+    fireEvent.submit(form)
+    const busy = await screen.findByRole('button', { name: 'Joining…' })
+    expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect(busy.nextElementSibling?.getAttribute('aria-live')).toBe('polite')
+    expect(busy.nextElementSibling?.textContent).toBe('Joining…')
+    fireEvent.submit(form)
+    fireEvent.click(busy)
+    expect(room.join).toHaveBeenCalledTimes(1)
+    await act(async () => finish(ok(undefined)))
+    const join = screen.getByRole('button', { name: 'Join' })
+    expect(join.getAttribute('aria-busy')).toBe('false')
+    expect(join.nextElementSibling?.textContent).toBe('')
+  })
+
+  it('shows Connecting… while the reply code is accepted', async () => {
+    const { session } = setup(hosting())
+    let finish: (value: ReturnType<typeof ok<undefined>>) => void = () => {}
+    session.acceptAnswer.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
+    await screen.findByLabelText(/Invite code/)
+    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: 'R' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    const busy = await screen.findByRole('button', { name: 'Connecting…' })
+    fireEvent.click(busy)
+    expect(session.acceptAnswer).toHaveBeenCalledTimes(1)
+    await act(async () => finish(ok(undefined)))
+  })
+})
+
+describe('confirms', () => {
+  it('End session asks first, and Cancel keeps the session and returns focus', () => {
+    const { session } = setup(hosting())
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'End session' }))
+    expect(screen.getByRole('group', { name: 'End the session for everyone?' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'End session' }).className).toContain('btn--danger')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(session.end).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'End session' }))
+  })
+
+  it('Leave session asks first, then leaves on confirm', () => {
+    const { session } = setup({
+      phase: 'joined',
+      you: 1,
+      peers: [ALICE, BOB],
+      cursors: [],
+      message: null,
+    })
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Leave session' }))
+    expect(session.end).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(session.end).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Leave session' }))
+    const leave = screen.getByRole('button', { name: 'Leave' })
+    expect(leave.className).toContain('btn--danger')
+    fireEvent.click(leave)
+    expect(session.end).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves focus to Start sharing when a confirm ends the session', () => {
+    const { set } = setup(hosting())
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'End session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'End session' }))
+    set(IDLE)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start sharing' }))
+  })
+
+  it('moves focus to Start sharing when Leave ends the session', () => {
+    const { set } = setup({
+      phase: 'joined',
+      you: 1,
+      peers: [ALICE, BOB],
+      cursors: [],
+      message: null,
+    })
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Leave session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
+    set(IDLE)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start sharing' }))
+  })
+})
+
+describe('copy reset', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const flush = async (): Promise<void> => {
+    await act(async () => {
+      await Promise.resolve()
+    })
+  }
+
+  it('goes back to Copy after 2s, announces, and restarts on a new click', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { setRoom } = setup(hosting())
+    setRoom({ phase: 'hosting', code: 'K7Q4PX', message: null })
+    open()
+
+    const click = async (): Promise<void> => {
+      fireEvent.click(screen.getByRole('button', { name: /^Cop(y|ied)$/ }))
+      await flush()
+    }
+    await click()
+    const button = screen.getByRole('button', { name: 'Copied' })
+    const region = button.nextElementSibling
+    expect(region?.getAttribute('aria-live')).toBe('polite')
+    act(() => {
+      vi.advanceTimersToNextFrame()
+    })
+    expect(region?.textContent).toBe('Copied')
+
+    act(() => {
+      vi.advanceTimersByTime(1450)
+    })
+    await click()
+    act(() => {
+      vi.advanceTimersByTime(1999)
+    })
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy()
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    expect(region?.textContent).toBe('')
+  })
+
+  it('clears the timer on unmount', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { setRoom } = setup(hosting())
+    setRoom({ phase: 'hosting', code: 'K7Q4PX', message: null })
+    open()
+    const before = vi.getTimerCount()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await flush()
+    expect(vi.getTimerCount()).toBeGreaterThan(before)
+    cleanup()
+    expect(vi.getTimerCount()).toBe(before)
+  })
+
+  it('shows Copied under StrictMode and resets after 2s', async () => {
+    vi.useFakeTimers()
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const fake = fakeSession(hosting())
+    const { room, setRoom } = fakeRoom(fake.session)
+    render(
+      <StrictMode>
+        <CollabProvider session={fake.session} room={room}>
+          <SessionButton />
+        </CollabProvider>
+      </StrictMode>,
+    )
+    setRoom({ phase: 'hosting', code: 'K7Q4PX', message: null })
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await flush()
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy()
+    act(() => {
+      vi.advanceTimersByTime(2000)
+    })
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
   })
 })

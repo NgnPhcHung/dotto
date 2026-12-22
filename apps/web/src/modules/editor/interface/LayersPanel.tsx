@@ -14,6 +14,7 @@ export function LayersPanel(): JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const refocusId = useRef<string | null>(null)
+  const activeLayerName = doc.layers.find((l) => l.id === activeLayerId)?.name ?? 'layer'
 
   if (editingId !== null && !doc.layers.some((l) => l.id === editingId)) setEditingId(null)
 
@@ -41,7 +42,7 @@ export function LayersPanel(): JSX.Element {
               type="button"
               className="layers__btn"
               aria-label="Add layer"
-              disabled={locked || doc.layers.length >= LIMITS.maxLayers}
+              disabled={doc.layers.length >= LIMITS.maxLayers}
               onClick={() => service.addLayer()}
             >
               <PlusIcon />
@@ -51,8 +52,8 @@ export function LayersPanel(): JSX.Element {
             <button
               type="button"
               className="layers__btn"
-              aria-label="Delete layer"
-              disabled={locked || doc.layers.length <= 1}
+              aria-label={`Delete ${activeLayerName}`}
+              disabled={doc.layers.length <= 1}
               onClick={() => service.deleteLayer(activeLayerId)}
             >
               <TrashIcon />
@@ -82,7 +83,6 @@ export function LayersPanel(): JSX.Element {
                   className="layers__btn"
                   aria-pressed={!layer.visible}
                   aria-label={`${layer.visible ? 'Hide' : 'Show'} ${layer.name}`}
-                  disabled={locked}
                   onClick={() => service.setLayerVisible(layer.id, !layer.visible)}
                 >
                   {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
@@ -93,6 +93,7 @@ export function LayersPanel(): JSX.Element {
                   className="layers__input"
                   maxLength={LIMITS.maxLayerName}
                   aria-label="Layer name"
+                  autoComplete="off"
                   value={draft}
                   // biome-ignore lint/a11y/noAutofocus: the input appears on a double-click
                   autoFocus
@@ -135,7 +136,7 @@ export function LayersPanel(): JSX.Element {
                   type="button"
                   className="layers__btn"
                   aria-label="Move layer up"
-                  disabled={locked || index === last}
+                  disabled={index === last}
                   onClick={() => service.moveLayer(layer.id, index + 1)}
                 >
                   <UpIcon />
@@ -146,7 +147,7 @@ export function LayersPanel(): JSX.Element {
                   type="button"
                   className="layers__btn"
                   aria-label="Move layer down"
-                  disabled={locked || index === 0}
+                  disabled={index === 0}
                   onClick={() => service.moveLayer(layer.id, index - 1)}
                 >
                   <DownIcon />

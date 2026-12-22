@@ -1,7 +1,6 @@
 import { type JSX, useEffect, useRef, useState } from 'react'
 import type { Result } from '../../../shared/result.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
-import { LOCKED_MESSAGE } from '../application/editor.service.ts'
 import { frameCount } from '../domain/layer.ts'
 import { useEditorService } from './EditorContext.tsx'
 import { createFramePreviews, previewBox } from './frame-preview.ts'
@@ -44,10 +43,16 @@ export function Timeline(): JSX.Element {
   const [previewsOn, setPreviewsOn] = useState(loadPreviewsOn)
   const [previews] = useState(createFramePreviews)
   const [draft, setDraft] = useState<string | null>(null)
+  const [prevLocked, setPrevLocked] = useState(locked)
   const [failure, setFailure] = useState<{ message: string; doc: typeof doc } | null>(null)
   const stripRef = useRef<HTMLOListElement>(null)
   const n = frameCount(doc)
   const fps = doc.fps
+  /** A lock drops an FPS value typed before it, so a later blur does not commit it. */
+  if (locked !== prevLocked) {
+    setPrevLocked(locked)
+    if (locked) setDraft(null)
+  }
   // The message belongs to the document it came from; a new document hides it.
   const error = failure?.doc === doc ? failure.message : ''
   const setError = (message: string): void => setFailure(message ? { message, doc } : null)
@@ -99,12 +104,11 @@ export function Timeline(): JSX.Element {
     <section aria-label="Timeline" className="timeline">
       <div className="timeline__controls">
         <div className="timeline__group">
-          <Tooltip content="Play" placement="top">
+          <Tooltip content={playing ? 'Pause' : 'Play'} placement="top">
             <button
               type="button"
               className="timeline__btn"
-              aria-label="Play"
-              aria-pressed={playing}
+              aria-label={playing ? 'Pause' : 'Play'}
               disabled={n <= 1}
               onClick={() => service.setPlaying(!playing)}
             >
@@ -133,61 +137,59 @@ export function Timeline(): JSX.Element {
           </Tooltip>
         </div>
         <div className="timeline__group">
-          <Tooltip content={locked ? LOCKED_MESSAGE : 'Add frame'} placement="top">
+          <LockTip locked={locked} tooltip="Add frame">
             <button
               type="button"
               className="timeline__btn"
               aria-label="Add frame"
-              disabled={locked}
               onClick={() => run(service.addFrame())}
             >
               <PlusIcon />
             </button>
-          </Tooltip>
-          <Tooltip content={locked ? LOCKED_MESSAGE : 'Duplicate frame'} placement="top">
+          </LockTip>
+          <LockTip locked={locked} tooltip="Duplicate frame">
             <button
               type="button"
               className="timeline__btn"
               aria-label="Duplicate frame"
-              disabled={locked}
               onClick={() => run(service.duplicateFrame())}
             >
               <DuplicateIcon />
             </button>
-          </Tooltip>
-          <Tooltip content={locked ? LOCKED_MESSAGE : 'Delete frame'} placement="top">
+          </LockTip>
+          <LockTip locked={locked} tooltip="Delete frame">
             <button
               type="button"
               className="timeline__btn"
               aria-label="Delete frame"
-              disabled={locked || n <= 1}
+              disabled={n <= 1}
               onClick={() => run(service.deleteFrame())}
             >
               <TrashIcon />
             </button>
-          </Tooltip>
-          <Tooltip content={locked ? LOCKED_MESSAGE : 'Move frame left'} placement="top">
+          </LockTip>
+          <LockTip locked={locked} tooltip="Move frame left">
             <button
               type="button"
               className="timeline__btn timeline__btn--wide-only"
               aria-label="Move frame left"
-              disabled={locked || activeFrame === 0}
+              disabled={activeFrame === 0}
               onClick={() => run(service.moveFrame(-1))}
             >
               <FrameLeftIcon />
             </button>
-          </Tooltip>
-          <Tooltip content={locked ? LOCKED_MESSAGE : 'Move frame right'} placement="top">
+          </LockTip>
+          <LockTip locked={locked} tooltip="Move frame right">
             <button
               type="button"
               className="timeline__btn timeline__btn--wide-only"
               aria-label="Move frame right"
-              disabled={locked || activeFrame >= n - 1}
+              disabled={activeFrame >= n - 1}
               onClick={() => run(service.moveFrame(1))}
             >
               <FrameRightIcon />
             </button>
-          </Tooltip>
+          </LockTip>
         </div>
         <div className="timeline__group">
           <Tooltip content="Onion skin" placement="top">
@@ -206,7 +208,9 @@ export function Timeline(): JSX.Element {
             <LockTip locked={locked}>
               <input
                 type="number"
-                disabled={locked}
+                name="fps"
+                inputMode="numeric"
+                autoComplete="off"
                 min={1}
                 max={30}
                 value={draft ?? String(fps)}
@@ -226,7 +230,7 @@ export function Timeline(): JSX.Element {
           <button
             type="button"
             className="timeline__btn"
-            aria-label="Previews"
+            aria-label="Frame previews"
             aria-pressed={previewsOn}
             onClick={togglePreviews}
           >

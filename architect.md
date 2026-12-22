@@ -70,7 +70,7 @@ Dependencies point inward. Not every module has all four folders.
 | `apps/web/src/App.tsx` | Page layout: toolbar, canvas, palette and layers panels, status bar. |
 | `apps/web/src/env.ts` | Reads `VITE_MCP_URL` (local helper URL, `ws://127.0.0.1` or `ws://localhost` only). |
 | `apps/web/src/modules/` | The four business modules (section 4). |
-| `apps/web/src/shared/` | `result.ts` (Result type) and `download.ts` (file download). |
+| `apps/web/src/shared/` | `result.ts` (Result type), `download.ts` (file download), `app-menu.ts` (focus helper that falls back to the phone menu button), `keyboard.ts` (`isTypingTarget` and `isModalOpen` checks for shortcuts), `color-picker/` (HSV color picker), `copy/` (`useCopy` hook for copy to clipboard), `dialog/` (shared native modal dialog), `tabs/` (arrow-key tab navigation and styles), `tooltip/` (tooltip with placement logic). |
 | `packages/contract/` | zod schemas, `LIMITS`, tool names, bridge messages. |
 | `packages/mcp-server/` | Local helper: stdio MCP server plus WebSocket bridge. |
 | `api/_lib/` | Hosted relay code: handlers, Redis helpers, relay bridge, token check. |
@@ -263,9 +263,9 @@ Other caps in code: reply and WebSocket payload 2 MiB; one cel (v1 layer `data`)
 - `vercel.json` sets a Content-Security-Policy (`default-src 'self'`, `connect-src 'self' ws://127.0.0.1:* ws://localhost:*`, `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff` and a Referrer-Policy.
 - Redis data is short-lived (60 s TTL on queue and replies). No drawing is stored server side. The tab sends back only what a tool returns.
 
-**Error handling.** Failures are values, not exceptions: `Result<T>` in `shared/result.ts` for the app, `{ ok: false, errors: [{ path, message }] }` for the bridge. `handleBridgeRequest` never throws. Autosave failure shows "Autosave failed" in the status bar while work continues in memory.
+**Error handling.** Failures are values, not exceptions: `Result<T>` in `shared/result.ts` for the app, `{ ok: false, errors: [{ path, message }] }` for the bridge. `handleBridgeRequest` never throws. Autosave failure shows "Autosave failed. Use Save to keep a copy." in the status bar while work continues in memory.
 
-**Accessibility (as found in code).** The page has a visually hidden `h1`; startup warnings use `role="alert"`; the canvas `main` and the AI section have `aria-label`; the connection badge and the save warning use `aria-live="polite"`; the help button uses `aria-expanded`, and Escape closes the help panel and returns focus to its button.
+**Accessibility (as found in code).** The page has one `h1` (the "Dotto" wordmark); startup warnings use `role="alert"`; the canvas `main` and the AI section have `aria-label`; the connection badge and the save warning use `aria-live="polite"`; the help button uses `aria-expanded` and `aria-haspopup="dialog"`, and opens a native modal `dialog` (`shared/dialog/Dialog.tsx`); Escape closes it and focus returns to the button.
 
 ## 8. Build, test and deploy
 

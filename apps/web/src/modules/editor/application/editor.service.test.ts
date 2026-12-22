@@ -685,6 +685,10 @@ describe('createEditorService', () => {
     expect(pixelAt(service, 1234, 1876)).toBe(0x000000ff)
   })
 
+  /**
+   * Fills 4M pixels and densifies them for the check. Takes about 1.2s alone,
+   * but CPU contention in a parallel run can push it past the 5s default.
+   */
   it('applyOps: fill on an empty 2000x2000 layer fills it and one undo restores it', () => {
     const service = createEditorService(makeDeps(), { width: 2000, height: 2000 })
 
@@ -695,7 +699,7 @@ describe('createEditorService', () => {
     expect(service.undo()).toBe(true)
     expect(toDense(celOf(firstLayer(service), 0).pixels).every((b) => b === 0)).toBe(true)
     expect(service.getSnapshot().canUndo).toBe(false)
-  })
+  }, 20_000)
 
   it('applyOps: on a 2000-wide doc an AI pixel at x=1999 applies, x=2000 rejects the whole batch', () => {
     const service = createEditorService(makeDeps(), { width: 2000, height: 10 })

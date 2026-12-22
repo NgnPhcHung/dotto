@@ -1,0 +1,37 @@
+/** A sunken track with the selected tab raised. */
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.tabs__tab {
+  flex: 1;
+  height: var(--size-control-sm);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  font-weight: 500;
+}
+
+.tabs__tab:hover {
+  color: var(--color-text);
+}
+
+.tabs__tab[aria-selected="true"] {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+@media (max-width: 820px), (pointer: coarse) {
+  .tabs__tab {
+    height: var(--size-touch);
+  }
+}

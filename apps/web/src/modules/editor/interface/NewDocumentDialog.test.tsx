@@ -1,9 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
 import { NewDocumentDialog } from './NewDocumentDialog.tsx'
 
-afterEach(cleanup)
+let restore: () => void
+
+beforeEach(() => {
+  restore = stubDialog()
+})
+
+afterEach(() => {
+  cleanup()
+  restore()
+})
 
 const submit = (w: string, h: string) => {
   const onCreate = vi.fn()
@@ -36,11 +46,18 @@ describe('NewDocumentDialog', () => {
     expect(screen.getByText(/will be replaced/)).toBeTruthy()
   })
 
+  it('focuses Width when it opens', () => {
+    render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
+    expect(document.activeElement).toBe(screen.getByLabelText('Width'))
+  })
+
   it('cancels on Escape', () => {
     const onCancel = vi.fn()
-    render(<NewDocumentDialog onCreate={() => undefined} onCancel={onCancel} />)
-    fireEvent.keyDown(screen.getByLabelText('Width'), { key: 'Escape' })
+    const onCreate = vi.fn()
+    render(<NewDocumentDialog onCreate={onCreate} onCancel={onCancel} />)
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
     expect(onCancel).toHaveBeenCalled()
+    expect(onCreate).not.toHaveBeenCalled()
   })
 
   it('creates on Enter in a field', () => {
@@ -48,17 +65,6 @@ describe('NewDocumentDialog', () => {
     render(<NewDocumentDialog onCreate={onCreate} onCancel={() => undefined} />)
     fireEvent.submit(screen.getByLabelText('Width'))
     expect(onCreate).toHaveBeenCalledWith(32, 32)
-  })
-
-  it('traps Tab inside the dialog', () => {
-    render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
-    const first = screen.getByLabelText('Width')
-    const last = screen.getByRole('button', { name: 'Create' })
-    last.focus()
-    fireEvent.keyDown(last, { key: 'Tab' })
-    expect(document.activeElement).toBe(first)
-    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
-    expect(document.activeElement).toBe(last)
   })
 
   it('does not create when Cancel is clicked', () => {
@@ -70,19 +76,52 @@ describe('NewDocumentDialog', () => {
     expect(onCreate).not.toHaveBeenCalled()
   })
 
-  it('prevents the browser Tab move at the edge', () => {
+  it('sets numeric input attributes on both fields', () => {
     render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
-    const last = screen.getByRole('button', { name: 'Create' })
-    expect(fireEvent.keyDown(last, { key: 'Tab' })).toBe(false)
+    for (const name of ['width', 'height']) {
+      const input = screen.getByLabelText(name === 'width' ? 'Width' : 'Height')
+      expect(input.getAttribute('name')).toBe(name)
+      expect(input.getAttribute('inputmode')).toBe('numeric')
+      expect(input.getAttribute('autocomplete')).toBe('off')
+    }
   })
 
-  it('keeps focus inside on a mouse down on the padding or backdrop', () => {
+  it('has no invalid marks before a bad submit', () => {
     render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
-    const dialog = screen.getByRole('dialog')
-    const backdrop = dialog.parentElement
-    if (!backdrop) throw new Error('no backdrop')
-    expect(fireEvent.mouseDown(dialog)).toBe(false)
-    expect(fireEvent.mouseDown(backdrop)).toBe(false)
-    expect(fireEvent.mouseDown(screen.getByLabelText('Width'))).toBe(true)
+    const width = screen.getByLabelText('Width')
+    expect(width.hasAttribute('aria-invalid')).toBe(false)
+    expect(width.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('marks only the bad field and points it to the error text', () => {
+    submit('16', '2001')
+    const width = screen.getByLabelText('Width')
+    const height = screen.getByLabelText('Height')
+    const error = screen.getByRole('alert')
+    expect(height.getAttribute('aria-invalid')).toBe('true')
+    expect(height.getAttribute('aria-describedby')).toBe(error.id)
+    expect(width.hasAttribute('aria-invalid')).toBe(false)
+    expect(width.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('moves focus to the first bad field on submit', () => {
+    render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
+    fireEvent.change(screen.getByLabelText('Width'), { target: { value: '0' } })
+    fireEvent.change(screen.getByLabelText('Height'), { target: { value: '2001' } })
+    screen.getByLabelText('Height').focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(document.activeElement).toBe(screen.getByLabelText('Width'))
+    cleanup()
+    submit('16', '2001')
+    expect(document.activeElement).toBe(screen.getByLabelText('Height'))
+  })
+
+  it('clears the error text once both values are valid again', () => {
+    submit('0', '2001')
+    expect(screen.getByRole('alert')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Width'), { target: { value: '16' } })
+    expect(screen.queryByRole('alert')).not.toBeNull()
+    fireEvent.change(screen.getByLabelText('Height'), { target: { value: '16' } })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
