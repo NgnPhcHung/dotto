@@ -423,10 +423,13 @@ export function SessionDialog({
           {message}
         </p>
         {shared && <p className="collab-lock">{LOCK_LINE}</p>}
-        {roomState.phase === 'joining' && (
+        {(roomState.phase === 'joining' ||
+          (roomState.phase === 'connecting' && state.phase === 'waiting')) && (
           <>
             <p role="status">
-              Joining room {formatRoomCode(roomState.code)}. Waiting for the host to let you in…
+              {roomState.phase === 'joining' && state.phase !== 'waiting'
+                ? `Joining room ${formatRoomCode(roomState.code)}. Waiting for the host to let you in…`
+                : 'Connecting to the host…'}
             </p>
             <button type="button" className="btn" onClick={() => room.cancel()}>
               Cancel
@@ -461,15 +464,7 @@ export function SessionDialog({
             </section>
           </>
         )}
-        {state.phase === 'waiting' && roomState.phase === 'connecting' && (
-          <>
-            <p role="status">Connecting to the host…</p>
-            <button type="button" className="btn" onClick={() => room.cancel()}>
-              Cancel
-            </button>
-          </>
-        )}
-        {state.phase === 'waiting' && roomState.phase !== 'connecting' && (
+        {state.phase === 'waiting' && roomState.phase === 'off' && (
           <>
             {state.answerCode === null ? (
               <p>Making your reply code…</p>

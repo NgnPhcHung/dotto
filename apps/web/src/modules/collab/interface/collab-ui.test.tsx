@@ -489,6 +489,45 @@ describe('room code: guest', () => {
     expect(screen.getByText('Connecting to the host…')).toBeTruthy()
     expect(screen.queryByDisplayValue('REPLY-CODE')).toBeNull()
   })
+
+  const expectConnectingOnly = (room: { cancel: () => void }): void => {
+    expect(screen.getByText('Connecting to the host…')).toBeTruthy()
+    expect(screen.queryByLabelText(/Reply code/)).toBeNull()
+    expect(screen.queryByText(/paste your reply code/)).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(room.cancel).toHaveBeenCalledTimes(1)
+  }
+
+  it('answering while still joining: one connecting view, no reply code', () => {
+    const { set, room, setRoom } = setup(IDLE)
+    setRoom({ phase: 'joining', code: 'K7Q4PX' })
+    open()
+    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+
+    expectConnectingOnly(room)
+  })
+
+  it('joining to connecting keeps the same status line', () => {
+    const { set, room, setRoom } = setup(IDLE)
+    setRoom({ phase: 'joining', code: 'K7Q4PX' })
+    open()
+    const status = screen.getByText(/Joining room K7Q-4PX/)
+    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+    setRoom({ phase: 'connecting' })
+
+    expect(screen.getByText('Connecting to the host…')).toBe(status)
+    expectConnectingOnly(room)
+  })
+
+  it('joining by hand still shows the reply code', () => {
+    const { set } = setup(IDLE)
+    open()
+    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+
+    expect(screen.getByLabelText(/Reply code/)).toBeTruthy()
+    expect(screen.getByText(/paste your reply code/)).toBeTruthy()
+  })
 })
 
 describe('paste form', () => {
