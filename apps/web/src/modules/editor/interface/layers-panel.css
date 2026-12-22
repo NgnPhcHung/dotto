@@ -34,6 +34,10 @@
   gap: var(--space-1);
   height: 40px;
   border-radius: var(--radius-md);
+  touch-action: pan-y;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .layers__row--active {
@@ -77,6 +81,18 @@
 .layers__input {
   flex: 1;
   min-width: 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.layers__status {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-min);
+}
+
+/** Empty live region stays in the accessibility tree but takes no layout space. */
+.layers__status:empty {
+  position: absolute;
 }
 
 .layers__name {
