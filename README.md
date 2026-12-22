@@ -2,16 +2,21 @@
 
 A free pixel art editor in your browser, where your AI can draw with you.
 
+![Dotto: drawing a night scene and playing a bouncing slime animation](.github/assets/dotto-demo.gif)
+
 ## The idea
 
 Dotto is a pixel editor that runs in the browser. You draw by hand, and your AI (Claude) can draw on the same canvas, live. It is your own canvas, on your own page.
 
 There is nothing to install. Click Connect AI, paste one link into Claude, and ask it to draw.
 
+![The Dotto editor with layers, palette and timeline](.github/assets/dotto-editor.png)
+
 ## Features
 
-- Drawing tools: pencil, eraser, line, rectangle, fill, and color picker.
+- Drawing tools: pencil, eraser, line, rectangle, fill, color picker, and select (move part of your drawing).
 - Layers: add layers and rename them (up to 8 layers).
+- Drag to reorder frames and layers.
 - Color panel: a color picker, Hex and Alpha fields, your palette (starts with 8 colors, Clear to make your own) and the last 10 colors you used.
 - Undo and redo.
 - Save and open: save your drawing as a JSON file and open it again later.
@@ -20,14 +25,14 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 - Large canvas: width and height each up to 2000 px.
 - Frames and timeline (sprite editor): up to 64 frames, onion skin, FPS, and play.
 - Export sheet: save all frames in one PNG (a sprite sheet).
-- Connect AI: let Claude draw on your canvas.
+- Connect AI: Claude can use every editor feature. It asks you first before risky steps.
 - AI drawing mode: Blast (the drawing appears at once) or Realtime (pixels appear one by one).
 - Draw together: up to 4 people draw on one canvas live, peer to peer, with no account. Join with a short room code.
-- Brush size: 1 to 32 px for the pencil and eraser.
+- Brush size: 1 to 32 px for the pencil and eraser (Alt + scroll to change it).
 
 ## What's new
 
-The current version is 1.2.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
+The current version is 1.3.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
 
 ## How to use
 
@@ -123,12 +128,12 @@ flowchart LR
   B --> A
 ```
 
-The MCP tools:
+The 36 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 60 seconds, nothing changes.
 
-- `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, and play state.
+- `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, play state, active layer, color, tool, brush size, undo and redo state, recent colors, the session lock, the zoom (when the canvas is on screen), and the Draw together state (off, hosting, joining, or joined, with the room code).
 - `get_region`: reads a rectangle of pixels (up to 64 x 64) from one layer. You can pass a frame number (starting at 1).
-- `apply_ops`: draws with pixels, line, rect, and fill operations. A batch is all-or-nothing and is one undo step. You can pass a frame number (starting at 1).
-- `new_document`: starts a new blank drawing. It replaces the current drawing and its undo history, so you must confirm it in the editor tab. If you cancel, or do not answer within 15 seconds, nothing changes.
+- `apply_ops`: draws with pixels, line, rect, and fill operations, and moves pixels with move operations. A batch is all-or-nothing and is one undo step. You can pass a frame number (starting at 1).
+- `new_document` (**asks for OK**): starts a new blank drawing. It replaces the current drawing and its undo history.
 - `add_frame`: adds a blank frame after the active frame.
 - `duplicate_frame`: copies the active frame.
 - `delete_frame`: deletes the active frame. You cannot delete the only frame.
@@ -137,11 +142,37 @@ The MCP tools:
 - `set_fps`: sets the playback speed.
 - `set_onion_skin`: turns onion skin on or off.
 - `set_playing`: starts or stops playback.
+- `add_layer`: adds a layer above the active layer (at most 8 layers).
+- `delete_layer`: deletes a layer. You cannot delete the only layer. Undo brings it back.
+- `rename_layer`: renames a layer (1 to 32 characters).
+- `move_layer`: moves a layer one step up or down.
+- `set_layer_visible`: shows or hides a layer.
+- `set_active_layer`: selects the layer you draw on.
+- `undo`: undoes the newest step, like Ctrl+Z.
+- `redo`: redoes the newest undone step, like Ctrl+Shift+Z.
+- `add_palette_color`: adds a color to the palette.
+- `remove_palette_color`: removes a color from the palette.
+- `clear_palette` (**asks for OK**): removes every color from the palette.
+- `set_tool`: selects the tool (pencil, eraser, line, rect, fill, picker, or select).
+- `set_color`: sets the active color.
+- `set_brush_size`: sets the brush size (1 to 32).
+- `move_frame_to`: moves a frame to another place in the timeline (frame numbers start at 1).
+- `set_zoom`: zooms the canvas (1/16 to 64). The zoom is rounded to a sharp step, like the zoom buttons.
+- `pan_view`: moves the view by screen pixels.
+- `reset_view`: fits the whole drawing in the canvas, like the 0 key.
+- `export_png`: returns the drawing as a PNG image, so the AI can see it. It can be one frame or a sprite sheet of all frames, with a scale (1 to 16) and a background color. With `download`, the editor tab is also asked to save the file (the browser may still block it). A PNG over 1.4 MB is refused and nothing is saved: use a smaller scale.
+- `save_document`: saves the drawing as a `drawing.pixel.json` file, like the Save button.
+- `open_document` (**asks for OK**): opens a drawing from the text of a `.pixel.json` file, like the Open button. It replaces the current drawing and its undo history.
+- `start_session` (**asks for OK**): starts a Draw together room and returns the room code. Anyone with the code can see and change the drawing.
+- `join_session` (**asks for OK**): joins a Draw together room with a room code. The host's drawing replaces yours.
+- `end_session`: ends the Draw together session, or stops joining a room.
+
+The view tools need the editor tab open with the canvas on screen. If it is not, they return an error.
 
 ## Privacy and limits
 
 - Your drawing stays in your browser. It is saved there (autosave) and is never stored on a server.
-- Tool calls and their replies pass through Redis for a short time and expire after 60 seconds. Replies can include pixels the AI reads with get_region.
+- Tool calls and their replies pass through Redis for a short time and expire within 75 seconds. Replies can include pixels the AI reads with get_region and images from export_png. A call can include a drawing file sent with open_document.
 - Your private link token is kept in your browser's localStorage.
 - Anyone with your link can draw on your page, so keep it private.
 - When you draw together, your drawing and cursor go directly to the other people's browsers. With a room code, the server keeps the connection codes (which hold your IP address) for up to 30 minutes, only to pass them between the host and the guests; it never sees the drawing. The browsers share their IP addresses with each other and with Google's STUN server (stun.l.google.com), so they can find a direct link.
