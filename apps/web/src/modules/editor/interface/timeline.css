@@ -56,10 +56,15 @@
   list-style: none;
 }
 
+/** Horizontal swipes scroll the strip; a long press drags, so no callout or selection, even when locked. */
 .timeline__cell {
   width: var(--size-control);
   flex: none;
   font-family: var(--font-mono);
+  touch-action: pan-x;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .timeline__cell[aria-current="true"] {

@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import 'vitest-canvas-mock'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEditorService } from '../application/editor.service.ts'
+import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createEditorService, LOCKED_MESSAGE } from '../application/editor.service.ts'
+import { parseHex } from '../domain/color.ts'
+import { LONG_PRESS_MS, SETTLE_MS } from './drag-reorder.ts'
 import { EditorProvider } from './EditorContext.tsx'
 import { Timeline } from './Timeline.tsx'
+
+configure({ reactStrictMode: true })
 
 const scrollIntoView = vi.fn()
 Element.prototype.scrollIntoView = scrollIntoView
@@ -477,5 +481,162 @@ describe('Timeline', () => {
     setup(1)
     act(() => screen.getByRole('button', { name: 'Add frame' }).focus())
     expect(screen.getAllByRole('tooltip').map((t) => t.textContent)).toEqual(['Add frame'])
+  })
+
+  describe('frame drag', () => {
+    const ITEM = 40
+    const STEP = 48
+
+    /** Lays out the strip cells as 40 px items with an 8 px gap on the x axis. */
+    const layout = (): HTMLElement => {
+      const strip = screen.getByRole('list')
+      strip.getBoundingClientRect = () => new DOMRect(0, 0, strip.children.length * STEP - 8, ITEM)
+      Array.from(strip.children).forEach((item, i) => {
+        item.getBoundingClientRect = () => new DOMRect(i * STEP, 0, ITEM, ITEM)
+      })
+      return strip
+    }
+
+    /** `buttons` is 1 while the button or contact is down, 0 on pointerup. */
+    const at = (clientX: number, pointerType = 'mouse', buttons = 1) => ({
+      button: 0,
+      buttons,
+      pointerId: 1,
+      pointerType,
+      clientX,
+      clientY: 20,
+    })
+
+    const cell = (index: number): HTMLElement =>
+      within(screen.getByRole('list')).getByRole('button', { name: `Frame ${index + 1}` })
+
+    const tick = (ms: number): void =>
+      act(() => {
+        vi.advanceTimersByTime(ms)
+      })
+
+    /** Presses frame 1 and moves past the drag threshold to `x`, leaving the mouse down. */
+    const dragFirstTo = (x: number): void => {
+      fireEvent.pointerDown(cell(0), at(20))
+      fireEvent.pointerMove(document, at(26))
+      fireEvent.pointerMove(document, at(x))
+    }
+    const drop = (x: number): void => {
+      fireEvent.pointerUp(document, at(x, 'mouse', 0))
+      tick(SETTLE_MS)
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: [
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+          'requestAnimationFrame',
+          'cancelAnimationFrame',
+        ],
+      })
+    })
+
+    it('dropping frame 1 on slot 3 calls moveFrameTo(0, 2) once and focuses the moved cell', () => {
+      const service = setup(3)
+      const moveFrameTo = vi.spyOn(service, 'moveFrameTo')
+      layout()
+      dragFirstTo(120)
+      drop(120)
+      expect(moveFrameTo).toHaveBeenCalledTimes(1)
+      expect(moveFrameTo).toHaveBeenCalledWith(0, 2)
+      expect(service.getSnapshot().activeFrame).toBe(2)
+      expect(document.activeElement).toBe(cell(2))
+    })
+
+    it('starting a frame drag pauses playback', () => {
+      const service = setup(3)
+      click('Play')
+      expect(service.getSnapshot().playing).toBe(true)
+      layout()
+      dragFirstTo(120)
+      expect(service.getSnapshot().playing).toBe(false)
+      drop(120)
+      expect(service.getSnapshot().activeFrame).toBe(2)
+    })
+
+    it('an undo during a frame drag cancels it', () => {
+      const service = setup(3)
+      act(() => {
+        service.beginStroke({ x: 1, y: 1 })
+        service.endStroke()
+      })
+      const moveFrameTo = vi.spyOn(service, 'moveFrameTo')
+      layout()
+      dragFirstTo(120)
+      act(() => {
+        service.undo()
+      })
+      drop(120)
+      expect(moveFrameTo).not.toHaveBeenCalled()
+      expect(document.querySelector('body > .drag-overlay')).toBeNull()
+    })
+
+    it('locked: a touch long press shows the lock message, which a remote edit does not hide', () => {
+      const service = setup(3)
+      act(() => service.setSessionLock(true))
+      layout()
+      fireEvent.pointerDown(cell(1), at(68, 'touch'))
+      tick(LONG_PRESS_MS)
+      fireEvent.pointerUp(document, at(68, 'touch', 0))
+      expect(screen.getByRole('status').textContent).toBe(LOCKED_MESSAGE)
+      act(() => {
+        service.applyRemotePixels([
+          {
+            layerId: service.getSnapshot().activeLayerId,
+            frame: 0,
+            indices: Uint32Array.from([0]),
+            colors: Uint32Array.from([parseHex('#ff0000ff')]),
+          },
+        ])
+      })
+      expect(screen.getByRole('status').textContent).toBe(LOCKED_MESSAGE)
+      act(() => service.setSessionLock(false))
+      expect(screen.getByRole('status').textContent).toBe('')
+    })
+
+    it('locked: a mouse drag does nothing and a click still selects', () => {
+      const service = setup(3)
+      act(() => service.setSessionLock(true))
+      const moveFrameTo = vi.spyOn(service, 'moveFrameTo')
+      layout()
+      dragFirstTo(120)
+      expect(document.querySelector('body > .drag-overlay')).toBeNull()
+      drop(120)
+      expect(moveFrameTo).not.toHaveBeenCalled()
+      fireEvent.click(cell(0))
+      expect(service.getSnapshot().activeFrame).toBe(0)
+    })
+
+    it('a click on a frame still selects it', () => {
+      const service = setup(3)
+      const moveFrameTo = vi.spyOn(service, 'moveFrameTo')
+      layout()
+      fireEvent.pointerDown(cell(1), at(68))
+      fireEvent.pointerMove(document, at(71))
+      fireEvent.pointerUp(document, at(71, 'mouse', 0))
+      fireEvent.click(cell(1))
+      expect(service.getSnapshot().activeFrame).toBe(1)
+      expect(moveFrameTo).not.toHaveBeenCalled()
+    })
+
+    it('the move buttons show on narrow screens', () => {
+      setup(1)
+      for (const name of ['Move frame left', 'Move frame right']) {
+        expect(screen.getByRole('button', { name }).classList).not.toContain(
+          'timeline__btn--wide-only',
+        )
+      }
+      expect(screen.getByRole('button', { name: 'Previous frame' }).classList).toContain(
+        'timeline__btn--wide-only',
+      )
+    })
   })
 })
