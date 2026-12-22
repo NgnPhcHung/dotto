@@ -59,3 +59,38 @@ body:has(> .drag-overlay) {
     scale: none;
   }
 }
+
+/**
+ * Grip cue for touch: a small dot grid in the corner of a draggable item, so a phone user sees
+ * it can be held and dragged. Markup: one child of the item, `<span className="drag-grip" aria-hidden="true" />`.
+ * It is out of the flow (no layout shift), ignores the pointer, and shows only on coarse pointers.
+ * Override `--drag-grip-dot-radius` or the `inset-*` offsets on the element if an item needs it.
+ */
+.drag-grip {
+  --drag-grip-dot-radius: 1px;
+
+  display: none;
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  width: calc(var(--space-1) * 2);
+  height: calc(var(--space-1) * 3);
+  pointer-events: none;
+  background-image: radial-gradient(
+    circle at center,
+    var(--color-border-strong) var(--drag-grip-dot-radius),
+    transparent calc(var(--drag-grip-dot-radius) + 0.5px)
+  );
+  background-size: var(--space-1) var(--space-1);
+}
+
+@media (pointer: coarse) {
+  .drag-grip {
+    display: block;
+  }
+
+  /** Anchors the grip; zero specificity so an item that already sets `position` keeps it. */
+  :where(:has(> .drag-grip):not(.drag-overlay)) {
+    position: relative;
+  }
+}
