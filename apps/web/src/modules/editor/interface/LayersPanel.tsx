@@ -170,6 +170,7 @@ export function LayersPanel(): JSX.Element {
                     }}
                   >
                     {layer.name}
+                    {drag['data-drag'] && <span className="drag-grip" aria-hidden="true" />}
                   </button>
                 </Tooltip>
               )}
@@ -197,7 +198,6 @@ export function LayersPanel(): JSX.Element {
                   <DownIcon />
                 </button>
               </LockTip>
-              {drag['data-drag'] && <span className="drag-grip" aria-hidden="true" />}
             </li>
           )
         })}

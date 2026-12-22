@@ -318,13 +318,15 @@ describe('LayersPanel', () => {
       expect(overlay()).toBeNull()
     })
 
-    it('gives each draggable row one hidden grip cue, and the drag still lands', () => {
+    it('gives each draggable row one hidden grip cue in its name button, and the drag still lands', () => {
       const { service, ids } = setupFour()
       for (const row of screen.getAllByRole('listitem')) {
-        const grips = row.querySelectorAll(':scope > .drag-grip')
+        const grips = row.querySelectorAll('.drag-grip')
         expect(grips).toHaveLength(1)
+        expect(grips[0]?.parentElement).toBe(within(row).getByTestId('layer-name'))
         expect(grips[0]?.getAttribute('aria-hidden')).toBe('true')
       }
+      expect(nameTexts()).toEqual(['Layer 4', 'Layer 3', 'Layer 2', 'Layer 1'])
       const spy = vi.spyOn(service, 'moveLayer')
       drag(nth(names(), 0), 120)
       expect(spy).toHaveBeenCalledWith(ids[3], 1)
@@ -337,6 +339,14 @@ describe('LayersPanel', () => {
       cleanup()
       setup(0)
       expect(screen.getByRole('list').querySelector('.drag-grip')).toBeNull()
+    })
+
+    it('shows no grip cue on a row under rename', () => {
+      setupFour()
+      fireEvent.keyDown(nth(names(), 0), { key: 'F2' })
+      const row = nth(screen.getAllByRole('listitem'), 0)
+      expect(row.querySelector('.drag-grip')).toBeNull()
+      expect(screen.getByRole('list').querySelectorAll('.drag-grip')).toHaveLength(3)
     })
 
     it.each(['Hide Layer 3', 'Move layer up', 'Move layer down'])(
