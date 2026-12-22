@@ -47,7 +47,8 @@ export function LayersPanel(): JSX.Element {
     onDrop: (from, to) => {
       const id = layers[from]?.id
       if (id === undefined) return
-      refocusId.current = id
+      /** The row under rename keeps its input; a refocus here would fire later, when the input closes. */
+      if (id !== editingId) refocusId.current = id
       service.moveLayer(id, toDocIndex(to, layers.length))
     },
     onLockedPress: () => setLockNote(true),

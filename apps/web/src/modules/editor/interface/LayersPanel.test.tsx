@@ -454,6 +454,21 @@ describe('LayersPanel', () => {
       expect(nameTexts()).toEqual(['Layer 3', 'Layer 2', 'Layer 4', 'Sky'])
     })
 
+    it('does not take focus back after a touch drag of the row being renamed', () => {
+      setupFour()
+      fireEvent.keyDown(nth(names(), 0), { key: 'F2' })
+      const touch = pointer('touch')
+      touch.down(nth(screen.getAllByRole('listitem'), 0), 20)
+      tick(LONG_PRESS_MS)
+      touch.move(120)
+      touch.up(120)
+      tick(SETTLE_MS)
+      const other = screen.getByRole('button', { name: 'Add layer' })
+      act(() => other.focus())
+      expect(screen.queryByRole('textbox')).toBeNull()
+      expect(document.activeElement).toBe(other)
+    })
+
     it('keeps an open rename through a touch swipe on another row', () => {
       setupFour()
       fireEvent.keyDown(nth(names(), 3), { key: 'F2' })
