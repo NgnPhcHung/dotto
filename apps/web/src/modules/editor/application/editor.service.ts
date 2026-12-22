@@ -120,6 +120,8 @@ export type EditorService = {
   duplicateFrame(): Result<void>
   deleteFrame(): Result<void>
   moveFrame(delta: -1 | 1): Result<void>
+  /** Moves frame `from` to index `to` in every layer; the moved frame becomes active. */
+  moveFrameTo(from: number, to: number): Result<void>
   setFps(fps: number): Result<void>
   setOnionSkin(on: boolean): void
   setPlaying(on: boolean): Result<void>
@@ -603,15 +605,23 @@ export const createEditorService = (
     return ok(undefined)
   }
 
-  const moveFrame = (delta: -1 | 1): Result<void> => {
-    const to = activeFrame + delta
-    if (to < 0 || to >= frameCount(doc)) return err('the frame is already at the edge')
+  const moveFrameTo = (from: number, to: number): Result<void> => {
+    const count = frameCount(doc)
+    const isInRange = (i: number): boolean => Number.isInteger(i) && i >= 0 && i < count
+    if (!isInRange(from) || !isInRange(to)) return err(`frame index must be 0 to ${count - 1}`)
+    if (from === to) return ok(undefined)
     const layers = doc.layers.map((l) => ({
       ...l,
-      cels: l.cels.with(activeFrame, celOf(l, to).pixels).with(to, celOf(l, activeFrame).pixels),
+      cels: l.cels.toSpliced(from, 1).toSpliced(to, 0, celOf(l, from).pixels),
     }))
     commitLayers('Move frame', { layers, activeLayerId, activeFrame: to })
     return ok(undefined)
+  }
+
+  const moveFrame = (delta: -1 | 1): Result<void> => {
+    const to = activeFrame + delta
+    if (to < 0 || to >= frameCount(doc)) return err('the frame is already at the edge')
+    return moveFrameTo(activeFrame, to)
   }
 
   const setFps = (fps: number): Result<void> => {
@@ -1042,6 +1052,7 @@ export const createEditorService = (
     duplicateFrame: unlessLocked(duplicateFrame),
     deleteFrame: unlessLocked(deleteFrame),
     moveFrame: unlessLocked(moveFrame),
+    moveFrameTo: unlessLocked(moveFrameTo),
     setFps: unlessLocked(setFps),
     setOnionSkin,
     setPlaying,

@@ -185,6 +185,16 @@ describe('staleFrames', () => {
     const hidden = { ...layer, visible: false }
     expect(staleFrames(state(doc), state(makeDoc(4, 4, [hidden])))).toEqual([0, 1, 2])
   })
+
+  it('after a frame move marks only the frames whose content changed', () => {
+    const four = createLayer('a', 'A', 4, 4, 4)
+    for (let frame = 0; frame < 4; frame++) writePixel(celOf(four, frame).pixels, frame, 0, RED)
+    const [first, ...rest] = four.cels
+    const moved = first ? rest.toSpliced(2, 0, first) : rest
+    const before = makeDoc(4, 4, [four])
+    const after = makeDoc(4, 4, [{ ...four, cels: moved }])
+    expect(staleFrames(state(before), { ...state(after), activeFrame: 2 })).toEqual([0, 1, 2])
+  })
 })
 
 describe('createFramePreviews', () => {
