@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
 import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
 import { exportDocumentFile } from '../../document/document.public.ts'
-import { exportPngFile, exportSpriteSheetFile } from '../../export/export.public.ts'
 import { createEditorService } from '../application/editor.service.ts'
 import { EditorProvider } from './EditorContext.tsx'
 import { Toolbar } from './Toolbar.tsx'
@@ -19,6 +18,8 @@ vi.mock('../../export/export.public.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../export/export.public.ts')>()),
   exportPngFile: vi.fn(),
   exportSpriteSheetFile: vi.fn(),
+  exportPngBytes: vi.fn(async () => ({ ok: false, error: 'no preview' })),
+  exportSpriteSheetBytes: vi.fn(async () => ({ ok: false, error: 'no preview' })),
 }))
 
 const setup = (width = 32, height = 32) => {
@@ -117,47 +118,6 @@ describe('Toolbar', () => {
     expect(service.getSnapshot().activeTool).toBe('pencil')
   })
 
-  it('offers every scale for a 256 wide document', () => {
-    setup(256, 256)
-    const select = screen.getByLabelText('Scale')
-    const values = [...select.querySelectorAll('option')].map((o) => o.value)
-    expect(values).toEqual(['1', '2', '4', '8', '16'])
-    expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
-      '1×',
-      '2×',
-      '4×',
-      '8×',
-      '16×',
-    ])
-  })
-
-  it('disables scales over the PNG limit for a 2000 wide document', () => {
-    setup(2000, 200)
-    const options = [...screen.getByLabelText('Scale').querySelectorAll('option')]
-    expect(options.map((o) => [o.value, o.disabled])).toEqual([
-      ['1', false],
-      ['2', false],
-      ['4', true],
-      ['8', true],
-      ['16', true],
-    ])
-  })
-
-  it('keeps the default scale of 1 on a fresh 32x32 document', () => {
-    setup()
-    expect(screen.getByLabelText<HTMLSelectElement>('Scale').value).toBe('1')
-  })
-
-  it('falls back to the largest allowed scale when the document grows', () => {
-    const service = setup()
-    const select = screen.getByLabelText<HTMLSelectElement>('Scale')
-    fireEvent.change(select, { target: { value: '16' } })
-    act(() => service.newDocument(2000, 2000))
-    expect(select.value).toBe('2')
-    fireEvent.click(screen.getByRole('button', { name: /export png/i }))
-    expect(vi.mocked(exportPngFile).mock.calls.at(-1)?.[1]).toBe(2)
-  })
-
   it('shows an import error in the alert', async () => {
     setup()
     const input = document.querySelector('input[type="file"]')
@@ -171,8 +131,10 @@ describe('Toolbar', () => {
   })
 
   const draw = (service: ReturnType<typeof setup>) => {
-    service.beginStroke({ x: 0, y: 0 })
-    service.endStroke()
+    act(() => {
+      service.beginStroke({ x: 0, y: 0 })
+      service.endStroke()
+    })
   }
 
   it('keeps the tool when R is typed in an input', () => {
@@ -261,17 +223,6 @@ describe('Toolbar', () => {
     )
   })
 
-  it('shows an alert when Export PNG rejects', async () => {
-    vi.mocked(exportPngFile).mockRejectedValueOnce(new Error('x'))
-    setup()
-    fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }))
-    await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe(
-        'Could not create the file. Try again, or try a smaller scale.',
-      ),
-    )
-  })
-
   it('clears an old alert after a successful Save', async () => {
     setup()
     const input = document.querySelector('input[type="file"]')
@@ -322,27 +273,29 @@ describe('Toolbar', () => {
     expect(service.getSnapshot().brushSize).toBe(5)
   })
 
-  it('exports the active frame as PNG', () => {
+  it('opens the Export dialog from the Export button', () => {
+    setup()
+    expect(screen.queryByRole('button', { name: 'Export PNG' })).toBeNull()
+    expect(screen.queryByLabelText('Scale')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    expect(screen.getByRole('dialog', { name: 'Export PNG' })).toBeTruthy()
+  })
+
+  it('returns focus to Export after Cancel', () => {
+    setup()
+    const exportButton = screen.getByRole('button', { name: 'Export' })
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.click(exportButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(exportButton)
+  })
+
+  it('ignores shortcuts while the Export dialog is open', () => {
     const service = setup()
-    act(() => {
-      service.addFrame()
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }))
-    expect(vi.mocked(exportPngFile).mock.calls.at(-1)?.[2]).toBe(1)
-  })
-
-  it('exports the sheet with the chosen scale', () => {
-    setup()
-    fireEvent.change(screen.getByLabelText('Scale'), { target: { value: '2' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Export sheet' }))
-    expect(vi.mocked(exportSpriteSheetFile).mock.calls.at(-1)?.[1]).toBe(2)
-  })
-
-  it('shows the sheet size error as is', async () => {
-    vi.mocked(exportSpriteSheetFile).mockResolvedValueOnce({ ok: false, error: 'Sheet too big.' })
-    setup()
-    fireEvent.click(screen.getByRole('button', { name: 'Export sheet' }))
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Sheet too big.'))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    fireEvent.keyDown(window, { key: 'r' })
+    expect(service.getSnapshot().activeTool).toBe('pencil')
   })
 
   it('locks New and Open with a lock tooltip during a shared session', () => {
@@ -378,7 +331,7 @@ describe('Toolbar', () => {
     expect(service.getSnapshot().brushSize).toBe(1)
     fireEvent.keyDown(window, { key: ']' })
     expect(service.getSnapshot().brushSize).toBe(2)
-    service.setBrushSize(32)
+    act(() => service.setBrushSize(32))
     fireEvent.keyDown(window, { key: ']' })
     expect(service.getSnapshot().brushSize).toBe(32)
   })

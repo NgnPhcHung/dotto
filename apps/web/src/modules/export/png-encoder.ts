@@ -27,6 +27,25 @@ const deflate = async (data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayB
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
+/** Opaque color; channels are whole numbers 0..255, values outside are clamped. */
+export type RgbColor = { r: number; g: number; b: number }
+
+/**
+ * Composites RGBA pixels over an opaque color with straight-alpha blending.
+ * Returns a new array where every pixel has alpha 255.
+ */
+export const flattenOnto = (rgba: Uint8ClampedArray, background: RgbColor): Uint8ClampedArray => {
+  const out = new Uint8ClampedArray(rgba.length)
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = (rgba[i + 3] ?? 0) / 255
+    out[i] = Math.round((rgba[i] ?? 0) * a + background.r * (1 - a))
+    out[i + 1] = Math.round((rgba[i + 1] ?? 0) * a + background.g * (1 - a))
+    out[i + 2] = Math.round((rgba[i + 2] ?? 0) * a + background.b * (1 - a))
+    out[i + 3] = 255
+  }
+  return out
+}
+
 export const scalePixels = (
   rgba: Uint8ClampedArray,
   width: number,

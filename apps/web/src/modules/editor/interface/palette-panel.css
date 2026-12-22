@@ -82,16 +82,6 @@
   font-size: var(--font-size-label);
 }
 
-/** Two classes beat the global `input:not(...)` rule; inputs step up from the card surface. */
-.palette .palette__input {
-  border-radius: var(--palette-radius-control);
-  background: var(--color-surface-3);
-}
-
-.palette__input[aria-invalid="true"] {
-  border-color: var(--color-danger);
-}
-
 .palette__error {
   margin: calc(-1 * var(--space-2)) 0 0;
   color: var(--color-danger);
@@ -205,7 +195,6 @@
     height: 44px;
   }
 
-  .palette__input,
   .palette .btn {
     min-height: 44px;
   }

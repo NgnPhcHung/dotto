@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createLayer, type EditorDocument, writePixel } from '../editor/editor.public.ts'
-import { exportPngBytes, exportSpriteSheetBytes } from './export-png.use-case.ts'
+import {
+  DEFAULT_EXPORT_BACKGROUND,
+  exportPngBytes,
+  exportSpriteSheetBytes,
+} from './export-png.use-case.ts'
 import * as encoder from './png-encoder.ts'
 
 vi.mock('./png-encoder.ts', async (importOriginal) => {
@@ -85,5 +89,42 @@ describe('exportSpriteSheetBytes', () => {
     expect(!r.ok && r.error).toContain('4096')
     expect(!r.ok && r.error).toContain('Use a smaller scale or fewer frames.')
     expect(encode).not.toHaveBeenCalled()
+  })
+})
+
+describe('export background', () => {
+  const lastPixels = (): Uint8ClampedArray | undefined =>
+    vi.mocked(encoder.encodePng).mock.calls.at(-1)?.[0]
+  const red = { r: 255, g: 0, b: 0 }
+
+  it('keeps transparent pixels when the background is null', async () => {
+    await exportPngBytes(makeDoc(1, 1), 1, 0, null)
+    expect(Array.from(lastPixels() ?? [])).toEqual([0, 0, 0, 0])
+  })
+
+  it('fills a transparent pixel with opaque white', async () => {
+    await exportPngBytes(makeDoc(1, 1), 1, 0, DEFAULT_EXPORT_BACKGROUND)
+    expect(Array.from(lastPixels() ?? [])).toEqual([255, 255, 255, 255])
+  })
+
+  it('blends a half-transparent pixel over white', async () => {
+    const doc = makeDoc(1, 1)
+    const cel = doc.layers[0]?.cels[0]
+    if (!cel) throw new Error('no cel')
+    writePixel(cel, 0, 0, 0x00000080)
+    await exportPngBytes(doc, 1, 0, DEFAULT_EXPORT_BACKGROUND)
+    expect(Array.from(lastPixels() ?? [])).toEqual([127, 127, 127, 255])
+  })
+
+  it('fills empty sprite sheet cells', async () => {
+    await exportSpriteSheetBytes(makeDoc(1, 1, 3), 1, red)
+    expect(Array.from(lastPixels() ?? []).slice(12)).toEqual([255, 0, 0, 255])
+  })
+
+  it('applies the background at scale', async () => {
+    await exportPngBytes(makeDoc(1, 1), 2, 0, red)
+    const px = lastPixels()
+    expect(px?.length).toBe(16)
+    expect(px?.every((v, i) => v === [255, 0, 0, 255][i % 4])).toBe(true)
   })
 })

@@ -1,10 +1,19 @@
 import { downloadBlob } from '../../shared/download.ts'
 import { err, ok, type Result } from '../../shared/result.ts'
 import { compositeLayers, type EditorDocument, frameCount } from '../editor/editor.public.ts'
-import { encodePng, scalePixels } from './png-encoder.ts'
+import { encodePng, flattenOnto, type RgbColor, scalePixels } from './png-encoder.ts'
 
 const MAX_PNG_SCALE = 16
 export const MAX_PNG_SIDE = 4096
+
+/** Background used for "with background" exports, since drawings have none of their own. */
+export const DEFAULT_EXPORT_BACKGROUND: RgbColor = { r: 255, g: 255, b: 255 }
+
+/** `null` keeps transparency; a color is composited under every pixel. */
+export type ExportBackground = RgbColor | null
+
+const withBackground = (pixels: Uint8ClampedArray, background: ExportBackground) =>
+  background ? flattenOnto(pixels, background) : pixels
 
 const checkScaleRange = (scale: number): Result<number> =>
   Number.isInteger(scale) && scale >= 1 && scale <= MAX_PNG_SCALE
@@ -24,11 +33,12 @@ export const exportPngBytes = async (
   doc: EditorDocument,
   scale: number,
   frame: number,
+  background: ExportBackground = null,
 ): Promise<Result<Uint8Array<ArrayBuffer>>> => {
   const checked = validateScale(doc.width, doc.height, scale)
   if (!checked.ok) return checked
   const pixels = scalePixels(
-    compositeLayers(doc, { frame, onion: false }),
+    withBackground(compositeLayers(doc, { frame, onion: false }), background),
     doc.width,
     doc.height,
     scale,
@@ -40,8 +50,9 @@ export const exportPngFile = async (
   doc: EditorDocument,
   scale: number,
   frame: number,
+  background: ExportBackground = null,
 ): Promise<Result<void>> => {
-  const bytes = await exportPngBytes(doc, scale, frame)
+  const bytes = await exportPngBytes(doc, scale, frame, background)
   if (!bytes.ok) return bytes
   downloadBlob(new Blob([bytes.value], { type: 'image/png' }), 'drawing.png')
   return ok(undefined)
@@ -50,6 +61,7 @@ export const exportPngFile = async (
 export const exportSpriteSheetBytes = async (
   doc: EditorDocument,
   scale: number,
+  background: ExportBackground = null,
 ): Promise<Result<Uint8Array<ArrayBuffer>>> => {
   const inRange = checkScaleRange(scale)
   if (!inRange.ok) return inRange
@@ -66,9 +78,17 @@ export const exportSpriteSheetBytes = async (
     )
   }
   const sheet = new Uint8ClampedArray(sheetW * sheetH * 4)
+  if (background) {
+    for (let p = 0; p < sheet.length; p += 4) {
+      sheet[p] = background.r
+      sheet[p + 1] = background.g
+      sheet[p + 2] = background.b
+      sheet[p + 3] = 255
+    }
+  }
   for (let i = 0; i < n; i++) {
     const cell = scalePixels(
-      compositeLayers(doc, { frame: i, onion: false }),
+      withBackground(compositeLayers(doc, { frame: i, onion: false }), background),
       doc.width,
       doc.height,
       scale,
@@ -85,8 +105,9 @@ export const exportSpriteSheetBytes = async (
 export const exportSpriteSheetFile = async (
   doc: EditorDocument,
   scale: number,
+  background: ExportBackground = null,
 ): Promise<Result<void>> => {
-  const bytes = await exportSpriteSheetBytes(doc, scale)
+  const bytes = await exportSpriteSheetBytes(doc, scale, background)
   if (!bytes.ok) return bytes
   downloadBlob(new Blob([bytes.value], { type: 'image/png' }), 'sprite-sheet.png')
   return ok(undefined)

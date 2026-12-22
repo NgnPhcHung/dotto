@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'vitest-canvas-mock'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { expect, it, vi } from 'vitest'
 import { App, formatZoom } from './App.tsx'
@@ -14,6 +14,7 @@ import {
 } from './modules/collab/collab.public.ts'
 import { createEditorService } from './modules/editor/editor.public.ts'
 import { EditorProvider } from './modules/editor/interface/EditorContext.tsx'
+import { stubDialog } from './shared/dialog/test-dialog.ts'
 import { ok } from './shared/result.ts'
 
 // App re-renders its non-memo children, so a render of this stub means App rendered.
@@ -225,16 +226,23 @@ it('App menu: focus moving out of the header closes it', () => {
   expect(menuButton.getAttribute('aria-expanded')).toBe('false')
 })
 
-it('App menu: changing the Scale keeps it open', () => {
-  const menuButton = renderApp()
-  fireEvent.click(menuButton)
+it('App menu: the Export item closes it and leaves the focus in the dialog it opened', () => {
+  const restoreDialog = stubDialog()
+  try {
+    const menuButton = renderApp()
+    fireEvent.click(menuButton)
 
-  const select = screen.getByLabelText('Scale')
-  fireEvent.pointerDown(select)
-  fireEvent.click(select)
-  fireEvent.change(select, { target: { value: '2' } })
+    const exportButton = screen.getByRole('button', { name: 'Export' })
+    act(() => exportButton.focus())
+    fireEvent.click(exportButton)
 
-  expect(menuButton.getAttribute('aria-expanded')).toBe('true')
+    const dialog = screen.getByRole('dialog', { name: 'Export PNG' })
+    expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+    expect(dialog.contains(document.activeElement)).toBe(true)
+  } finally {
+    cleanup()
+    restoreDialog()
+  }
 })
 
 // -- Panel sheets --

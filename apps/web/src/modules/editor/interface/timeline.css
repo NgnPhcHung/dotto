@@ -148,10 +148,6 @@
     height: var(--size-touch);
   }
 
-  .timeline__fps input[type="number"] {
-    height: var(--size-touch);
-  }
-
   .timeline__btn--wide-only {
     display: none;
   }

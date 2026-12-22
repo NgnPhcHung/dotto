@@ -121,6 +121,32 @@ describe('ToolRail', () => {
     expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Brush size' }).value).toBe('6')
   })
 
+  it('shows the service size after a change from elsewhere while a draft is typed', async () => {
+    const user = userEvent.setup()
+    const service = setup()
+    const input = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Brush size' })
+    await user.click(input)
+    await user.keyboard('{Backspace}50')
+    expect(input.value).toBe('50')
+    act(() => service.setBrushSize(31))
+    expect(input.value).toBe('31')
+    act(() => service.setBrushSize(32))
+    expect(input.value).toBe('32')
+  })
+
+  it('names Alt + scroll and the [ ] keys in the brush size tooltip', () => {
+    vi.useFakeTimers()
+    setup()
+    const input = screen.getByRole('spinbutton', { name: 'Brush size' })
+    fireEvent.pointerEnter(input, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(400))
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('Alt + scroll')
+    expect(tip.querySelector('kbd')?.textContent).toBe('[ ]')
+    expect(input.getAttribute('aria-keyshortcuts')).toBe('[ ]')
+    expect(input.getAttribute('aria-describedby')).toBe(tip.id)
+  })
+
   it.each(['line', 'rect', 'fill', 'picker'] as const)('hides the brush size for %s', (tool) => {
     const service = setup()
     expect(screen.queryByRole('spinbutton', { name: 'Brush size' })).not.toBeNull()

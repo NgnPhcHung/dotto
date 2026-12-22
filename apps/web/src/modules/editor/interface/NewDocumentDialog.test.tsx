@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { LIMITS } from '@dotto/contract'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
@@ -86,6 +87,14 @@ describe('NewDocumentDialog', () => {
     }
   })
 
+  it('sizes both fields from the digit count of the side limit', () => {
+    render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
+    for (const label of ['Width', 'Height']) {
+      const input = screen.getByLabelText(label)
+      expect(input.style.getPropertyValue('--digits')).toBe(String(String(LIMITS.maxSide).length))
+    }
+  })
+
   it('has no invalid marks before a bad submit', () => {
     render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
     const width = screen.getByLabelText('Width')
@@ -123,5 +132,66 @@ describe('NewDocumentDialog', () => {
     expect(screen.queryByRole('alert')).not.toBeNull()
     fireEvent.change(screen.getByLabelText('Height'), { target: { value: '16' } })
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('links each label to its input', () => {
+    render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
+    expect(screen.getByLabelText('Width').getAttribute('name')).toBe('width')
+    expect(screen.getByLabelText('Height').getAttribute('name')).toBe('height')
+  })
+
+  describe('templates', () => {
+    const pressed = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed')
+
+    it('lists six non-submitting buttons in a labelled group', () => {
+      render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
+      const group = screen.getByRole('group', { name: 'Templates' })
+      const buttons = Array.from(group.querySelectorAll('button'))
+      expect(buttons.map((b) => b.textContent)).toEqual([
+        '16 x 16',
+        '32 x 32',
+        '64 x 64',
+        '128 x 128',
+        '256 x 256',
+        '512 x 512',
+      ])
+      for (const b of buttons) expect(b.getAttribute('type')).toBe('button')
+    })
+
+    it('fills both fields on click', () => {
+      render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
+      fireEvent.click(screen.getByRole('button', { name: '512 x 512' }))
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('512')
+      expect((screen.getByLabelText('Height') as HTMLInputElement).value).toBe('512')
+    })
+
+    it('follows the field values', () => {
+      render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
+      expect(pressed('32 x 32')).toBe('true')
+      fireEvent.change(screen.getByLabelText('Width'), { target: { value: '40' } })
+      expect(pressed('32 x 32')).toBe('false')
+      fireEvent.change(screen.getByLabelText('Width'), { target: { value: '64' } })
+      expect(pressed('64 x 64')).toBe('false')
+      fireEvent.change(screen.getByLabelText('Height'), { target: { value: '64' } })
+      expect(pressed('64 x 64')).toBe('true')
+      expect(pressed('32 x 32')).toBe('false')
+    })
+
+    it('clears an error on click', () => {
+      submit('0', '2001')
+      expect(screen.getByRole('alert')).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: '128 x 128' }))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getByLabelText('Width').hasAttribute('aria-invalid')).toBe(false)
+    })
+
+    it('creates with the chosen template size', () => {
+      const onCreate = vi.fn()
+      render(<NewDocumentDialog onCreate={onCreate} onCancel={() => undefined} />)
+      fireEvent.click(screen.getByRole('button', { name: '256 x 256' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+      expect(onCreate).toHaveBeenCalledWith(256, 256)
+    })
   })
 })

@@ -63,11 +63,6 @@
 }
 
 .collab-field textarea {
-  padding: var(--space-2);
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-bg);
-  color: var(--color-text);
   overflow-wrap: anywhere;
   resize: vertical;
 }

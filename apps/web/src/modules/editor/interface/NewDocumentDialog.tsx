@@ -1,5 +1,13 @@
 import { LIMITS } from '@dotto/contract'
-import { type FormEvent, type JSX, type RefObject, useId, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type FormEvent,
+  type JSX,
+  type RefObject,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { Dialog } from '../../../shared/dialog/Dialog.tsx'
 import './new-document-dialog.css'
 
@@ -9,6 +17,11 @@ type Props = {
   /** The button that opened the dialog; focus goes back to it on close. */
   returnFocus?: RefObject<HTMLElement | null>
 }
+
+const TEMPLATES = [16, 32, 64, 128, 256, 512] as const
+
+/** Sizes the number fields in CSS from the widest value the limit allows. */
+const SIDE_FIELD_STYLE = { '--digits': String(LIMITS.maxSide).length } as CSSProperties
 
 const isSide = (text: string): boolean => {
   const n = Number(text)
@@ -27,6 +40,14 @@ export function NewDocumentDialog({ onCreate, onCancel, returnFocus }: Props): J
   const widthBad = error !== null && !isSide(width)
   const heightBad = error !== null && !isSide(height)
   const showError = widthBad || heightBad
+
+  const selectedTemplate = TEMPLATES.find((n) => String(n) === width && String(n) === height)
+
+  const applyTemplate = (side: number): void => {
+    setWidth(String(side))
+    setHeight(String(side))
+    setError(null)
+  }
 
   const create = (e: FormEvent): void => {
     e.preventDefault()
@@ -61,12 +82,27 @@ export function NewDocumentDialog({ onCreate, onCancel, returnFocus }: Props): J
         <p className="new-dialog__note">
           The current drawing will be replaced. Autosave keeps only one drawing.
         </p>
+        <fieldset aria-label="Templates" className="new-dialog__templates">
+          {TEMPLATES.map((side) => (
+            <button
+              key={side}
+              type="button"
+              className="new-dialog__template"
+              aria-pressed={selectedTemplate === side}
+              onClick={() => applyTemplate(side)}
+            >
+              {side} x {side}
+            </button>
+          ))}
+        </fieldset>
         <label className="new-dialog__field">
           Width
           <input
             ref={widthInput}
             name="width"
             type="number"
+            className="new-dialog__input"
+            style={SIDE_FIELD_STYLE}
             inputMode="numeric"
             autoComplete="off"
             min={1}
@@ -84,6 +120,8 @@ export function NewDocumentDialog({ onCreate, onCancel, returnFocus }: Props): J
             ref={heightInput}
             name="height"
             type="number"
+            className="new-dialog__input"
+            style={SIDE_FIELD_STYLE}
             inputMode="numeric"
             autoComplete="off"
             min={1}

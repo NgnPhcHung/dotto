@@ -87,7 +87,24 @@
   --border-width: 1px;
   --bento-gap: var(--space-2);
   --transition-color: color 150ms, background-color 150ms, border-color 150ms;
-  --transition-field: var(--transition-color), box-shadow 150ms;
+  --transition-field:
+    color 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out,
+    box-shadow 140ms ease-out;
+  /**
+   * Text fields are translucent, so they read the same on every surface: sunken at rest,
+   * lifted on focus. The lift (about 13 L* on the panel surface) is the focus cue, not the border.
+   */
+  --color-field-bg: rgb(0 0 0 / 0.28);
+  --color-field-bg-hover: rgb(0 0 0 / 0.18);
+  --color-field-bg-focus: rgb(255 255 255 / 0.09);
+  --color-field-bg-invalid: rgb(255 122 122 / 0.06);
+  --color-field-border: rgb(255 255 255 / 0.24);
+  --color-field-border-hover: rgb(255 255 255 / 0.34);
+  --color-field-placeholder: #8a8a93;
+  /** A 5x3 pixel chevron drawn at 2x, in the muted text color. */
+  --field-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 3' shape-rendering='crispEdges' fill='%23a1a1aa'%3E%3Cpath d='M0 0h1v1H0zM4 0h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM2 2h1v1H2z'/%3E%3C/svg%3E");
+  /** The same chevron in the accent color, shown on a focused select where there is no caret. */
+  --field-chevron-focus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 3' shape-rendering='crispEdges' fill='%23c6f19d'%3E%3Cpath d='M0 0h1v1H0zM4 0h1v1H4zM1 1h1v1H1zM3 1h1v1H3zM2 2h1v1H2z'/%3E%3C/svg%3E");
   --transform-press: translateY(1px);
 }
 
@@ -127,7 +144,8 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   transition: var(--transition-color);
 }
@@ -167,16 +185,6 @@ button:enabled:active:not([aria-disabled="true"], [aria-busy="true"]) {
   transform: var(--transform-press);
 }
 
-select,
-input:not([type="range"], [type="checkbox"], [type="radio"]) {
-  height: var(--size-control);
-  padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-bg);
-  color: var(--color-text);
-}
-
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   appearance: none;
@@ -193,10 +201,13 @@ input[type="number"] {
 }
 
 /**
- * Text fields show an input state instead of the ring: the 1px border plus a 1px inset shadow
- * reads as a 2px edge without shifting layout. The transparent outline is invisible normally but
- * is repainted in a system color in forced-colors mode, where borders and shadows are overridden.
+ * Text fields: sunken at rest, lifted on focus, with the placeholder brightening and an accent
+ * caret. Focus draws no border and no ring; the transparent outline is invisible normally but is
+ * repainted in a system color in forced-colors mode, where fills and shadows are overridden.
+ * Invalid shows a danger border and underline whether focused or not.
  * Color, file, range, checkbox, radio and button inputs keep the ring.
+ * The base is (0,1,1): it beats single-class module rules and ties class-plus-element ones,
+ * winning by load order, so a module override needs (0,2,0) or more.
  */
 :is(
   select,
@@ -212,35 +223,108 @@ input[type="number"] {
     [type="reset"],
     [type="image"]
   )
-):focus {
-  outline: 2px solid transparent;
-  border-color: var(--color-ring);
-  box-shadow: inset 0 0 0 1px var(--color-ring);
+) {
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-field-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-field-bg);
+  color: var(--color-text);
+
+  &::placeholder {
+    color: var(--color-field-placeholder);
+    opacity: 1;
+    transition: var(--transition-field);
+  }
+
+  @media (max-width: 820px), (pointer: coarse) {
+    height: var(--size-touch);
+  }
+
+  &:where(textarea) {
+    height: auto;
+    min-height: var(--size-control);
+    padding: var(--space-2);
+  }
+
+  &:where(select) {
+    appearance: none;
+    padding-right: calc(var(--space-6) + var(--space-1));
+    background-image: var(--field-chevron);
+    background-position: right var(--space-2) center;
+    background-repeat: no-repeat;
+    background-size: 10px 6px;
+
+    @media (forced-colors: active) {
+      appearance: auto;
+      background-image: none;
+    }
+  }
+
+  &:where(select):enabled:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  &:hover:not(:focus, :disabled, [aria-disabled="true"], [aria-invalid="true"]) {
+    border-color: var(--color-field-border-hover);
+    background-color: var(--color-field-bg-hover);
+  }
 
   &[aria-invalid="true"] {
     border-color: var(--color-danger);
-    box-shadow: inset 0 0 0 1px var(--color-danger);
+    background-color: var(--color-field-bg-invalid);
+    box-shadow: inset 0 -1px 0 var(--color-danger);
+  }
+
+  /** Same weight as invalid and later, so an invalid field still lifts but keeps its danger edge. */
+  &:focus {
+    outline: 2px solid transparent;
+    background-color: var(--color-field-bg-focus);
+    caret-color: var(--color-accent);
+  }
+
+  &:focus::placeholder {
+    color: var(--color-text-muted);
+  }
+
+  &:where(select):focus {
+    background-image: var(--field-chevron-focus);
+
+    @media (forced-colors: active) {
+      background-image: none;
+    }
+  }
+
+  /**
+   * A locked field (readOnly with aria-disabled, see LockTip) looks like a locked button: on any
+   * focus it keeps the resting fill and caret, so it never reads as typeable, and keyboard focus
+   * shows the ring. At (0,3,1) it beats focus and invalid at (0,2,1); hover already skips it.
+   */
+  &[aria-disabled="true"]:focus {
+    background-color: var(--color-field-bg);
+    caret-color: transparent;
+  }
+
+  &[aria-disabled="true"]:where(select):focus {
+    background-image: var(--field-chevron);
+
+    @media (forced-colors: active) {
+      background-image: none;
+    }
+  }
+
+  &[aria-disabled="true"]:focus::placeholder {
+    color: var(--color-field-placeholder);
+  }
+
+  &[aria-disabled="true"]:focus-visible {
+    outline: 2px solid var(--color-ring);
   }
 }
 
-/**
- * A locked text field (readOnly with aria-disabled, see LockTip) looks like a locked button.
- * On any focus it drops the input state, and keyboard focus shows the ring. The attribute is
- * doubled to reach (0,3,1): that ties the invalid variant of the input state, and this rule
- * wins by coming later.
- */
-:is(input, select, textarea)[aria-disabled="true"] {
+:is(input, select, textarea):is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
   cursor: not-allowed;
-}
-
-:is(input, select, textarea)[aria-disabled="true"][aria-disabled="true"]:focus {
-  border-color: var(--color-border-strong);
-  box-shadow: none;
-}
-
-:is(input, select, textarea)[aria-disabled="true"]:focus-visible {
-  outline: 2px solid var(--color-ring);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -675,22 +759,6 @@ input[type="number"] {
     position: fixed;
     inset: 0;
     z-index: 3;
-  }
-}
-
-/** The export group (about 331px) is wider than a small phone: Scale gets its own menu row. */
-@media (max-width: 400px) {
-  .app__toolbar--open {
-    margin-bottom: calc(-5 * var(--menu-row));
-  }
-
-  .app__toolbar--open .toolbar__group:has(> .toolbar__label) {
-    flex-wrap: wrap;
-    row-gap: var(--space-3);
-  }
-
-  .app__toolbar--open .toolbar__label {
-    flex-basis: 100%;
   }
 }
 
