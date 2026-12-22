@@ -270,40 +270,44 @@ export function Timeline(): JSX.Element {
         </Tooltip>
       </div>
       <ol className="timeline__strip" ref={setStrip}>
-        {Array.from({ length: n }, (_, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: frames have no id, index is identity
-          <li key={i} {...itemProps(i)}>
-            <button
-              ref={(el) => {
-                if (el && refocusFrame.current === i) {
-                  refocusFrame.current = null
-                  el.focus()
-                }
-              }}
-              type="button"
-              className={previewsOn ? 'timeline__cell timeline__cell--preview' : 'timeline__cell'}
-              aria-current={i === activeFrame ? 'true' : undefined}
-              aria-label={`Frame ${i + 1}`}
-              onClick={() => go(i)}
-            >
-              {previewsOn ? (
-                <>
-                  {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas without tabIndex is not focusable */}
-                  <canvas
-                    ref={previews.ref(i)}
-                    className="timeline__preview"
-                    width={box.width}
-                    height={box.height}
-                    aria-hidden="true"
-                  />
-                  <span className="timeline__number">{i + 1}</span>
-                </>
-              ) : (
-                i + 1
-              )}
-            </button>
-          </li>
-        ))}
+        {Array.from({ length: n }, (_, i) => {
+          const drag = itemProps(i)
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: frames have no id, index is identity
+            <li key={i} {...drag}>
+              <button
+                ref={(el) => {
+                  if (el && refocusFrame.current === i) {
+                    refocusFrame.current = null
+                    el.focus()
+                  }
+                }}
+                type="button"
+                className={previewsOn ? 'timeline__cell timeline__cell--preview' : 'timeline__cell'}
+                aria-current={i === activeFrame ? 'true' : undefined}
+                aria-label={`Frame ${i + 1}`}
+                onClick={() => go(i)}
+              >
+                {previewsOn ? (
+                  <>
+                    {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas without tabIndex is not focusable */}
+                    <canvas
+                      ref={previews.ref(i)}
+                      className="timeline__preview"
+                      width={box.width}
+                      height={box.height}
+                      aria-hidden="true"
+                    />
+                    <span className="timeline__number">{i + 1}</span>
+                  </>
+                ) : (
+                  i + 1
+                )}
+              </button>
+              {drag['data-drag'] && <span className="drag-grip" aria-hidden="true" />}
+            </li>
+          )
+        })}
       </ol>
       <span role="status" className="timeline__error">
         {error}

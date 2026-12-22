@@ -103,6 +103,11 @@
   color: var(--color-accent);
 }
 
+/** With previews the top corner covers the pixel art, so the grip sits on the number row. */
+.timeline__cell--preview + .drag-grip {
+  inset-block: auto var(--space-1);
+}
+
 .timeline__fps {
   display: flex;
   align-items: center;

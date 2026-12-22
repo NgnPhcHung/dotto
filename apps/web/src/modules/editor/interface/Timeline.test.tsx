@@ -627,6 +627,38 @@ describe('Timeline', () => {
       expect(moveFrameTo).not.toHaveBeenCalled()
     })
 
+    it('each cell has one hidden grip cue, and a drag still lands on the right slot', () => {
+      const service = setup(3)
+      const items = within(screen.getByRole('list')).getAllByRole('listitem')
+      expect(items).toHaveLength(4)
+      for (const item of items) {
+        const grips = item.querySelectorAll(':scope > .drag-grip')
+        expect(grips).toHaveLength(1)
+        expect(grips[0]?.getAttribute('aria-hidden')).toBe('true')
+      }
+      const moveFrameTo = vi.spyOn(service, 'moveFrameTo')
+      layout()
+      dragFirstTo(120)
+      drop(120)
+      expect(moveFrameTo).toHaveBeenCalledWith(0, 2)
+      fireEvent.click(cell(3))
+      expect(service.getSnapshot().activeFrame).toBe(3)
+    })
+
+    it('a locked strip and a one-frame strip show no grip cue', () => {
+      const service = setup(1)
+      const grips = (): number => screen.getByRole('list').querySelectorAll('.drag-grip').length
+      expect(grips()).toBe(2)
+      act(() => service.setSessionLock(true))
+      expect(grips()).toBe(0)
+      act(() => service.setSessionLock(false))
+      expect(grips()).toBe(2)
+      act(() => {
+        service.deleteFrame()
+      })
+      expect(grips()).toBe(0)
+    })
+
     it('the move buttons show on narrow screens', () => {
       setup(1)
       for (const name of ['Move frame left', 'Move frame right']) {
