@@ -1,7 +1,9 @@
 export {
-  type ConfirmNewDocument,
+  type ConfirmAction,
+  type ConfirmAnswer,
+  type ConfirmRequest,
   handleBridgeRequest,
-  type NewDocumentAnswer,
+  type SessionControls,
 } from './application/mcp-handlers.ts'
 export { createRelayBridge, loadRelayToken } from './infrastructure/relay-bridge.adapter.ts'
 export {

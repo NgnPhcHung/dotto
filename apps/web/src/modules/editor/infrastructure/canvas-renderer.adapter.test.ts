@@ -365,3 +365,95 @@ describe('reveal', () => {
     expect(put.mock.calls.at(-1)?.[0].data[(2 * 16 + 2) * 4 + 3]).toBe(255)
   })
 })
+
+describe('selection overlay', () => {
+  const rect = { x: 1, y: 1, w: 2, h: 2 }
+  const by = { x: 3, y: 0 }
+  const part = new Uint8ClampedArray(2 * 2 * 4).fill(255)
+
+  const shown = () => {
+    const made = setup()
+    made.renderer.render(doc, 'all', V0)
+    return made
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('draws a dashed outline at rect + by and clears the dash after', () => {
+    const { renderer, ctx } = shown()
+    const dash = vi.spyOn(ctx, 'setLineDash')
+    const stroke = vi.spyOn(ctx, 'strokeRect')
+    renderer.setCamera({ zoom: 2, panX: 10, panY: 20 })
+    stroke.mockClear()
+    renderer.setSelection({ rect, by, part: null })
+    expect(stroke.mock.calls.filter((c) => c.join() === '17.5,21.5,5,5')).toHaveLength(2)
+    expect(dash.mock.calls.some(([segments]) => Array.from(segments).length > 0)).toBe(true)
+    expect(ctx.getLineDash()).toEqual([])
+  })
+
+  it('with a part, covers the source square and draws the part at the offset', () => {
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const { renderer, ctx } = shown()
+    renderer.setCamera({ zoom: 2, panX: 10, panY: 20 })
+    const styles: unknown[] = []
+    const origins: number[][] = []
+    const fill = vi.spyOn(ctx, 'fillRect').mockImplementation(() => {
+      styles.push(ctx.fillStyle)
+      origins.push([ctx.getTransform().e, ctx.getTransform().f])
+    })
+    const image = vi.spyOn(ctx, 'drawImage')
+    put.mockClear()
+    fill.mockClear()
+    renderer.setSelection({ rect, by, part })
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(put.mock.calls[0]?.[0].data).toEqual(part)
+    expect(origins.at(-1)).toEqual([10, 20])
+    expect(fill).toHaveBeenLastCalledWith(2, 2, 4, 4)
+    expect(styles.at(-1)).toBeInstanceOf(CanvasPattern)
+    expect(image).toHaveBeenLastCalledWith(
+      expect.objectContaining({ width: 2, height: 2 }),
+      8,
+      2,
+      4,
+      4,
+    )
+  })
+
+  it('keeps the part canvas while the part is the same array', () => {
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const { renderer, ctx } = shown()
+    put.mockClear()
+    renderer.setSelection({ rect, by, part })
+    renderer.setSelection({ rect, by: { x: 4, y: 1 }, part })
+    expect(put).toHaveBeenCalledTimes(1)
+    renderer.setSelection({ rect, by, part: part.slice() })
+    expect(put).toHaveBeenCalledTimes(2)
+    const image = vi.spyOn(ctx, 'drawImage')
+    image.mockClear()
+    renderer.setSelection({ rect, by, part: null })
+    expect(image).toHaveBeenCalledTimes(1)
+  })
+
+  it('clips a part pushed past the right edge', () => {
+    const { renderer, ctx } = shown()
+    const clip = vi.spyOn(ctx, 'clip')
+    const box = vi.spyOn(ctx, 'rect')
+    clip.mockClear()
+    box.mockClear()
+    renderer.setSelection({ rect, by: { x: 14, y: 0 }, part })
+    expect(clip).toHaveBeenCalled()
+    expect(box).toHaveBeenCalledWith(0, 0, 16, 16)
+  })
+
+  it('setSelection(null) removes the outline and the part', () => {
+    const { renderer, ctx } = shown()
+    renderer.setSelection({ rect, by, part })
+    const stroke = vi.spyOn(ctx, 'strokeRect')
+    const image = vi.spyOn(ctx, 'drawImage')
+    stroke.mockClear()
+    image.mockClear()
+    renderer.setSelection(null)
+    expect(stroke).toHaveBeenCalledTimes(1)
+    expect(image).toHaveBeenCalledTimes(1)
+  })
+})

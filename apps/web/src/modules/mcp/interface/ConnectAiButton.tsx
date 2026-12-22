@@ -1,10 +1,12 @@
-import type { BridgeResponse } from '@dotto/contract'
+import type { BridgeResponse, SessionInfo } from '@dotto/contract'
 import {
   type JSX,
   type KeyboardEvent,
   type MouseEvent,
+  type RefObject,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -12,18 +14,29 @@ import { env } from '../../../env.ts'
 import { type CopyState, useCopy } from '../../../shared/copy/use-copy.ts'
 import { Dialog } from '../../../shared/dialog/Dialog.tsx'
 import { nextTab } from '../../../shared/tabs/next-tab.ts'
-import { type EditorService, useEditorService } from '../../editor/editor.public.ts'
+import {
+  type CollabSession,
+  type RoomController,
+  useCollabSession,
+  useRoomController,
+} from '../../collab/collab.public.ts'
+import {
+  type EditorService,
+  useEditorService,
+  type ViewControls,
+} from '../../editor/editor.public.ts'
 import {
   type BridgeStatus,
-  type ConfirmNewDocument,
+  type ConfirmAction,
   createRelayBridge,
   createWsBridge,
   handleBridgeRequest,
   loadRelayToken,
+  type SessionControls,
   type WsBridge,
 } from '../mcp.public.ts'
-import { ConfirmNewDocumentDialog } from './ConfirmNewDocumentDialog.tsx'
-import { useNewDocumentConfirm } from './use-new-document-confirm.ts'
+import { ConfirmAiDialog } from './ConfirmAiDialog.tsx'
+import { useAiConfirm } from './use-ai-confirm.ts'
 import '../../../shared/tabs/tabs.css'
 import './connect-ai.css'
 
@@ -78,18 +91,58 @@ const saveDrawMode = (drawMode: DrawMode): void => {
   }
 }
 
+// -- Draw together --
+
+const NO_SESSION: SessionInfo = { phase: 'off', roomCode: null, message: null }
+
+// The mcp module never sees the collab internals: the AI gets this narrow view of the room.
+const createSessionControls = (room: RoomController, session: CollabSession): SessionControls => {
+  const isJoiningRoom = (): boolean => {
+    const { phase } = room.getSnapshot()
+
+    return phase === 'joining' || phase === 'connecting'
+  }
+
+  return {
+    info: () => {
+      const roomState = room.getSnapshot()
+      const { phase } = session.getSnapshot()
+
+      if (phase === 'hosting') {
+        return roomState.phase === 'hosting'
+          ? { phase, roomCode: roomState.code, message: roomState.message }
+          : { ...NO_SESSION, phase }
+      }
+      if (phase === 'joined') return { ...NO_SESSION, phase }
+      if (phase === 'waiting' || isJoiningRoom()) return { ...NO_SESSION, phase: 'joining' }
+
+      return NO_SESSION
+    },
+    host: () => room.host(),
+    join: (code) => room.join(code),
+    end: () => (isJoiningRoom() ? room.cancel() : session.end()),
+  }
+}
+
 // -- Bridge --
 
-// The draw mode is read per message, so changing it never reconnects the bridge.
+// The draw mode and the view are read per message, so changing them never reconnects the bridge.
 const createBridge = (
   mode: Mode,
   service: EditorService,
   token: string,
   isRealtime: () => boolean,
-  confirmNewDocument: ConfirmNewDocument,
+  confirm: ConfirmAction,
+  readView: () => ViewControls | null,
+  session: SessionControls,
 ): WsBridge => {
   const onMessage = (raw: unknown): Promise<BridgeResponse> =>
-    handleBridgeRequest(service, raw, { reveal: isRealtime(), confirmNewDocument })
+    handleBridgeRequest(service, raw, {
+      reveal: isRealtime(),
+      confirm,
+      view: readView(),
+      session,
+    })
 
   return mode === 'relay'
     ? createRelayBridge({ token, onMessage })
@@ -243,7 +296,12 @@ function LocalHelp(): JSX.Element {
   )
 }
 
-export function ConnectAiButton(): JSX.Element {
+type ConnectAiButtonProps = {
+  /** The canvas camera; the view tools refuse while it is empty. */
+  viewRef?: RefObject<ViewControls | null>
+}
+
+export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element {
   const service = useEditorService()
   const bridgeRef = useRef<WsBridge | null>(null)
   const [token] = useState(loadRelayToken)
@@ -253,11 +311,15 @@ export function ConnectAiButton(): JSX.Element {
   const helpTrigger = useRef<HTMLButtonElement | null>(null)
   const [drawMode, setDrawMode] = useState<DrawMode>(loadDrawMode)
   const drawModeRef = useRef(drawMode)
-  const { pending, confirm, dismiss } = useNewDocumentConfirm()
+  const { pending, confirm, dismiss } = useAiConfirm()
+  const room = useRoomController()
+  const collabSession = useCollabSession()
+  const session = useMemo(() => createSessionControls(room, collabSession), [room, collabSession])
 
   useEffect(() => {
     const isRealtime = (): boolean => drawModeRef.current === 'realtime'
-    const bridge = createBridge(mode, service, token, isRealtime, confirm)
+    const readView = (): ViewControls | null => viewRef?.current ?? null
+    const bridge = createBridge(mode, service, token, isRealtime, confirm, readView, session)
     bridgeRef.current = bridge
     // A dropped or closed bridge cannot carry the answer: the confirm closes as a failure.
     const unsubscribe = bridge.subscribe((next) => {
@@ -270,7 +332,7 @@ export function ConnectAiButton(): JSX.Element {
       unsubscribe()
       bridgeRef.current = null
     }
-  }, [mode, service, token, confirm, dismiss])
+  }, [mode, service, token, confirm, dismiss, viewRef, session])
 
   const live = isLive(status)
   const relayLabels: Partial<Record<BridgeStatus, string>> = {
@@ -364,9 +426,9 @@ export function ConnectAiButton(): JSX.Element {
         </Dialog>
       )}
       {pending && (
-        <ConfirmNewDocumentDialog
-          size={pending.size}
-          onReplace={() => pending.answer('replace')}
+        <ConfirmAiDialog
+          request={pending.request}
+          onConfirm={() => pending.answer('ok')}
           onCancel={() => pending.answer('cancel')}
         />
       )}

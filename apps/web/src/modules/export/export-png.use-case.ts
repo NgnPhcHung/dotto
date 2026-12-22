@@ -1,9 +1,10 @@
+import { LIMITS } from '@dotto/contract'
 import { downloadBlob } from '../../shared/download.ts'
 import { err, ok, type Result } from '../../shared/result.ts'
 import { compositeLayers, type EditorDocument, frameCount } from '../editor/editor.public.ts'
 import { encodePng, flattenOnto, type RgbColor, scalePixels } from './png-encoder.ts'
 
-const MAX_PNG_SCALE = 16
+const MAX_PNG_SCALE = LIMITS.maxExportScale
 export const MAX_PNG_SIDE = 4096
 
 /** Background used for "with background" exports, since drawings have none of their own. */

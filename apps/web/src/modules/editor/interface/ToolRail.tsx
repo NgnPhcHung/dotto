@@ -2,7 +2,15 @@ import { type JSX, type ReactNode, useState } from 'react'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { MAX_BRUSH_SIZE, type Tool } from '../application/editor.service.ts'
 import { useEditorService } from './EditorContext.tsx'
-import { EraserIcon, FillIcon, LineIcon, PencilIcon, PickerIcon, RectIcon } from './icons.tsx'
+import {
+  EraserIcon,
+  FillIcon,
+  LineIcon,
+  PencilIcon,
+  PickerIcon,
+  RectIcon,
+  SelectIcon,
+} from './icons.tsx'
 import { useEditorState } from './use-editor-state.ts'
 import './toolbar.css'
 
@@ -13,6 +21,7 @@ export const TOOLS: readonly { tool: Tool; label: string; key: string; icon: Rea
   { tool: 'rect', label: 'Rectangle', key: 'R', icon: <RectIcon /> },
   { tool: 'fill', label: 'Fill', key: 'F', icon: <FillIcon /> },
   { tool: 'picker', label: 'Color picker', key: 'I', icon: <PickerIcon /> },
+  { tool: 'select', label: 'Select', key: 'M', icon: <SelectIcon /> },
 ]
 
 export function ToolRail({ onPick }: { onPick?: () => void }): JSX.Element {

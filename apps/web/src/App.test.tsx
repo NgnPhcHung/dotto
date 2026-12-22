@@ -586,3 +586,60 @@ it('restoreEditor: a corrupt load keeps the store, so an edit is autosaved', asy
   expect(startupWarning).toContain('could not be restored')
   expect(store.save).toHaveBeenCalled()
 })
+
+// -- AI view tools --
+
+type FakeSocket = {
+  onopen: (() => void) | null
+  onmessage: ((e: { data: string }) => void) | null
+  send: ReturnType<typeof vi.fn>
+}
+
+it('App: an AI set_zoom reaches the canvas through the one view ref, so the AI is not told the canvas is gone', async () => {
+  const sockets: FakeSocket[] = []
+  const realWebSocket = globalThis.WebSocket
+  vi.stubGlobal(
+    'WebSocket',
+    class {
+      onopen = null
+      onclose = null
+      onerror = null
+      onmessage = null
+      send = vi.fn()
+      close = vi.fn()
+      constructor() {
+        sockets.push(this)
+      }
+    },
+  )
+  const restoreDialog = stubDialog()
+  try {
+    render(
+      <Providers service={createService()}>
+        <App startupWarning={null} />
+      </Providers>,
+    )
+    // The local helper uses a WebSocket, which is simpler to fake than the relay long poll.
+    fireEvent.click(screen.getByRole('button', { name: 'Help: connect AI' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Use the local helper app/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect AI' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    const socket = sockets[0]
+    act(() => socket?.onopen?.())
+
+    await act(async () => {
+      socket?.onmessage?.({
+        data: JSON.stringify({ id: 'z1', tool: 'set_zoom', args: { zoom: 4 } }),
+      })
+    })
+
+    const replies = socket?.send.mock.calls.map(([text]) => JSON.parse(String(text)))
+    expect(replies).toEqual([{ id: 'z1', ok: true, result: { zoom: 4 } }])
+    expect(screen.getByText('4×')).toBeTruthy()
+  } finally {
+    cleanup()
+    restoreDialog()
+    // Not unstubAllGlobals: that would also drop the file-wide ResizeObserver stub.
+    vi.stubGlobal('WebSocket', realWebSocket)
+  }
+})

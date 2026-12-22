@@ -11,10 +11,38 @@
     <meta property="og:type" content="website" />
     <link rel="preload" href="/fonts/VT323-Regular.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      html { background: #151517; }
+      .splash, .startup-error {
+        min-height: 100dvh;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        color: #f8fafc;
+        font: 600 20px system-ui, sans-serif;
+        text-align: center;
+      }
+      .splash { animation: splash-in 200ms ease-out 200ms both; }
+      @keyframes splash-in { from { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .splash { animation-duration: 1ms; } }
+    </style>
   </head>
   <body>
     <noscript>Dotto needs JavaScript to run the editor. Please enable JavaScript.</noscript>
-    <div id="root"></div>
+    <div id="root">
+      <div class="splash">
+        <svg width="64" height="64" viewBox="0 0 4 4" shape-rendering="crispEdges" aria-hidden="true">
+          <path fill="#22c55e" d="M0 0h2v2H0z" />
+          <path fill="#ef4444" d="M2 0h2v2H2z" />
+          <path fill="#f8fafc" d="M0 2h2v2H0z" />
+          <path fill="#f59e0b" d="M2 2h2v2H2z" />
+        </svg>
+        Dotto
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

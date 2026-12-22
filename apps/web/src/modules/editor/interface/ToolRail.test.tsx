@@ -37,6 +37,12 @@ describe('ToolRail', () => {
     expect(service.getSnapshot().activeTool).toBe('eraser')
   })
 
+  it('picks the select tool from its button', () => {
+    const service = setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    expect(service.getSnapshot().activeTool).toBe('select')
+  })
+
   it('marks only the active tool as pressed', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'Line' }))

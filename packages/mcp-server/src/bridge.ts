@@ -4,6 +4,8 @@ import {
   type BridgeRequest,
   type BridgeResponse,
   BridgeResponseSchema,
+  CONFIRM_TOOLS,
+  LIMITS,
   type ToolName,
 } from '@dotto/contract'
 import { type RawData, WebSocket, WebSocketServer } from 'ws'
@@ -28,8 +30,9 @@ type PendingCall = {
 }
 
 const HOST = '127.0.0.1'
-// Longer than the 15 s the tab gives the user to confirm new_document, so the tab's answer arrives first.
 const DEFAULT_TIMEOUT_MS = 20_000
+// The tab gets the call at once over the socket: the dialog + 3 s HOST_WAIT_MS + 2 s for the reply.
+const CONFIRM_TIMEOUT_MS = LIMITS.confirmTimeoutMs + 5_000
 const DEFAULT_MAX_PAYLOAD = 2 * 1024 * 1024
 const NOT_CONNECTED_MESSAGE = 'No editor tab is connected. Open Dotto and click "Connect AI".'
 
@@ -52,7 +55,6 @@ const parseJson = (text: string): unknown => {
 }
 
 export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const pending = new Map<string, PendingCall>()
   let tab: WebSocket | null = null
   let listeningPort = opts.port
@@ -141,6 +143,9 @@ export async function createBridge(opts: BridgeOptions): Promise<Bridge> {
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       return Promise.resolve(failure(id, NOT_CONNECTED_MESSAGE))
     }
+
+    const timeoutMs =
+      opts.timeoutMs ?? (CONFIRM_TOOLS.has(tool) ? CONFIRM_TIMEOUT_MS : DEFAULT_TIMEOUT_MS)
 
     return new Promise((resolve) => {
       const timer = setTimeout(

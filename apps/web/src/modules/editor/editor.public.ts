@@ -10,6 +10,7 @@ export {
   type EditorDeps,
   type EditorService,
   type EditorState,
+  LOCKED_MESSAGE,
   type PixelChange,
   type Tool,
 } from './application/editor.service.ts'
@@ -46,4 +47,5 @@ export {
   createCanvasRenderer,
 } from './infrastructure/canvas-renderer.adapter.ts'
 export { createLocalRecentColorsStore } from './infrastructure/recent-colors.storage.ts'
+export type { ViewControls } from './interface/CanvasView.tsx'
 export { EditorProvider, useEditorService } from './interface/EditorContext.tsx'

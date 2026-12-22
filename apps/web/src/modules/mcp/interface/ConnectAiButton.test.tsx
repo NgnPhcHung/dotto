@@ -1,9 +1,22 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { createRef, type RefObject } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
 import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
-import { createEditorService, EditorProvider } from '../../editor/editor.public.ts'
+import { ok } from '../../../shared/result.ts'
+import {
+  CollabProvider,
+  type CollabSession,
+  type CollabState,
+  type RoomController,
+  type RoomState,
+} from '../../collab/collab.public.ts'
+import {
+  createEditorService,
+  EditorProvider,
+  type ViewControls,
+} from '../../editor/editor.public.ts'
 import { ConnectAiButton } from './ConnectAiButton.tsx'
 
 type FakeSocket = {
@@ -27,7 +40,37 @@ class FakeWebSocket {
   }
 }
 
-const setup = () => {
+const COLLAB_IDLE: CollabState = { phase: 'idle', message: null }
+const ROOM_OFF: RoomState = { phase: 'off' }
+
+/** Draw together frozen in one state; the spies show which control the AI reached. */
+const fakeCollab = (roomState: RoomState = ROOM_OFF, collabState: CollabState = COLLAB_IDLE) => {
+  const session = {
+    subscribe: () => () => undefined,
+    getSnapshot: () => collabState,
+    start: vi.fn(() => ok(undefined)),
+    invite: vi.fn(async () => ok('INVITE-CODE')),
+    acceptAnswer: vi.fn(async (_code: string) => ok(undefined)),
+    join: vi.fn(async (_code: string) => ok('REPLY-CODE')),
+    cancel: vi.fn(),
+    end: vi.fn(),
+    moveCursor: vi.fn(),
+  } satisfies CollabSession
+  const room = {
+    subscribe: () => () => undefined,
+    getSnapshot: () => roomState,
+    host: vi.fn(async () => ok(undefined)),
+    join: vi.fn(async (_code: string) => ok(undefined)),
+    cancel: vi.fn(),
+  } satisfies RoomController
+
+  return { session, room }
+}
+
+const setup = (
+  viewRef?: RefObject<ViewControls | null>,
+  collab: ReturnType<typeof fakeCollab> = fakeCollab(),
+) => {
   vi.stubGlobal('WebSocket', FakeWebSocket)
   vi.stubGlobal(
     'fetch',
@@ -41,7 +84,9 @@ const setup = () => {
   })
   const view = render(
     <EditorProvider service={service}>
-      <ConnectAiButton />
+      <CollabProvider session={collab.session} room={collab.room}>
+        <ConnectAiButton viewRef={viewRef} />
+      </CollabProvider>
     </EditorProvider>,
   )
   return { ...view, service }
@@ -537,7 +582,7 @@ const refusal = (id: string, message: string): unknown => ({
   errors: [{ path: '', message }],
 })
 
-const CANCEL_MESSAGE = 'The user did not allow the new drawing. Nothing changed.'
+const CANCEL_MESSAGE = 'The user did not allow it. Nothing changed.'
 
 describe('ConnectAiButton: AI new_document confirm', () => {
   it('shows the asked size, says the drawing will be replaced and focuses Cancel', () => {
@@ -646,7 +691,7 @@ describe('ConnectAiButton: AI new_document confirm', () => {
     expect(dialogs.every((el) => el.hasAttribute('open'))).toBe(true)
   })
 
-  it('no answer in 15 seconds: closes itself, answers an error and keeps the drawing', async () => {
+  it('no answer in 60 seconds: closes itself, answers an error and keeps the drawing', async () => {
     const { service } = setup()
     const socket = connectLocalHelper()
     const before = service.getDocumentInfo().width
@@ -655,7 +700,7 @@ describe('ConnectAiButton: AI new_document confirm', () => {
     vi.useFakeTimers()
     askNewDocument(socket, 'n1')
 
-    act(() => vi.advanceTimersByTime(14_999))
+    act(() => vi.advanceTimersByTime(59_999))
     const isOpenBefore = screen.queryByRole('alertdialog') !== null
     act(() => vi.advanceTimersByTime(1))
     vi.useRealTimers()
@@ -704,9 +749,132 @@ describe('ConnectAiButton: AI new_document confirm', () => {
 
     await vi.waitFor(() =>
       expect(repliesOf(socket)).toEqual([
-        refusal('n2', 'Another new_document call is still waiting for the user. Nothing changed.'),
+        refusal('n2', 'Another call is still waiting for the user to confirm. Nothing changed.'),
       ]),
     )
     expect(confirmDialog()).toBeTruthy()
+  })
+
+  it('clear_palette while new_document waits: answers busy, keeps the palette and the open dialog', async () => {
+    const { service } = setup()
+    const socket = connectLocalHelper()
+    askNewDocument(socket, 'n1')
+
+    act(() => socket.onmessage?.({ data: JSON.stringify({ id: 'c1', tool: 'clear_palette' }) }))
+
+    await vi.waitFor(() =>
+      expect(repliesOf(socket)).toEqual([
+        refusal('c1', 'Another call is still waiting for the user to confirm. Nothing changed.'),
+      ]),
+    )
+    expect(confirmDialog()).toBeTruthy()
+    expect(service.getDocumentInfo().palette).toHaveLength(8)
+  })
+})
+
+// -- AI view tools --
+
+const askZoom = (socket: FakeSocket): Promise<void> =>
+  act(async () => {
+    socket.onmessage?.({ data: JSON.stringify({ id: 'z1', tool: 'set_zoom', args: { zoom: 4 } }) })
+  })
+
+describe('ConnectAiButton: AI view tools', () => {
+  it('set_zoom: reaches the canvas view that is on screen when the call comes', async () => {
+    const viewRef = createRef<ViewControls>()
+    setup(viewRef)
+    const socket = connectLocalHelper()
+    const setZoom = vi.fn()
+    // Filled after the bridge connects, as CanvasView does after its own mount.
+    viewRef.current = { zoom: () => 4, setZoom, panBy: vi.fn(), reset: vi.fn() }
+
+    await askZoom(socket)
+
+    expect(setZoom).toHaveBeenCalledWith(4)
+    expect(repliesOf(socket)).toEqual([{ id: 'z1', ok: true, result: { zoom: 4 } }])
+  })
+
+  it('set_zoom with no canvas view: answers that the canvas is not on screen', async () => {
+    setup()
+    const socket = connectLocalHelper()
+
+    await askZoom(socket)
+
+    expect(repliesOf(socket)).toEqual([
+      refusal('z1', 'The canvas is not on screen. Keep the Dotto tab open.'),
+    ])
+  })
+})
+
+// -- AI Draw together --
+
+const askTool = (socket: FakeSocket, tool: string): Promise<void> =>
+  act(async () => {
+    socket.onmessage?.({ data: JSON.stringify({ id: 's1', tool }) })
+  })
+
+const HOSTING: CollabState = { phase: 'hosting', you: 0, peers: [], cursors: [], message: null }
+
+describe('ConnectAiButton: AI Draw together', () => {
+  it.each([
+    ['no room', ROOM_OFF, COLLAB_IDLE, { phase: 'off', roomCode: null, message: null }],
+    [
+      'a hosted room with a code',
+      { phase: 'hosting', code: 'K7Q4PX', message: null },
+      HOSTING,
+      { phase: 'hosting', roomCode: 'K7Q4PX', message: null },
+    ],
+    [
+      'a hosted room with no codes',
+      { phase: 'hosting', code: null, message: 'Room codes are not available right now.' },
+      HOSTING,
+      { phase: 'hosting', roomCode: null, message: 'Room codes are not available right now.' },
+    ],
+    [
+      'a room that is joining',
+      { phase: 'joining', code: 'K7Q4PX' },
+      COLLAB_IDLE,
+      { phase: 'joining', roomCode: null, message: null },
+    ],
+    [
+      'a joined session',
+      ROOM_OFF,
+      { ...HOSTING, phase: 'joined' },
+      { phase: 'joined', roomCode: null, message: null },
+    ],
+  ] as const)(
+    'get_document_info with %s: reports the session',
+    async (_name, room, state, info) => {
+      setup(undefined, fakeCollab(room, state))
+      const socket = connectLocalHelper()
+
+      await askTool(socket, 'get_document_info')
+
+      expect(repliesOf(socket)).toEqual([
+        { id: 's1', ok: true, result: expect.objectContaining({ session: info }) },
+      ])
+    },
+  )
+
+  it('end_session while joining a room: cancels the join, not the session', async () => {
+    const collab = fakeCollab({ phase: 'joining', code: 'K7Q4PX' })
+    setup(undefined, collab)
+    const socket = connectLocalHelper()
+
+    await askTool(socket, 'end_session')
+
+    expect(collab.room.cancel).toHaveBeenCalledOnce()
+    expect(collab.session.end).not.toHaveBeenCalled()
+  })
+
+  it('end_session while hosting: ends the session', async () => {
+    const collab = fakeCollab({ phase: 'hosting', code: 'K7Q4PX', message: null }, HOSTING)
+    setup(undefined, collab)
+    const socket = connectLocalHelper()
+
+    await askTool(socket, 'end_session')
+
+    expect(collab.session.end).toHaveBeenCalledOnce()
+    expect(collab.room.cancel).not.toHaveBeenCalled()
   })
 })

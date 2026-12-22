@@ -1,5 +1,5 @@
 import type { Op } from '@dotto/contract'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PALETTE } from '../domain/default-palette.ts'
 import { celOf } from '../domain/layer.ts'
 import { readPixel, TILE, tileBytes, toDense } from '../domain/pixel-tiles.ts'
@@ -548,6 +548,77 @@ describe('createEditorService', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    [
+      'addPaletteColor',
+      (service: ReturnType<typeof makeService>) => service.addPaletteColor('#123456'),
+    ],
+    [
+      'removePaletteColor',
+      (service: ReturnType<typeof makeService>) => service.removePaletteColor('#000000ff'),
+    ],
+    ['clearPalette', (service: ReturnType<typeof makeService>) => service.clearPalette()],
+    ['setFps', (service: ReturnType<typeof makeService>) => service.setFps(12)],
+  ])('%s: bumps the revision but reports no dirty pixels and no dirty frames', (_, commit) => {
+    const service = makeService()
+    const before = service.getSnapshot().revision
+
+    commit(service)
+
+    expect(service.getSnapshot()).toMatchObject({
+      revision: before + 1,
+      dirty: { x: 0, y: 0, w: 0, h: 0 },
+      dirtyFrames: [],
+    })
+  })
+
+  it('a pixel commit after a palette commit still reports its own rect and frame', () => {
+    const service = makeService()
+    service.addPaletteColor('#123456')
+
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 3, y: 5 }] }], 'user')
+
+    expect(service.getSnapshot()).toMatchObject({
+      dirty: { x: 3, y: 5, w: 1, h: 1 },
+      dirtyFrames: [0],
+    })
+  })
+
+  // -- Autosave flush --
+
+  it('flushSave: after a stroke and before the 1 s debounce, saves once; a second flush with nothing pending does not save', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const save = vi.fn(async () => {})
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const service = createEditorService(
+      {
+        ...makeDeps(),
+        store: { save, load: async () => ({ status: 'empty' }) },
+        setTimer: (fn, ms) => {
+          timer = setTimeout(fn, ms)
+          return timer
+        },
+        clearTimer: () => clearTimeout(timer),
+      },
+      { width: 8, height: 8 },
+    )
+    service.beginStroke({ x: 1, y: 1 })
+    service.strokeTo({ x: 4, y: 1 })
+    service.endStroke()
+    await vi.advanceTimersByTimeAsync(500)
+
+    service.flushSave()
+    service.flushSave()
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith(service.getSnapshot().document)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
   // -- Documents --
 
   it('newDocument: validates the size and resets the history', () => {
@@ -641,6 +712,50 @@ describe('createEditorService', () => {
       fps: 8,
       onionSkin: false,
       playing: false,
+      activeLayerId: 'l1',
+      activeColor: '#000000ff',
+      activeTool: 'pencil',
+      brushSize: 1,
+      canUndo: false,
+      canRedo: false,
+      recentColors: [],
+      sessionLocked: false,
+    })
+  })
+
+  it('getDocumentInfo: reports the tool, brush, history and lock state the UI shows', () => {
+    const service = makeService()
+    service.addLayer()
+    service.setBrushSize(4)
+    service.setActiveColor('#00ff00')
+    service.beginStroke({ x: 1, y: 1 })
+    service.endStroke()
+    service.undo()
+    service.setActiveTool('fill')
+
+    expect(service.getDocumentInfo()).toMatchObject({
+      activeLayerId: service.getSnapshot().activeLayerId,
+      activeColor: '#00ff00ff',
+      activeTool: 'fill',
+      brushSize: 4,
+      canUndo: true,
+      canRedo: true,
+      sessionLocked: false,
+    })
+    expect(service.getDocumentInfo().activeLayerId).toBe('l2')
+  })
+
+  it('getDocumentInfo: reports recent colors and the session lock', () => {
+    const service = makeService()
+    service.setActiveColor('#ff0000')
+    service.beginStroke({ x: 1, y: 1 })
+    service.endStroke()
+    service.setSessionLock(true)
+
+    expect(service.getDocumentInfo()).toMatchObject({
+      recentColors: [RED],
+      canUndo: false,
+      sessionLocked: true,
     })
   })
 
@@ -724,5 +839,140 @@ describe('createEditorService', () => {
     expect(toDense(celOf(firstLayer(service), 0).pixels)).toEqual(pixelsBefore)
     expect(service.undo()).toBe(true)
     expect(service.getSnapshot().canUndo).toBe(false)
+  })
+
+  // -- Move op --
+
+  it('applyOps: move ops on 2 layers in one batch are one undo step, undo restores both', () => {
+    const service = makeService()
+    const added = service.addLayer()
+    if (!added.ok) throw new Error(added.error)
+    const ids = ['l1', added.value]
+    service.applyOps(
+      ids.map((layer) => ({ op: 'pixels', layer, color: RED, points: [{ x: 0, y: 0 }] })),
+      'user',
+    )
+    const layerPixels = (x: number): number[] =>
+      service.getSnapshot().document.layers.map((l) => readPixel(celOf(l, 0).pixels, x, 0))
+
+    service.applyOps(
+      ids.map((layer) => ({
+        op: 'move',
+        layer,
+        from: { x: 0, y: 0 },
+        to: { x: 1, y: 0 },
+        by: { x: 2, y: 0 },
+      })),
+      'user',
+    )
+
+    expect([layerPixels(0), layerPixels(2)]).toEqual([
+      [0, 0],
+      [0xff0000ff, 0xff0000ff],
+    ])
+    expect(service.undo()).toBe(true)
+    expect([layerPixels(0), layerPixels(2)]).toEqual([
+      [0xff0000ff, 0xff0000ff],
+      [0, 0],
+    ])
+  })
+
+  it('applyOps: a move op gives no color error and adds no recent color', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    const before = service.getSnapshot().recentColors
+    const move: Op = {
+      op: 'move',
+      layer: 'l1',
+      from: { x: 1, y: 1 },
+      to: { x: 1, y: 1 },
+      by: { x: 0, y: 1 },
+    }
+
+    expect(service.applyOps([move], 'user')).toEqual({ ok: true, applied: 1 })
+    expect(service.getSnapshot().recentColors).toEqual(before)
+    expect(pixelAt(service, 1, 2)).toBe(0xff0000ff)
+  })
+
+  it('applyOps: a move op with a corner outside the canvas fails for the user and the AI', () => {
+    const service = makeService()
+    const move = { op: 'move', layer: 'l1', by: { x: 1, y: 0 } } as const
+    const fromOutside: Op = { ...move, from: { x: 8, y: 0 }, to: { x: 0, y: 0 } }
+    const toOutside: Op = { ...move, from: { x: 0, y: 0 }, to: { x: 0, y: 8 } }
+
+    for (const source of ['user', 'ai'] as const) {
+      expect(service.applyOps([fromOutside, toOutside], source)).toEqual({
+        ok: false,
+        errors: [
+          { path: 'ops[0].from', message: 'point (8, 0) is outside the 8x8 canvas' },
+          { path: 'ops[1].to', message: 'point (0, 8) is outside the 8x8 canvas' },
+        ],
+      })
+    }
+  })
+
+  it('undo with a move interrupt: calls it once, returns false and keeps the history', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+
+    expect(service.undo()).toBe(false)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(service.getSnapshot().canUndo).toBe(true)
+    expect(pixelAt(service, 1, 1)).toBe(0xff0000ff)
+    expect(service.undo()).toBe(true)
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('redo with a move interrupt: calls it once, returns false and keeps the history', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    service.undo()
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+
+    expect(service.redo()).toBe(false)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(service.getSnapshot().canRedo).toBe(true)
+    expect(pixelAt(service, 1, 1)).toBe(0)
+    expect(service.redo()).toBe(true)
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('undo after the move interrupt is set back to null: undoes as normal', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+    service.setMoveInterrupt(null)
+
+    expect(service.undo()).toBe(true)
+    expect(cancel).not.toHaveBeenCalled()
+    expect(pixelAt(service, 1, 1)).toBe(0)
+  })
+
+  it('newDocument with a move interrupt: calls it once and still replaces the document', () => {
+    const service = makeService()
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+
+    expect(service.newDocument(4, 3).ok).toBe(true)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(service.getSnapshot().document).toMatchObject({ width: 4, height: 3 })
+    service.newDocument(5, 5)
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('openDocument with a move interrupt: calls it once and still replaces the document', () => {
+    const service = makeService()
+    const next = createEditorService(makeDeps(), { width: 3, height: 2 }).getSnapshot().document
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+
+    service.openDocument(next)
+
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(service.getSnapshot().document).toBe(next)
   })
 })

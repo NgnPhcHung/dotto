@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { App } from './App.tsx'
 import { isUpdatesPath, UpdatesPage } from './modules/changelog/interface/UpdatesPage.tsx'
 import {
@@ -20,6 +20,7 @@ import {
   type StoreLoadResult,
 } from './modules/editor/editor.public.ts'
 import { EditorProvider } from './modules/editor/interface/EditorContext.tsx'
+import { installAwayTitle } from './shared/away-title.ts'
 import './styles.css'
 
 const AUTOSAVE_UNAVAILABLE = 'Autosave is not available'
@@ -52,6 +53,24 @@ export const restoreEditor = async (
   }
 }
 
+const showFatalError = (root: HTMLElement, error: unknown): void => {
+  console.error(error)
+  const message = document.createElement('p')
+  message.className = 'startup-error'
+  message.setAttribute('role', 'alert')
+  message.textContent = 'Dotto stopped working. Reload the page.'
+  root.replaceChildren(message)
+}
+
+// React reports render errors here, not to the caller of render().
+const createAppRoot = (root: HTMLElement): Root =>
+  createRoot(root, {
+    onUncaughtError: (error, errorInfo) => {
+      console.error(errorInfo.componentStack)
+      showFatalError(root, error)
+    },
+  })
+
 const start = async (root: HTMLElement): Promise<void> => {
   // Restore before the first render: input on a blank canvas would autosave over the drawing.
   const { service, startupWarning } = await restoreEditor(createIndexedDbStore(), {
@@ -63,6 +82,11 @@ const start = async (root: HTMLElement): Promise<void> => {
       if (typeof handle === 'number') clearTimeout(handle)
     },
   })
+  // Save a pending change when the tab is hidden; pagehide is best effort.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') service.flushSave()
+  })
+  window.addEventListener('pagehide', () => service.flushSave())
 
   const session = createCollabSession({
     editor: service,
@@ -82,7 +106,7 @@ const start = async (root: HTMLElement): Promise<void> => {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
 
-  createRoot(root).render(
+  createAppRoot(root).render(
     <StrictMode>
       <EditorProvider service={service}>
         <CollabProvider session={session} room={room}>
@@ -95,7 +119,7 @@ const start = async (root: HTMLElement): Promise<void> => {
 
 const showUpdates = (root: HTMLElement): void => {
   document.title = 'Updates · Dotto'
-  createRoot(root).render(
+  createAppRoot(root).render(
     <StrictMode>
       <UpdatesPage />
     </StrictMode>,
@@ -104,6 +128,7 @@ const showUpdates = (root: HTMLElement): void => {
 
 const root = document.getElementById('root')
 if (root) {
+  installAwayTitle()
   if (isUpdatesPath(window.location.pathname)) showUpdates(root)
-  else void start(root)
+  else start(root).catch((error: unknown) => showFatalError(root, error))
 }

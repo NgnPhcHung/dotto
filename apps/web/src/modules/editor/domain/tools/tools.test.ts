@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { celOf, createLayer } from '../layer.ts'
 import { applyPatch } from '../patch.ts'
-import { tileBytes, toDense, writePixel } from '../pixel-tiles.ts'
+import { readPixel, tileBytes, toDense, writePixel } from '../pixel-tiles.ts'
 import { fillTool } from './fill.tool.ts'
 import { linePoints, lineTool } from './line.tool.ts'
+import { moveTool } from './move.tool.ts'
 import { pencilTool } from './pencil.tool.ts'
 import { rectTool } from './rect.tool.ts'
 
 const RED = 0xff0000ff
+const GREEN = 0x00ff00ff
+const BLUE = 0x0000ffff
 const p = (x: number, y: number) => ({ x, y })
 
 describe('tools', () => {
@@ -99,6 +102,47 @@ describe('tools', () => {
     lineTool(l, 4, 4, { color: RED, from: p(0, 0), to: p(3, 3) })
     rectTool(l, 4, 4, { color: RED, from: p(0, 0), to: p(3, 3), filled: true })
     fillTool(l, 4, 4, { color: RED, at: p(0, 0) })
+    moveTool(l, 4, 4, { from: p(0, 0), to: p(3, 3), by: p(1, 1) })
     expect(toDense(l.pixels)).toEqual(before)
+  })
+
+  it('move: overlapping by 1, every source pixel lands and the old place is transparent', () => {
+    const l = celOf(createLayer('a', 'a', 8, 8), 0)
+    writePixel(l.pixels, 1, 1, RED)
+    writePixel(l.pixels, 2, 1, BLUE)
+
+    applyPatch(l, moveTool(l, 8, 8, { from: p(1, 1), to: p(2, 1), by: p(1, 0) }), 'forward')
+
+    expect([0, 1, 2, 3].map((x) => readPixel(l.pixels, x, 1))).toEqual([0, 0, RED, BLUE])
+  })
+
+  it('move: a transparent part pixel keeps the pixel under it', () => {
+    const l = celOf(createLayer('a', 'a', 8, 8), 0)
+    writePixel(l.pixels, 3, 3, GREEN)
+    writePixel(l.pixels, 5, 5, BLUE)
+
+    applyPatch(l, moveTool(l, 8, 8, { from: p(4, 4), to: p(5, 5), by: p(-1, -1) }), 'forward')
+
+    expect(readPixel(l.pixels, 3, 3)).toBe(GREEN)
+    expect(readPixel(l.pixels, 4, 4)).toBe(BLUE)
+    expect(readPixel(l.pixels, 5, 5)).toBe(0)
+  })
+
+  it('move: pixels moved past the edge are lost, corners in any order', () => {
+    const l = celOf(createLayer('a', 'a', 8, 8), 0)
+    writePixel(l.pixels, 6, 0, RED)
+    writePixel(l.pixels, 7, 0, BLUE)
+
+    applyPatch(l, moveTool(l, 8, 8, { from: p(7, 0), to: p(6, 0), by: p(1, 0) }), 'forward')
+
+    const row = Array.from({ length: 8 }, (_, x) => readPixel(l.pixels, x, 0))
+    expect(row).toEqual([0, 0, 0, 0, 0, 0, 0, RED])
+  })
+
+  it('move: a zero offset gives an empty patch', () => {
+    const l = celOf(createLayer('a', 'a', 8, 8), 0)
+    writePixel(l.pixels, 1, 1, RED)
+
+    expect(moveTool(l, 8, 8, { from: p(0, 0), to: p(7, 7), by: p(0, 0) }).indices.length).toBe(0)
   })
 })

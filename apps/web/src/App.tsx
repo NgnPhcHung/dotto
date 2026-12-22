@@ -5,7 +5,7 @@ import {
   useCollabSession,
   useCursorMarkers,
 } from './modules/collab/collab.public.ts'
-import { CanvasView } from './modules/editor/interface/CanvasView.tsx'
+import { CanvasView, type ViewControls } from './modules/editor/interface/CanvasView.tsx'
 import { Icon, LayersIcon } from './modules/editor/interface/icons.tsx'
 import { LayersPanel } from './modules/editor/interface/LayersPanel.tsx'
 import { PalettePanel } from './modules/editor/interface/PalettePanel.tsx'
@@ -26,6 +26,8 @@ const TOOLS_SHEET_ID = 'app-tools'
 export function App({ startupWarning }: AppProps): JSX.Element {
   const [warning, setWarning] = useState(startupWarning)
   const [zoom, setZoom] = useState(1)
+  // CanvasView fills it; the AI view tools read it per call.
+  const viewRef = useRef<ViewControls | null>(null)
   const { isMenuOpen, toggleMenu, closeMenu, header, menuButton } = useAppMenu()
   const sheets = useSheets()
 
@@ -63,7 +65,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <div className="app__end">
           <WhatsNewButton />
           <SessionButton />
-          <ConnectAiButton />
+          <ConnectAiButton viewRef={viewRef} />
         </div>
       </header>
       {isMenuOpen && <div className="app__menu-scrim" aria-hidden="true" onClick={closeMenu} />}
@@ -85,7 +87,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <ToolRail onPick={sheets.closeAndFocus} />
       </div>
       <main aria-label="Canvas" className="app__canvas">
-        <CollabCanvas onZoomChange={setZoom} />
+        <CollabCanvas onZoomChange={setZoom} viewRef={viewRef} />
       </main>
       <SheetButtons sheets={sheets} />
       <aside
@@ -108,10 +110,22 @@ export function App({ startupWarning }: AppProps): JSX.Element {
 }
 
 // Its own component so ~60 cursor updates a second re-render only the canvas, not the whole app.
-function CollabCanvas({ onZoomChange }: { onZoomChange: (zoom: number) => void }): JSX.Element {
+type CollabCanvasProps = {
+  onZoomChange: (zoom: number) => void
+  viewRef: RefObject<ViewControls | null>
+}
+
+function CollabCanvas({ onZoomChange, viewRef }: CollabCanvasProps): JSX.Element {
   const session = useCollabSession()
   const markers = useCursorMarkers()
-  return <CanvasView onZoomChange={onZoomChange} onHover={session.moveCursor} markers={markers} />
+  return (
+    <CanvasView
+      onZoomChange={onZoomChange}
+      onHover={session.moveCursor}
+      markers={markers}
+      viewRef={viewRef}
+    />
+  )
 }
 
 // -- App menu --

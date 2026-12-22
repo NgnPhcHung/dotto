@@ -78,6 +78,13 @@ describe('Toolbar', () => {
     )
   })
 
+  it('sets the select tool on M', () => {
+    const service = setup()
+    fireEvent.keyDown(window, { key: 'm' })
+    expect(service.getSnapshot().activeTool).toBe('select')
+    expect(screen.getByRole('button', { name: 'Select' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('ignores shortcuts pressed inside an open modal', () => {
     const service = setup()
     const modal = render(

@@ -1,11 +1,18 @@
 import type { Renderer } from '../application/editor.ports.ts'
 import { compositeLayers, type FrameView } from '../domain/composite.ts'
-import type { Rect } from '../domain/geometry.ts'
+import type { Point, Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
 import { TILE } from '../domain/pixel-tiles.ts'
 import { type Camera, snapToDevicePixel } from './camera.ts'
 
+export type SelectionOverlay = {
+  readonly rect: Rect
+  readonly by: Point
+  readonly part: Uint8ClampedArray | null
+}
+
 export type CanvasRenderer = Renderer & {
+  setSelection(overlay: SelectionOverlay | null): void
   setCamera(cam: Camera): void
   resize(cssW: number, cssH: number, dpr: number): void
   reveal(doc: EditorDocument, order: Uint32Array, view: FrameView): void
@@ -43,6 +50,8 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
   let cssW = canvas.width
   let cssH = canvas.height
   let dpr = 1
+  let selection: SelectionOverlay | null = null
+  let partCanvas: HTMLCanvasElement | null = null
 
   const tile = document.createElement('canvas')
   tile.width = CHECK * 2
@@ -72,6 +81,24 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     ctx.restore()
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(offscreen, panX, panY, w, h)
+    if (selection && partCanvas) {
+      const { rect, by } = selection
+      ctx.save()
+      ctx.translate(panX, panY)
+      ctx.beginPath()
+      ctx.rect(0, 0, w, h)
+      ctx.clip()
+      ctx.fillStyle = pattern ?? '#9e9ea4'
+      ctx.fillRect(rect.x * zoom, rect.y * zoom, rect.w * zoom, rect.h * zoom)
+      ctx.drawImage(
+        partCanvas,
+        (rect.x + by.x) * zoom,
+        (rect.y + by.y) * zoom,
+        rect.w * zoom,
+        rect.h * zoom,
+      )
+      ctx.restore()
+    }
     if (zoom >= GRID_MIN_ZOOM) {
       ctx.strokeStyle = 'rgba(0,0,0,0.25)'
       ctx.lineWidth = 1 / dpr
@@ -90,6 +117,18 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
         ctx.lineTo(panX + x1 * zoom, panY + y * zoom + o)
       }
       ctx.stroke()
+    }
+    if (selection) {
+      const { rect, by } = selection
+      const x = panX + (rect.x + by.x) * zoom
+      const y = panY + (rect.y + by.y) * zoom
+      ctx.lineWidth = 1
+      ctx.strokeStyle = '#000'
+      ctx.strokeRect(x - 0.5, y - 0.5, rect.w * zoom + 1, rect.h * zoom + 1)
+      ctx.strokeStyle = '#fff'
+      ctx.setLineDash([4, 4])
+      ctx.strokeRect(x - 0.5, y - 0.5, rect.w * zoom + 1, rect.h * zoom + 1)
+      ctx.setLineDash([])
     }
     ctx.strokeStyle = 'rgba(255,255,255,0.12)'
     ctx.lineWidth = 1
@@ -214,6 +253,25 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
       if (pending === null) pending = window.requestAnimationFrame(frame)
     },
     dispose: clearQueue,
+    setSelection(overlay: SelectionOverlay | null): void {
+      const part = overlay?.part ?? null
+      if (part !== (selection?.part ?? null)) {
+        partCanvas = null
+        if (overlay && part) {
+          partCanvas = document.createElement('canvas')
+          partCanvas.width = overlay.rect.w
+          partCanvas.height = overlay.rect.h
+          const partCtx = partCanvas.getContext('2d')
+          if (partCtx) {
+            const image = partCtx.createImageData(overlay.rect.w, overlay.rect.h)
+            image.data.set(part)
+            partCtx.putImageData(image, 0, 0)
+          }
+        }
+      }
+      selection = overlay
+      draw()
+    },
     setCamera(next: Camera): void {
       cam = next
       draw()

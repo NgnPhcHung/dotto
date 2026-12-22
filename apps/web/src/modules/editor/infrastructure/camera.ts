@@ -1,9 +1,10 @@
+import { LIMITS } from '@dotto/contract'
 import type { Point } from '../domain/geometry.ts'
 
 export type Camera = { readonly zoom: number; readonly panX: number; readonly panY: number }
 
-export const MIN_ZOOM = 1 / 16
-export const MAX_ZOOM = 64
+export const MIN_ZOOM = LIMITS.minZoom
+export const MAX_ZOOM = LIMITS.maxZoom
 
 const clampZoom = (zoom: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
 

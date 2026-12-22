@@ -37,15 +37,16 @@ import {
 import { MAX_RECENT_COLORS, pushRecentColor } from '../domain/recent-colors.ts'
 import { fillTool } from '../domain/tools/fill.tool.ts'
 import { linePoints, lineTool } from '../domain/tools/line.tool.ts'
+import { moveTool } from '../domain/tools/move.tool.ts'
 import { pencilTool } from '../domain/tools/pencil.tool.ts'
 import { rectTool } from '../domain/tools/rect.tool.ts'
 import type { DocumentStore, RecentColorsStore } from './editor.ports.ts'
 
 // -- Types --
 
-export const MAX_BRUSH_SIZE = 32
+export const MAX_BRUSH_SIZE = LIMITS.maxBrushSize
 
-export type Tool = 'pencil' | 'eraser' | 'line' | 'rect' | 'fill' | 'picker'
+export type Tool = 'pencil' | 'eraser' | 'line' | 'rect' | 'fill' | 'picker' | 'select'
 
 export type EditorState = {
   readonly document: EditorDocument
@@ -132,6 +133,8 @@ export type EditorService = {
   addPaletteColor(hex: string): Result<void>
   removePaletteColor(hex: string): void
   clearPalette(): void
+  /** While set, undo and redo only call it, and a document replace calls it first; each call clears it. */
+  setMoveInterrupt(cancel: (() => void) | null): void
   undo(): boolean
   redo(): boolean
   newDocument(width: number, height: number): Result<void>
@@ -148,6 +151,8 @@ export type EditorService = {
   /** Writes pixels from a peer: no history, no recent colors, no `subscribePixels` call. */
   applyRemotePixels(changes: readonly PixelChange[]): Result<void>
   setSessionLock(on: boolean): void
+  /** Writes a pending autosave now instead of after the debounce; does nothing when none is pending. */
+  flushSave(): void
 }
 
 // -- Pure helpers --
@@ -155,6 +160,8 @@ export type EditorService = {
 const AUTOSAVE_MS = 1000
 const DEFAULT_SIDE = 32
 const MAX_POINTER_COORD = 65_536
+// Palette and fps commits change the saved document but no pixel, so the canvas redraws nothing.
+const NO_PIXELS: Rect = Object.freeze({ x: 0, y: 0, w: 0, h: 0 })
 export const LOCKED_MESSAGE = 'Locked during a shared session'
 
 const isValidSide = (side: number): boolean =>
@@ -213,6 +220,9 @@ const findOutsidePoint = (
       return isOutside(op.to) ? ['to', op.to] : undefined
     case 'fill':
       return isOutside(op.at) ? ['at', op.at] : undefined
+    case 'move':
+      if (isOutside(op.from)) return ['from', op.from]
+      return isOutside(op.to) ? ['to', op.to] : undefined
   }
 }
 
@@ -221,7 +231,7 @@ const checkOp = (doc: EditorDocument, op: Op, i: number, source: 'user' | 'ai'):
   if (!doc.layers.some((l) => l.id === op.layer)) {
     errors.push({ path: `ops[${i}].layer`, message: `unknown layer: ${op.layer}` })
   }
-  if (!HexSchema.safeParse(op.color).success) {
+  if (op.op !== 'move' && !HexSchema.safeParse(op.color).success) {
     errors.push({ path: `ops[${i}].color`, message: `invalid color: ${op.color}` })
   }
   // One error per op is enough to fix the batch; a bad 65k-point list must not flood the reply.
@@ -249,6 +259,7 @@ const checkOps = (doc: EditorDocument, ops: readonly Op[], source: 'user' | 'ai'
 
 const runOp = (cel: Cel, doc: EditorDocument, op: Op): Patch => {
   const { width, height } = doc
+  if (op.op === 'move') return moveTool(cel, width, height, op)
   const color = parseHex(op.color)
   switch (op.op) {
     case 'pixels':
@@ -325,6 +336,7 @@ export const createEditorService = (
   let saveSeq = 0
   let stroke: OpenStroke | undefined
   let sessionLocked = false
+  let moveInterrupt: (() => void) | null = null
 
   const buildSnapshot = (): EditorState => ({
     document: doc,
@@ -361,23 +373,32 @@ export const createEditorService = (
   const emitPatch = (patch: Patch, colors: Uint32Array): void =>
     emitPixels({ layerId: patch.layerId, frame: patch.frame, indices: patch.indices, colors })
 
+  const writeSave = (store: DocumentStore): void => {
+    saveTimer = undefined
+    // Saves can settle out of order; only the newest one may set or clear the error.
+    const seq = ++saveSeq
+    store.save(doc).then(
+      () => {
+        if (seq === saveSeq) setSaveError(false)
+      },
+      () => {
+        if (seq === saveSeq) setSaveError(true)
+      },
+    )
+  }
+
   const scheduleSave = (): void => {
     const { store } = deps
     if (!store) return
     if (saveTimer !== undefined) deps.clearTimer(saveTimer)
-    saveTimer = deps.setTimer(() => {
-      saveTimer = undefined
-      // Saves can settle out of order; only the newest one may set or clear the error.
-      const seq = ++saveSeq
-      store.save(doc).then(
-        () => {
-          if (seq === saveSeq) setSaveError(false)
-        },
-        () => {
-          if (seq === saveSeq) setSaveError(true)
-        },
-      )
-    }, AUTOSAVE_MS)
+    saveTimer = deps.setTimer(() => writeSave(store), AUTOSAVE_MS)
+  }
+
+  const flushSave = (): void => {
+    const { store } = deps
+    if (!store || saveTimer === undefined) return
+    deps.clearTimer(saveTimer)
+    writeSave(store)
   }
 
   const setSaveError = (value: boolean): void => {
@@ -415,6 +436,9 @@ export const createEditorService = (
       nextDirtyFrames,
     )
   }
+
+  const commitWithoutPixels = (next: EditorDocument): void =>
+    commitDocument(next, NO_PIXELS, undefined, [])
 
   /** Updates and saves the list, but does not publish: the caller does. */
   const rememberColors = (hexes: readonly string[]): void => {
@@ -628,7 +652,7 @@ export const createEditorService = (
     const isValid = Number.isInteger(fps) && fps >= 1 && fps <= LIMITS.maxFps
     if (!isValid) return err(`fps must be an integer from 1 to ${LIMITS.maxFps}`)
     if (fps === doc.fps) return ok(undefined)
-    commitDocument({ ...doc, fps }, 'all')
+    commitWithoutPixels({ ...doc, fps })
     return ok(undefined)
   }
 
@@ -685,7 +709,7 @@ export const createEditorService = (
       recordPatch(builder, patch, doc.width)
       // Applied at once so a later op in the batch (e.g. fill) sees the earlier ones.
       applyPatch(cel, patch, 'forward')
-      if (source === 'user') painted.push(toHex(parseHex(op.color)))
+      if (source === 'user' && op.op !== 'move') painted.push(toHex(parseHex(op.color)))
       if (seen) {
         if (op.op === 'pixels') for (const p of op.points) mark(p.y * doc.width + p.x)
         else for (const j of patch.indices) mark(j)
@@ -840,7 +864,18 @@ export const createEditorService = (
     }
   }
 
+  /** Returns true when a floating move was cancelled. */
+  const interruptMove = (): boolean => {
+    const cancel = moveInterrupt
+    if (!cancel) return false
+    // Cleared before the call, so a cancel that undoes or replaces the document does not loop.
+    moveInterrupt = null
+    cancel()
+    return true
+  }
+
   const undo = (): boolean => {
+    if (interruptMove()) return false
     endStroke()
     const entry = history.undo()
     if (!entry) return false
@@ -849,6 +884,7 @@ export const createEditorService = (
   }
 
   const redo = (): boolean => {
+    if (interruptMove()) return false
     endStroke()
     const entry = history.redo()
     if (!entry) return false
@@ -888,19 +924,19 @@ export const createEditorService = (
     if (doc.palette.length >= LIMITS.maxPalette) {
       return err(`a palette has at most ${LIMITS.maxPalette} colors`)
     }
-    commitDocument({ ...doc, palette: [...doc.palette, color.value] }, 'all')
+    commitWithoutPixels({ ...doc, palette: [...doc.palette, color.value] })
     return ok(undefined)
   }
 
   const removePaletteColor = (hex: string): void => {
     const color = normalizeHex(hex)
     if (!color.ok || !doc.palette.includes(color.value)) return
-    commitDocument({ ...doc, palette: doc.palette.filter((c) => c !== color.value) }, 'all')
+    commitWithoutPixels({ ...doc, palette: doc.palette.filter((c) => c !== color.value) })
   }
 
   const clearPalette = (): void => {
     if (doc.palette.length === 0) return
-    commitDocument({ ...doc, palette: [] }, 'all')
+    commitWithoutPixels({ ...doc, palette: [] })
   }
 
   // -- Documents --
@@ -918,6 +954,7 @@ export const createEditorService = (
     if (frames > maxFramesOf(next) || next.layers.length > LIMITS.maxLayers) {
       throw new Error('the document is over the size budget')
     }
+    interruptMove()
     endStroke()
     history.clear()
     activeLayerId = top.id
@@ -1019,6 +1056,14 @@ export const createEditorService = (
     fps: doc.fps,
     onionSkin,
     playing,
+    activeLayerId,
+    activeColor,
+    activeTool,
+    brushSize,
+    canUndo: history.canUndo(),
+    canRedo: history.canRedo(),
+    recentColors,
+    sessionLocked,
   })
 
   const getRegion = (args: RegionArgs): Result<string[][]> => {
@@ -1062,6 +1107,9 @@ export const createEditorService = (
     addPaletteColor: unlessLocked(addPaletteColor),
     removePaletteColor: skipWhenLocked(removePaletteColor),
     clearPalette: skipWhenLocked(clearPalette),
+    setMoveInterrupt(cancel) {
+      moveInterrupt = cancel
+    },
     undo,
     redo,
     newDocument: unlessLocked(newDocument),
@@ -1081,5 +1129,6 @@ export const createEditorService = (
     },
     applyRemotePixels,
     setSessionLock,
+    flushSave,
   }
 }
