@@ -18,6 +18,7 @@ import { computeTooltipPosition, type TooltipPlacement } from './position.ts'
 import './tooltip.css'
 
 const SHOW_DELAY_MS = 400
+const PRESS_FOCUS_WINDOW_MS = 1000
 
 /** Hide function of the tooltip that is open now, so only one tooltip shows at a time. */
 let activeHide: (() => void) | undefined
@@ -89,6 +90,7 @@ export const Tooltip = ({
   const triggerRef = useRef<HTMLElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const pressedAtRef = useRef(Number.NEGATIVE_INFINITY)
   const [open, setOpen] = useState(false)
   const [host, setHost] = useState<HTMLElement>(document.body)
   const [position, setPosition] = useState<Position | null>(null)
@@ -214,13 +216,25 @@ export const Tooltip = ({
     hide()
   }
 
+  /**
+   * A pointer press stores its time; a focus within `PRESS_FOCUS_WINDOW_MS` of it is caused by
+   * the press and does not open the tooltip. Text fields match `:focus-visible` even on a click
+   * or tap, so that check alone is not enough. Mouse focus comes in the same task and a touch
+   * tap focuses shortly after pointerup. The press must expire because some presses never
+   * focus (Safari on macOS does not focus a button on click; `pointercancel` after a touch
+   * drag), and a stale press would skip a later keyboard focus. A blur also resets it.
+   */
   const onPointerDown = (event: PointerEvent<HTMLElement>): void => {
     childProps.onPointerDown?.(event)
+    pressedAtRef.current = Date.now()
     hide()
   }
 
   const onFocus = (event: FocusEvent<HTMLElement>): void => {
     childProps.onFocus?.(event)
+    const pressed = Date.now() - pressedAtRef.current < PRESS_FOCUS_WINDOW_MS
+    pressedAtRef.current = Number.NEGATIVE_INFINITY
+    if (pressed) return
     if (!event.currentTarget.matches(':focus-visible')) return
     cancelShow()
     show()
@@ -228,6 +242,7 @@ export const Tooltip = ({
 
   const onBlur = (event: FocusEvent<HTMLElement>): void => {
     childProps.onBlur?.(event)
+    pressedAtRef.current = Number.NEGATIVE_INFINITY
     hide()
   }
 

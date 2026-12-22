@@ -1,4 +1,6 @@
 export {
+  DEFAULT_EXPORT_BACKGROUND,
+  type ExportBackground,
   exportPngBytes,
   exportPngFile,
   exportSpriteSheetBytes,

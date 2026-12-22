@@ -1,6 +1,7 @@
-import { type JSX, useEffect, useRef, useState } from 'react'
+import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Result } from '../../../shared/result.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
+import { LOCKED_MESSAGE } from '../application/editor.service.ts'
 import { frameCount } from '../domain/layer.ts'
 import { useEditorService } from './EditorContext.tsx'
 import { createFramePreviews, previewBox } from './frame-preview.ts'
@@ -16,7 +17,9 @@ import {
   TrashIcon,
 } from './icons.tsx'
 import { LockTip } from './LockTip.tsx'
+import { useDragReorder } from './use-drag-reorder.ts'
 import { useEditorState } from './use-editor-state.ts'
+import './drag-reorder.css'
 import './timeline.css'
 
 const FRAME_PREVIEWS_STORAGE_KEY = 'dotto.frame-previews'
@@ -45,16 +48,23 @@ export function Timeline(): JSX.Element {
   const [draft, setDraft] = useState<string | null>(null)
   const [prevLocked, setPrevLocked] = useState(locked)
   const [failure, setFailure] = useState<{ message: string; doc: typeof doc } | null>(null)
+  /**
+   * A locked long press; kept apart from `failure` because remote edits replace the document while locked.
+   * Only the next press clears it, so the click that ends the long press does not.
+   */
+  const [lockPressed, setLockPressed] = useState(false)
   const stripRef = useRef<HTMLOListElement>(null)
+  const refocusFrame = useRef<number | null>(null)
   const n = frameCount(doc)
   const fps = doc.fps
   /** A lock drops an FPS value typed before it, so a later blur does not commit it. */
   if (locked !== prevLocked) {
     setPrevLocked(locked)
     if (locked) setDraft(null)
+    else setLockPressed(false)
   }
-  // The message belongs to the document it came from; a new document hides it.
-  const error = failure?.doc === doc ? failure.message : ''
+  /** Other messages belong to the document they came from; a new document hides them. */
+  const error = lockPressed ? LOCKED_MESSAGE : failure?.doc === doc ? failure.message : ''
   const setError = (message: string): void => setFailure(message ? { message, doc } : null)
   const commitFps = (): void => {
     if (draft === null) return
@@ -90,6 +100,27 @@ export function Timeline(): JSX.Element {
     service.setPlaying(false)
     setError(result.ok ? '' : result.error)
   }
+  const resetKey = useMemo(() => [doc, locked], [doc, locked])
+  const { listRef, itemProps } = useDragReorder({
+    axis: 'x',
+    count: n,
+    disabled: locked,
+    resetKey,
+    onStart: () => service.setPlaying(false),
+    onDrop: (from, to) => {
+      const result = service.moveFrameTo(from, to)
+      if (result.ok) refocusFrame.current = to
+      run(result)
+    },
+    onLockedPress: () => setLockPressed(true),
+  })
+  const setStrip = useCallback(
+    (el: HTMLOListElement | null) => {
+      stripRef.current = el
+      return listRef(el)
+    },
+    [listRef],
+  )
   const go = (index: number): void => {
     setError('')
     service.setActiveFrame(index)
@@ -101,7 +132,7 @@ export function Timeline(): JSX.Element {
   const box = previewBox(doc.width, doc.height)
 
   return (
-    <section aria-label="Timeline" className="timeline">
+    <section aria-label="Timeline" className="timeline" onPointerDown={() => setLockPressed(false)}>
       <div className="timeline__controls">
         <div className="timeline__group">
           <Tooltip content={playing ? 'Pause' : 'Play'} placement="top">
@@ -171,7 +202,7 @@ export function Timeline(): JSX.Element {
           <LockTip locked={locked} tooltip="Move frame left">
             <button
               type="button"
-              className="timeline__btn timeline__btn--wide-only"
+              className="timeline__btn"
               aria-label="Move frame left"
               disabled={activeFrame === 0}
               onClick={() => run(service.moveFrame(-1))}
@@ -182,7 +213,7 @@ export function Timeline(): JSX.Element {
           <LockTip locked={locked} tooltip="Move frame right">
             <button
               type="button"
-              className="timeline__btn timeline__btn--wide-only"
+              className="timeline__btn"
               aria-label="Move frame right"
               disabled={activeFrame >= n - 1}
               onClick={() => run(service.moveFrame(1))}
@@ -238,35 +269,45 @@ export function Timeline(): JSX.Element {
           </button>
         </Tooltip>
       </div>
-      <ol className="timeline__strip" ref={stripRef}>
-        {Array.from({ length: n }, (_, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: frames have no id, index is identity
-          <li key={i}>
-            <button
-              type="button"
-              className={previewsOn ? 'timeline__cell timeline__cell--preview' : 'timeline__cell'}
-              aria-current={i === activeFrame ? 'true' : undefined}
-              aria-label={`Frame ${i + 1}`}
-              onClick={() => go(i)}
-            >
-              {previewsOn ? (
-                <>
-                  {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas without tabIndex is not focusable */}
-                  <canvas
-                    ref={previews.ref(i)}
-                    className="timeline__preview"
-                    width={box.width}
-                    height={box.height}
-                    aria-hidden="true"
-                  />
-                  <span className="timeline__number">{i + 1}</span>
-                </>
-              ) : (
-                i + 1
-              )}
-            </button>
-          </li>
-        ))}
+      <ol className="timeline__strip" ref={setStrip}>
+        {Array.from({ length: n }, (_, i) => {
+          const drag = itemProps(i)
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: frames have no id, index is identity
+            <li key={i} {...drag}>
+              <button
+                ref={(el) => {
+                  if (el && refocusFrame.current === i) {
+                    refocusFrame.current = null
+                    el.focus()
+                  }
+                }}
+                type="button"
+                className={previewsOn ? 'timeline__cell timeline__cell--preview' : 'timeline__cell'}
+                aria-current={i === activeFrame ? 'true' : undefined}
+                aria-label={`Frame ${i + 1}`}
+                onClick={() => go(i)}
+              >
+                {previewsOn ? (
+                  <>
+                    {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas without tabIndex is not focusable */}
+                    <canvas
+                      ref={previews.ref(i)}
+                      className="timeline__preview"
+                      width={box.width}
+                      height={box.height}
+                      aria-hidden="true"
+                    />
+                    <span className="timeline__number">{i + 1}</span>
+                  </>
+                ) : (
+                  i + 1
+                )}
+              </button>
+              {drag['data-drag'] && <span className="drag-grip" aria-hidden="true" />}
+            </li>
+          )
+        })}
       </ol>
       <span role="status" className="timeline__error">
         {error}

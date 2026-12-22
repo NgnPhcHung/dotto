@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEditorService } from '../application/editor.service.ts'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createEditorService, LOCKED_MESSAGE } from '../application/editor.service.ts'
+import { LONG_PRESS_MS, SETTLE_MS } from './drag-reorder.ts'
 import { EditorProvider } from './EditorContext.tsx'
 import { LayersPanel } from './LayersPanel.tsx'
 
@@ -182,7 +183,7 @@ describe('LayersPanel', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
     const other = document.createElement('input')
     document.body.append(other)
-    other.focus()
+    act(() => other.focus())
     act(() => {
       service.renameLayer(id, 'Sky')
     })
@@ -238,5 +239,254 @@ describe('LayersPanel', () => {
     const service = setup(0)
     act(() => service.setSessionLock(true))
     expect(screen.getByTestId('layer-name').hasAttribute('aria-keyshortcuts')).toBe(false)
+  })
+
+  describe('dragging rows', () => {
+    const ITEM = 40
+    const STEP = 48
+
+    /** Lays out the rows as 40 px items with an 8 px gap, top row first. */
+    const layout = (): void => {
+      const list = screen.getByRole('list')
+      list.getBoundingClientRect = () => new DOMRect(0, 0, 200, list.children.length * STEP)
+      Array.from(list.children).forEach((row, i) => {
+        row.getBoundingClientRect = () => new DOMRect(0, i * STEP, 200, ITEM)
+      })
+    }
+
+    const at = (y: number, pointerType: string, buttons: number) => ({
+      button: 0,
+      buttons,
+      pointerId: 1,
+      pointerType,
+      clientX: 20,
+      clientY: y,
+    })
+
+    const pointer = (pointerType = 'mouse') => ({
+      down: (target: Element, y: number) => fireEvent.pointerDown(target, at(y, pointerType, 1)),
+      move: (y: number) => fireEvent.pointerMove(document, at(y, pointerType, 1)),
+      up: (y: number) => fireEvent.pointerUp(document, at(y, pointerType, 0)),
+    })
+
+    const tick = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms)
+      })
+
+    /** Names inside the list only: the drag overlay repeats the rows' test ids. */
+    const names = (): HTMLElement[] => within(screen.getByRole('list')).getAllByTestId('layer-name')
+    const nameTexts = (): (string | null)[] => names().map((n) => n.textContent)
+    const overlay = () => document.querySelector('body > .drag-overlay')
+
+    /** Drags the row pressed at `target` (row 0 sits at y 20) to `y` and lets the drop settle. */
+    const drag = (target: Element, y: number): void => {
+      const input = pointer()
+      input.down(target, 20)
+      input.move(26)
+      input.move(y)
+      input.up(y)
+      tick(SETTLE_MS)
+    }
+
+    /** Layers A to D in document order, so the screen shows D, C, B, A. */
+    const setupFour = () => {
+      const service = setup(3)
+      layout()
+      const ids = service.getSnapshot().document.layers.map((l) => l.id)
+      return { service, ids }
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+      })
+    })
+
+    it('maps a drop of the top row on the third slot to moveLayer(D, 1), focuses it and keeps the active layer', () => {
+      const { service, ids } = setupFour()
+      act(() => {
+        service.setActiveLayer(ids[1] ?? '')
+      })
+      const spy = vi.spyOn(service, 'moveLayer')
+      drag(nth(names(), 0), 120)
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(spy).toHaveBeenCalledWith(ids[3], 1)
+      expect(nameTexts()).toEqual(['Layer 3', 'Layer 2', 'Layer 4', 'Layer 1'])
+      expect(document.activeElement).toBe(nth(names(), 2))
+      expect(service.getSnapshot().activeLayerId).toBe(ids[1])
+      expect(overlay()).toBeNull()
+    })
+
+    it('gives each draggable row one hidden grip cue in its name button, and the drag still lands', () => {
+      const { service, ids } = setupFour()
+      for (const row of screen.getAllByRole('listitem')) {
+        const grips = row.querySelectorAll('.drag-grip')
+        expect(grips).toHaveLength(1)
+        expect(grips[0]?.parentElement).toBe(within(row).getByTestId('layer-name'))
+        expect(grips[0]?.getAttribute('aria-hidden')).toBe('true')
+      }
+      expect(nameTexts()).toEqual(['Layer 4', 'Layer 3', 'Layer 2', 'Layer 1'])
+      const spy = vi.spyOn(service, 'moveLayer')
+      drag(nth(names(), 0), 120)
+      expect(spy).toHaveBeenCalledWith(ids[3], 1)
+    })
+
+    it('shows no grip cue when a row cannot be dragged', () => {
+      const { service } = setupFour()
+      act(() => service.setSessionLock(true))
+      expect(screen.getByRole('list').querySelector('.drag-grip')).toBeNull()
+      cleanup()
+      setup(0)
+      expect(screen.getByRole('list').querySelector('.drag-grip')).toBeNull()
+    })
+
+    it('shows no grip cue on a row under rename', () => {
+      setupFour()
+      fireEvent.keyDown(nth(names(), 0), { key: 'F2' })
+      const row = nth(screen.getAllByRole('listitem'), 0)
+      expect(row.querySelector('.drag-grip')).toBeNull()
+      expect(screen.getByRole('list').querySelectorAll('.drag-grip')).toHaveLength(3)
+    })
+
+    it.each(['Hide Layer 3', 'Move layer up', 'Move layer down'])(
+      'never starts a drag from the %s button',
+      (name) => {
+        const { service } = setupFour()
+        const spy = vi.spyOn(service, 'moveLayer')
+        const row = nth(screen.getAllByRole('listitem'), 1)
+        const input = pointer()
+        input.down(within(row).getByRole('button', { name }), 68)
+        input.move(170)
+        expect(overlay()).toBeNull()
+        input.up(170)
+        tick(SETTLE_MS)
+        expect(spy).not.toHaveBeenCalled()
+      },
+    )
+
+    it('never starts a drag from the rename input', () => {
+      const { service } = setupFour()
+      const spy = vi.spyOn(service, 'moveLayer')
+      fireEvent.keyDown(nth(names(), 1), { key: 'F2' })
+      const input = pointer()
+      input.down(screen.getByRole('textbox'), 68)
+      input.move(170)
+      expect(overlay()).toBeNull()
+      input.up(170)
+      tick(SETTLE_MS)
+      expect(spy).not.toHaveBeenCalled()
+      expect(screen.getByRole('textbox')).not.toBeNull()
+    })
+
+    it('still selects on a click, and renames on a double-click and on F2', () => {
+      const { service, ids } = setupFour()
+      const input = pointer()
+      input.down(nth(names(), 2), 116)
+      input.move(118)
+      input.up(118)
+      fireEvent.click(nth(names(), 2))
+      expect(service.getSnapshot().activeLayerId).toBe(ids[1])
+      fireEvent.doubleClick(nth(names(), 2))
+      expect(screen.getByRole('textbox')).not.toBeNull()
+      fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })
+      fireEvent.keyDown(nth(names(), 0), { key: 'F2' })
+      expect(screen.getByRole('textbox')).not.toBeNull()
+    })
+
+    it('locked: a touch long press shows the lock message in the status line, and a mouse drag does nothing', () => {
+      const { service } = setupFour()
+      act(() => service.setSessionLock(true))
+      const spy = vi.spyOn(service, 'moveLayer')
+      expect(screen.getByRole('status').textContent).toBe('')
+      drag(nth(names(), 0), 120)
+      expect(spy).not.toHaveBeenCalled()
+      expect(screen.getByRole('status').textContent).toBe('')
+      const touch = pointer('touch')
+      touch.down(nth(names(), 0), 20)
+      tick(LONG_PRESS_MS)
+      touch.up(20)
+      expect(screen.getByRole('status').textContent).toBe(LOCKED_MESSAGE)
+      expect(overlay()).toBeNull()
+      fireEvent.pointerDown(nth(names(), 1), at(68, 'mouse', 1))
+      expect(screen.getByRole('status').textContent).toBe('')
+    })
+
+    it('hides the lock message once the lock ends', () => {
+      const { service } = setupFour()
+      act(() => service.setSessionLock(true))
+      const touch = pointer('touch')
+      touch.down(nth(names(), 0), 20)
+      tick(LONG_PRESS_MS)
+      touch.up(20)
+      act(() => service.setSessionLock(false))
+      act(() => service.setSessionLock(true))
+      expect(screen.getByRole('status').textContent).toBe('')
+    })
+
+    it('cancels a drag when an AI edit lands during it', () => {
+      const { service, ids } = setupFour()
+      const spy = vi.spyOn(service, 'moveLayer')
+      const input = pointer()
+      input.down(nth(names(), 0), 20)
+      input.move(26)
+      input.move(120)
+      act(() => {
+        service.applyOps(
+          [{ op: 'pixels', color: '#ff0000ff', points: [{ x: 0, y: 0 }], layer: ids[0] ?? '' }],
+          'ai',
+        )
+      })
+      expect(overlay()).toBeNull()
+      input.up(120)
+      tick(SETTLE_MS)
+      expect(spy).not.toHaveBeenCalled()
+      expect(nameTexts()).toEqual(['Layer 4', 'Layer 3', 'Layer 2', 'Layer 1'])
+    })
+
+    it('saves an open rename before a drag of another row starts, so the drag goes on', () => {
+      const { service, ids } = setupFour()
+      const rename = vi.spyOn(service, 'renameLayer')
+      const move = vi.spyOn(service, 'moveLayer')
+      fireEvent.keyDown(nth(names(), 3), { key: 'F2' })
+      const field = screen.getByRole('textbox')
+      fireEvent.change(field, { target: { value: 'Sky' } })
+      const input = pointer()
+      input.down(nth(names(), 0), 20)
+      /** The browser blurs the field on the press, as jsdom does not. */
+      fireEvent.blur(field)
+      input.move(26)
+      input.move(120)
+      input.up(120)
+      tick(SETTLE_MS)
+      expect(rename).toHaveBeenCalledWith(ids[0], 'Sky')
+      expect(move).toHaveBeenCalledWith(ids[3], 1)
+      expect(nameTexts()).toEqual(['Layer 3', 'Layer 2', 'Layer 4', 'Sky'])
+    })
+
+    it('does not take focus back after a touch drag of the row being renamed', () => {
+      setupFour()
+      fireEvent.keyDown(nth(names(), 0), { key: 'F2' })
+      const touch = pointer('touch')
+      touch.down(nth(screen.getAllByRole('listitem'), 0), 20)
+      tick(LONG_PRESS_MS)
+      touch.move(120)
+      touch.up(120)
+      tick(SETTLE_MS)
+      const other = screen.getByRole('button', { name: 'Add layer' })
+      act(() => other.focus())
+      expect(screen.queryByRole('textbox')).toBeNull()
+      expect(document.activeElement).toBe(other)
+    })
+
+    it('keeps an open rename through a touch swipe on another row', () => {
+      setupFour()
+      fireEvent.keyDown(nth(names(), 3), { key: 'F2' })
+      const touch = pointer('touch')
+      touch.down(nth(names(), 0), 20)
+      touch.move(60)
+      touch.up(60)
+      expect(screen.getByRole('textbox')).not.toBeNull()
+    })
   })
 })

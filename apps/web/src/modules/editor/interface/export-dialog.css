@@ -1,0 +1,306 @@
+.export-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.export-dialog__preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+/** The same dark backdrop as the editor canvas, so the preview reads like the drawing. */
+.export-dialog__stage {
+  height: 144px;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-canvas-backdrop);
+}
+
+.export-dialog__fit {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+/**
+ * Scaled to fit the stage with the image's own aspect ratio, so the checkerboard covers only
+ * the image and transparent pixels show through it. The image is always encoded without a
+ * background; a chosen color is painted behind it as `background-color` instead.
+ */
+.export-dialog__image {
+  display: block;
+  width: min(100cqw, 100cqh * var(--preview-w) / var(--preview-h));
+  height: min(100cqh, 100cqw * var(--preview-h) / var(--preview-w));
+  background:
+    repeating-conic-gradient(var(--color-surface-3) 0 25%, var(--color-surface-2) 0 50%) 0 0 / 8px
+    8px;
+  box-shadow: 0 0 0 var(--border-width) var(--color-swatch-edge);
+  image-rendering: pixelated;
+}
+
+.export-dialog__image--color {
+  background-image: none;
+}
+
+.export-dialog__preview-off {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-min);
+  text-align: center;
+}
+
+.export-dialog__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.export-dialog__size {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-ui);
+}
+
+.export-dialog__meta,
+.export-dialog__legend,
+.export-dialog__note {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-min);
+}
+
+.export-dialog__background {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.export-dialog__group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/** A legend is not a flex item of its fieldset, so it keeps its own space under it. */
+.export-dialog__legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.export-dialog__note,
+.export-dialog__error {
+  margin: calc(-1 * var(--space-2)) 0 0;
+}
+
+.export-dialog__error {
+  color: var(--color-danger);
+  font-size: var(--font-size-label);
+}
+
+.export-dialog__background .export-dialog__error {
+  margin: 0;
+  font-size: var(--font-size-min);
+}
+
+/** A sunken track; the checked segment is raised and outlined, not only recolored. */
+.export-dialog__segments {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+/**
+ * "All frames (sprite sheet)" measures about 181px plus 24px padding, 205px: two columns while
+ * each can be 208px (the next step on the 4px grid), else the two choices stack.
+ */
+.export-dialog__segments--what {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+}
+
+.export-dialog__segments--scale {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.export-dialog__segments--background {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.export-dialog__segment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--size-control-sm);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: var(--transition-field);
+}
+
+/**
+ * Invisible but still focusable and read as a radio; the segment shows its state. It covers the
+ * whole segment, so touch exploration (iOS VoiceOver) finds it and a tap on it checks it.
+ * At (0,2,0) it beats the global disabled opacity at (0,1,1).
+ */
+.export-dialog__segment .export-dialog__radio {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.export-dialog__segments--scale .export-dialog__segment {
+  padding: 0;
+}
+
+.export-dialog__segment:has(:focus-visible) {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+.export-dialog__segment:has(:disabled) {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.export-dialog__segment:has(:checked) {
+  background: var(--color-surface-3);
+  color: var(--color-accent);
+  box-shadow:
+    inset 0 0 0 var(--border-width) var(--color-accent),
+    0 1px 2px color-mix(in srgb, var(--color-canvas-backdrop) 40%, transparent);
+}
+
+.export-dialog__chip {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-swatch-edge);
+}
+
+.export-dialog__chip--transparent {
+  background:
+    repeating-conic-gradient(var(--color-text) 0 25%, var(--color-border-strong) 0 50%) 0 0 / 6px
+    6px;
+}
+
+.export-dialog__chip--color {
+  background: var(--chip);
+}
+
+.export-dialog__color {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.export-dialog__swatch {
+  flex-shrink: 0;
+  width: var(--size-control);
+  height: var(--size-control);
+  padding: 0;
+  border: var(--border-width) solid var(--color-field-border);
+  border-radius: var(--radius-md);
+  background: var(--color-field-bg);
+  cursor: pointer;
+}
+
+.export-dialog__swatch::-webkit-color-swatch-wrapper {
+  padding: var(--space-1);
+}
+
+.export-dialog__swatch::-webkit-color-swatch {
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.export-dialog__swatch::-moz-color-swatch {
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.export-dialog__hex {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+}
+
+/** 96px holds `#RRGGBB` (7 x 6.5px) with the field padding and the caret. */
+.export-dialog__hex-input {
+  width: 96px;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+@media (hover: hover) {
+  .export-dialog__segment:hover:not(:has(:disabled, :checked)) {
+    background: var(--color-surface-2);
+    color: var(--color-text);
+  }
+
+  .export-dialog__swatch:hover {
+    border-color: var(--color-field-border-hover);
+  }
+}
+
+/**
+ * The checked segment is filled with the system selection colors, so the outline stays free
+ * for keyboard focus. The chip gets an edge in the selection text color to stay visible on it.
+ */
+@media (forced-colors: active) {
+  .export-dialog__segment:has(:checked) {
+    forced-color-adjust: none;
+    background: SelectedItem;
+    color: SelectedItemText;
+    box-shadow: none;
+  }
+
+  .export-dialog__segment:has(:checked) .export-dialog__chip {
+    box-shadow: 0 0 0 var(--border-width) SelectedItemText;
+  }
+
+  .export-dialog__segment:has(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+@media (max-width: 820px), (pointer: coarse) {
+  .export-dialog__segment,
+  .export-dialog__swatch {
+    height: var(--size-touch);
+  }
+
+  .export-dialog__swatch {
+    width: var(--size-touch);
+  }
+}

@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { celOf, frameCount } from '../domain/layer.ts'
 import { readPixel } from '../domain/pixel-tiles.ts'
 import type { DocumentStore } from './editor.ports.ts'
-import { createEditorService, type EditorDeps, type EditorService } from './editor.service.ts'
+import {
+  createEditorService,
+  type EditorDeps,
+  type EditorService,
+  LOCKED_MESSAGE,
+} from './editor.service.ts'
 
 const RED = '#ff0000ff'
 const BLUE = '#0000ffff'
@@ -36,9 +41,9 @@ const dot = (x: number, color = RED, layer = 'l1'): Op => ({
   points: [{ x, y: 0 }],
 })
 
-// Pixel (x, 0) of the first layer in one frame.
-const pixelOf = (s: EditorService, frame: number, x: number): number => {
-  const layer = s.getSnapshot().document.layers[0]
+/** Pixel (x, 0) of one layer (the first by default) in one frame. */
+const pixelOf = (s: EditorService, frame: number, x: number, layerIndex = 0): number => {
+  const layer = s.getSnapshot().document.layers[layerIndex]
   if (!layer) throw new Error('no layer')
   return readPixel(celOf(layer, frame).pixels, x, 0)
 }
@@ -56,6 +61,23 @@ const threeMarkedFrames = (): ReturnType<typeof make> => {
   made.s.applyOps([dot(2)], 'user')
   return made
 }
+
+/** Five frames, frame i holds one red dot at x = i. */
+const fiveMarkedFrames = (): ReturnType<typeof make> => {
+  const made = make()
+  made.s.applyOps([dot(0)], 'user')
+  for (const x of [1, 2, 3, 4]) {
+    made.s.addFrame()
+    made.s.applyOps([dot(x)], 'user')
+  }
+  return made
+}
+
+/** The dot x of each frame, so [1, 2, 3, 0, 4] reads "frame 0 moved to 3". */
+const frameOrder = (s: EditorService, layerIndex = 0): number[] =>
+  [0, 1, 2, 3, 4].map((frame) =>
+    [0, 1, 2, 3, 4].findIndex((x) => pixelOf(s, frame, x, layerIndex) !== 0),
+  )
 
 describe('frames', () => {
   it('a new service: 1 frame, frame 0 active, onion off, fps 8', () => {
@@ -201,6 +223,92 @@ describe('frames', () => {
     expect(s.getSnapshot()).toBe(atLast)
     s.setActiveFrame(0)
     expect(s.moveFrame(-1).ok).toBe(false)
+  })
+
+  it('moveFrameTo: moves frame 0 to 3 with splice order, the moved frame becomes active', () => {
+    const { s } = fiveMarkedFrames()
+
+    expect(s.moveFrameTo(0, 3).ok).toBe(true)
+
+    expect(frameOrder(s)).toEqual([1, 2, 3, 0, 4])
+    expect(s.getSnapshot().activeFrame).toBe(3)
+  })
+
+  it('moveFrameTo: moves backward', () => {
+    const { s } = fiveMarkedFrames()
+
+    s.moveFrameTo(4, 1)
+
+    expect(frameOrder(s)).toEqual([0, 4, 1, 2, 3])
+    expect(s.getSnapshot().activeFrame).toBe(1)
+  })
+
+  it('moveFrameTo: moves every layer', () => {
+    const { s } = fiveMarkedFrames()
+    const added = s.addLayer()
+    if (!added.ok) throw new Error(added.error)
+    for (const x of [0, 1, 2, 3, 4]) {
+      s.setActiveFrame(x)
+      s.applyOps([dot(x, BLUE, added.value)], 'user')
+    }
+
+    s.moveFrameTo(0, 3)
+
+    expect(celCounts(s)).toEqual([5, 5])
+    expect(frameOrder(s, 0)).toEqual([1, 2, 3, 0, 4])
+    expect(frameOrder(s, 1)).toEqual([1, 2, 3, 0, 4])
+  })
+
+  it('moveFrameTo: one undo step restores order and active frame; redo moves again', () => {
+    const { s } = fiveMarkedFrames()
+    s.setActiveFrame(2)
+    s.moveFrameTo(0, 3)
+
+    expect(s.undo()).toBe(true)
+    expect(frameOrder(s)).toEqual([0, 1, 2, 3, 4])
+    expect(s.getSnapshot().activeFrame).toBe(2)
+    expect(s.redo()).toBe(true)
+    expect(frameOrder(s)).toEqual([1, 2, 3, 0, 4])
+    expect(s.getSnapshot().activeFrame).toBe(3)
+  })
+
+  it('moveFrameTo: same index is ok and adds no undo step', () => {
+    const { s } = fiveMarkedFrames()
+    const before = s.getSnapshot()
+
+    expect(s.moveFrameTo(2, 2).ok).toBe(true)
+    expect(s.getSnapshot()).toBe(before)
+    s.undo()
+    expect(pixelOf(s, 4, 4)).toBe(0)
+    expect(frameOrder(s).slice(0, 4)).toEqual([0, 1, 2, 3])
+  })
+
+  it('moveFrameTo: out of range or non-integer returns an error and changes nothing', () => {
+    const { s } = fiveMarkedFrames()
+    const before = s.getSnapshot()
+
+    for (const [from, to] of [
+      [-1, 0],
+      [0, 5],
+      [0.5, 1],
+      [0, -1],
+      [0, 1.5],
+      [5, 0],
+      [Number.NaN, 0],
+      [0, Number.NaN],
+      [Number.POSITIVE_INFINITY, 0],
+      [0, Number.POSITIVE_INFINITY],
+    ] as const) {
+      expect(s.moveFrameTo(from, to)).toEqual({ ok: false, error: 'frame index must be 0 to 4' })
+    }
+    expect(s.getSnapshot()).toBe(before)
+  })
+
+  it('moveFrameTo: locked returns the lock message', () => {
+    const { s } = fiveMarkedFrames()
+    s.setSessionLock(true)
+
+    expect(s.moveFrameTo(0, 3)).toEqual({ ok: false, error: LOCKED_MESSAGE })
   })
 
   // -- Invariant: every layer has frameCount cels --

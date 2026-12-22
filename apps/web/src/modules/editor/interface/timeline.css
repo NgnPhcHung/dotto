@@ -56,10 +56,15 @@
   list-style: none;
 }
 
+/** Horizontal swipes scroll the strip; a long press drags, so no callout or selection, even when locked. */
 .timeline__cell {
   width: var(--size-control);
   flex: none;
   font-family: var(--font-mono);
+  touch-action: pan-x;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .timeline__cell[aria-current="true"] {
@@ -96,6 +101,11 @@
 
 .timeline__cell--preview[aria-current="true"] .timeline__number {
   color: var(--color-accent);
+}
+
+/** With previews the top corner covers the pixel art, so the grip sits on the number row. */
+.timeline__cell--preview + .drag-grip {
+  inset-block: auto var(--space-1);
 }
 
 .timeline__fps {
@@ -145,10 +155,6 @@
 
   .timeline__cell:not(.timeline__cell--preview) {
     width: var(--size-touch);
-    height: var(--size-touch);
-  }
-
-  .timeline__fps input[type="number"] {
     height: var(--size-touch);
   }
 

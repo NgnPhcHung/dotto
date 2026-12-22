@@ -155,6 +155,72 @@ describe('Tooltip', () => {
     expect(queryTooltip()).toBeNull()
   })
 
+  it('does not show on the focus that follows a pointer press on a text input', () => {
+    render(
+      <Tooltip content="Size">
+        <input type="text" aria-label="Size" />
+      </Tooltip>,
+    )
+    const input = screen.getByRole('textbox')
+    fireEvent.pointerDown(input, { pointerType: 'mouse' })
+    act(() => input.focus())
+    expect(queryTooltip()).toBeNull()
+    act(() => input.blur())
+    act(() => input.focus())
+    expect(queryTooltip()).not.toBeNull()
+  })
+
+  it('does not show on the focus that follows a touch press on a number input', () => {
+    render(
+      <Tooltip content="Size">
+        <input type="number" aria-label="Size" />
+      </Tooltip>,
+    )
+    const input = screen.getByRole('spinbutton')
+    fireEvent.pointerDown(input, { pointerType: 'touch' })
+    act(() => input.focus())
+    expect(queryTooltip()).toBeNull()
+  })
+
+  it('does not show on the focus that follows a pointer press on a button', () => {
+    render(
+      <Tooltip content="Undo">
+        <button type="button">u</button>
+      </Tooltip>,
+    )
+    const button = screen.getByRole('button')
+    fireEvent.pointerDown(button, { pointerType: 'mouse' })
+    act(() => button.focus())
+    expect(queryTooltip()).toBeNull()
+  })
+
+  it('shows on keyboard focus after a stale press', () => {
+    render(
+      <Tooltip content="Undo">
+        <button type="button">u</button>
+      </Tooltip>,
+    )
+    const button = screen.getByRole('button')
+    fireEvent.pointerDown(button, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(1500))
+    act(() => button.focus())
+    expect(queryTooltip()).not.toBeNull()
+  })
+
+  it('still shows on hover after a pointer press and focus', () => {
+    render(
+      <Tooltip content="Size">
+        <input type="text" aria-label="Size" />
+      </Tooltip>,
+    )
+    const input = screen.getByRole('textbox')
+    fireEvent.pointerDown(input, { pointerType: 'mouse' })
+    act(() => input.focus())
+    hover(input)
+    act(() => vi.advanceTimersByTime(400))
+    expect(queryTooltip()).not.toBeNull()
+  })
+
   it('hides on Escape', () => {
     render(
       <Tooltip content="Undo">

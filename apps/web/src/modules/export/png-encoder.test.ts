@@ -1,6 +1,6 @@
 import { crc32, inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { encodePng, scalePixels } from './png-encoder.ts'
+import { encodePng, flattenOnto, scalePixels } from './png-encoder.ts'
 
 // 2x2: red, green / blue, transparent
 const GOLDEN = new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0])
@@ -52,6 +52,45 @@ describe('encodePng non-square', () => {
     const v = new DataView(ihdr?.data.buffer ?? new ArrayBuffer(13), ihdr?.data.byteOffset)
     expect([v.getUint32(0), v.getUint32(4)]).toEqual([4, 1])
     expect([...inflateSync(idat?.data ?? new Uint8Array())]).toEqual([0, ...GOLDEN])
+  })
+})
+
+describe('flattenOnto', () => {
+  const white = { r: 255, g: 255, b: 255 }
+
+  it('gives the background where alpha is 0', () => {
+    const out = flattenOnto(new Uint8ClampedArray([9, 8, 7, 0]), { r: 10, g: 20, b: 30 })
+    expect([...out]).toEqual([10, 20, 30, 255])
+  })
+
+  it('keeps the source where alpha is 255', () => {
+    const out = flattenOnto(new Uint8ClampedArray([200, 100, 50, 255]), { r: 10, g: 20, b: 30 })
+    expect([...out]).toEqual([200, 100, 50, 255])
+  })
+
+  it('blends black at alpha 128 over white', () => {
+    const out = flattenOnto(new Uint8ClampedArray([0, 0, 0, 128]), white)
+    expect([...out]).toEqual([127, 127, 127, 255])
+  })
+
+  it('blends a colored source at alpha 128 over a non-white background', () => {
+    const bg = { r: 10, g: 20, b: 200 }
+    const a = 128 / 255
+    const out = flattenOnto(new Uint8ClampedArray([200, 100, 50, 128]), bg)
+    expect([...out]).toEqual([
+      Math.round(200 * a + bg.r * (1 - a)),
+      Math.round(100 * a + bg.g * (1 - a)),
+      Math.round(50 * a + bg.b * (1 - a)),
+      255,
+    ])
+    expect([...out]).toEqual([105, 60, 125, 255])
+  })
+
+  it('does not change the input array', () => {
+    const input = new Uint8ClampedArray([200, 100, 50, 128])
+    const out = flattenOnto(input, white)
+    expect(out).not.toBe(input)
+    expect([...input]).toEqual([200, 100, 50, 128])
   })
 })
 

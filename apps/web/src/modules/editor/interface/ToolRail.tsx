@@ -42,31 +42,38 @@ export function ToolRail({ onPick }: { onPick?: () => void }): JSX.Element {
   )
 }
 
-// A draft keeps what the user types (also "" or "50") until blur; the service keeps the clamped size.
+/**
+ * A draft keeps what the user types (also "" or "50") until blur; the service keeps the clamped
+ * size. A size change from elsewhere (`[`, `]`, Alt + scroll) drops the draft, so the field
+ * shows the service size.
+ */
 function BrushSizeInput(): JSX.Element {
   const service = useEditorService()
   const { brushSize } = useEditorState()
-  const [draft, setDraft] = useState<string | null>(null)
+  const [draft, setDraft] = useState<{ text: string; size: number } | null>(null)
+  if (draft && draft.size !== brushSize) setDraft(null)
 
   return (
     <label className="tool-rail__size">
       Size
-      <input
-        type="number"
-        inputMode="numeric"
-        name="brush-size"
-        autoComplete="off"
-        aria-label="Brush size"
-        aria-keyshortcuts="[ ]"
-        min={1}
-        max={MAX_BRUSH_SIZE}
-        value={draft ?? brushSize}
-        onChange={(e) => {
-          setDraft(e.currentTarget.value)
-          service.setBrushSize(e.currentTarget.valueAsNumber)
-        }}
-        onBlur={() => setDraft(null)}
-      />
+      <Tooltip content="Brush size, or Alt + scroll" shortcut="[ ]" placement="right">
+        <input
+          type="number"
+          inputMode="numeric"
+          name="brush-size"
+          autoComplete="off"
+          aria-label="Brush size"
+          min={1}
+          max={MAX_BRUSH_SIZE}
+          value={draft?.text ?? brushSize}
+          onChange={(e) => {
+            const text = e.currentTarget.value
+            service.setBrushSize(e.currentTarget.valueAsNumber)
+            setDraft({ text, size: service.getSnapshot().brushSize })
+          }}
+          onBlur={() => setDraft(null)}
+        />
+      </Tooltip>
     </label>
   )
 }

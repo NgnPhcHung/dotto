@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef, type RefObject, StrictMode, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../app-menu.ts'
@@ -438,7 +438,7 @@ describe('Dialog', () => {
     it('keeps the outer dialog open and locked when only the inner one unmounts', () => {
       render(<Nested />)
       const toggle = screen.getByRole('button', { name: 'Toggle inner' })
-      toggle.focus()
+      act(() => toggle.focus())
       fireEvent.click(toggle)
       expect(screen.getAllByRole('dialog')).toHaveLength(2)
 

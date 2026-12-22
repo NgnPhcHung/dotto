@@ -1,0 +1,96 @@
+/** The copy of the dragged item that follows the pointer; above the panels and the open menus. */
+.drag-overlay {
+  position: fixed;
+  z-index: 10;
+  margin: 0;
+  list-style: none;
+  pointer-events: none;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  box-shadow: var(--shadow-pop);
+}
+
+.drag-overlay > * {
+  height: 100%;
+  margin: 0;
+}
+
+.drag-overlay--lifted {
+  scale: 1.04;
+}
+
+/** The dragged item's own place stays as an empty slot. */
+[data-drag="source"] {
+  opacity: 0;
+}
+
+/** A long press lifts the item, so it must not open the native callout or select text. */
+[data-drag] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+[data-drag] :is(input, textarea) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+body:has(> .drag-overlay) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (pointer: fine) {
+  [data-drag="item"],
+  [data-drag="item"] :not([data-drag-ignore], [data-drag-ignore] *, input, textarea) {
+    cursor: grab;
+  }
+
+  /** `:root` lifts this above the grab rule and the `button:enabled` cursor in styles.css, which loads later. */
+  :root body:has(> .drag-overlay),
+  :root body:has(> .drag-overlay) * {
+    cursor: grabbing;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-overlay--lifted {
+    scale: none;
+  }
+}
+
+/**
+ * Grip cue for touch: a small dot grid in the corner of a draggable item, so a phone user sees
+ * it can be held and dragged. Markup: one child of the item, `<span className="drag-grip" aria-hidden="true" />`.
+ * It is out of the flow (no layout shift), ignores the pointer, and shows only on coarse pointers.
+ * Override `--drag-grip-dot-radius` or the `inset-*` offsets on the element if an item needs it.
+ */
+.drag-grip {
+  --drag-grip-dot-radius: 1px;
+
+  display: none;
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  width: calc(var(--space-1) * 2);
+  height: calc(var(--space-1) * 3);
+  pointer-events: none;
+  background-image: radial-gradient(
+    circle at center,
+    var(--color-border-strong) var(--drag-grip-dot-radius),
+    transparent calc(var(--drag-grip-dot-radius) + 0.5px)
+  );
+  background-size: var(--space-1) var(--space-1);
+}
+
+@media (pointer: coarse) {
+  .drag-grip {
+    display: block;
+  }
+
+  /** Anchors the grip; zero specificity so an item that already sets `position` keeps it. */
+  :where(:has(> .drag-grip):not(.drag-overlay)) {
+    position: relative;
+  }
+}

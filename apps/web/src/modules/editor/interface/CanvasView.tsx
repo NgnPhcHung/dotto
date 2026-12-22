@@ -8,13 +8,21 @@ import type { Point, Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
 import {
   type Camera,
+  easeOutCubic,
   fitCamera,
-  MAX_ZOOM,
+  glideStep,
+  interpolateCamera,
+  type MotionSample,
   panBy,
+  releaseVelocity,
   screenToDoc,
+  settleZoom,
   snapToDevicePixel,
+  trackSample,
+  type Velocity,
   wheelZoomFactor,
   zoomAt,
+  zoomTo,
 } from '../infrastructure/camera.ts'
 import {
   type CanvasRenderer,
@@ -48,12 +56,26 @@ type Viewport = {
   panBy(dx: number, dy: number): void
   zoomWheel(sx: number, sy: number, deltaY: number, time: number): void
   zoom(): number
-  pinchTo(sx: number, sy: number, target: number): void
+  /** Stops all motion and keeps the live camera, so a pinch can take over from it. */
+  hold(): void
+  pinchTo(sx: number, sy: number, zoom: number): void
+  /** Animates from a pinch's free zoom to the nearest crisp zoom, anchored on the screen point. */
+  settle(sx: number, sy: number): void
+  /**
+   * Coasts the pan from a release velocity. A running tween keeps going and is shifted along by
+   * each glide step, so a pinch can settle and glide at once; a new tween drops the glide, so
+   * call it after `settle`.
+   */
+  glide(velocity: Velocity): void
+  stopGlide(): void
+  /** Ends a running zoom tween at once on its target, so a new stroke starts on the final view. */
+  finish(): void
   zoomStep(direction: 1 | -1): void
   resetView(): void
   toDoc(sx: number, sy: number): Point
   camera(): Camera
   size(): { width: number; height: number }
+  dispose(): void
 }
 
 export type CanvasMarker = { x: number; y: number; color: string; label: string }
@@ -69,28 +91,144 @@ type CanvasViewProps = {
 const LEFT_BUTTON = 0
 const MIDDLE_BUTTON = 1
 const ZOOM_WHEEL_STEP = 20
+const BRUSH_WHEEL_STEP = 30
 const WHEEL_GAP_MS = 150
+const LEADING_STEP_MIN_PX = 2
 const LINE_PX = 16
+const ZOOM_MS = 150
+const GLIDE_MAX_MS = 900
+const GLIDE_START_SPEED = 0.1
+const GLIDE_STOP_SPEED = 0.02
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 const IDLE: Gesture = { kind: 'idle' }
 
+type Tween = { from: Camera; to: Camera; start: number }
+type Glide = { velocity: Velocity; start: number; last: number }
+
+/**
+ * Adds wheel deltas and returns a step direction once their sum reaches `threshold`. A burst
+ * starts with the first event ever, after a gap over `WHEEL_GAP_MS`, or on a direction change;
+ * a trackpad sends many small deltas, so a leftover from an older burst does not count. A zero
+ * delta keeps the sum. One event gives at most one step, so a big mouse notch moves one step, never two.
+ *
+ * With `leadingStep`, the first event of a burst steps at once when it moves at least
+ * `LEADING_STEP_MIN_PX`, and its delta still counts toward the threshold; a slow mouse notch on
+ * macOS sends only a few pixels and would never reach it alone. An event passed with `isNotch`
+ * (a line or page delta) always steps and clears the sum, however small it is.
+ */
+const createWheelSteps = (threshold: number, { leadingStep = false } = {}) => {
+  let sum = 0
+  let lastAt = 0
+  let direction = 0
+  return (delta: number, time: number, isNotch = false): -1 | 0 | 1 => {
+    if (delta === 0) return 0
+    const isBurstStart = time - lastAt > WHEEL_GAP_MS || Math.sign(delta) !== direction
+    lastAt = time
+    direction = Math.sign(delta)
+    sum = isBurstStart ? delta : sum + delta
+    const isLeading = leadingStep && isBurstStart && Math.abs(delta) >= LEADING_STEP_MIN_PX
+    if (isNotch || Math.abs(sum) >= threshold) sum = 0
+    else if (!isLeading) return 0
+    return delta < 0 ? -1 : 1
+  }
+}
+
+const shiftTween = (tween: Tween, dx: number, dy: number): Tween => ({
+  ...tween,
+  from: panBy(tween.from, dx, dy),
+  to: panBy(tween.to, dx, dy),
+})
+
+/**
+ * `camera` is the live view that is drawn and hit-tested. A zoom step tweens it toward a target
+ * camera, and the next step is computed from that target, so fast steps are never lost and the
+ * view always ends on the same crisp camera as an instant zoom. Tween and glide share one rAF
+ * loop that stops when both are idle.
+ */
 const createViewport = (
   renderer: CanvasRenderer,
   onZoomChange: (zoom: number) => void,
   onCamera: () => void,
+  reduceMotion: () => boolean,
 ): Viewport => {
   let camera: Camera = { zoom: 1, panX: 0, panY: 0 }
   let view = { width: 0, height: 0 }
   let doc: EditorDocument | undefined
   let fittedSize = ''
   let lastRevision: number | undefined
-  let wheelSum = 0
-  let lastWheelAt = 0
+  const zoomSteps = createWheelSteps(ZOOM_WHEEL_STEP)
+  let tween: Tween | null = null
+  let glide: Glide | null = null
+  let frame: number | null = null
 
-  const setCamera = (next: Camera): void => {
+  const show = (next: Camera): void => {
     camera = next
     renderer.setCamera(next)
-    onZoomChange(next.zoom)
     onCamera()
+  }
+
+  const target = (): Camera => tween?.to ?? camera
+
+  const report = (): void => onZoomChange(settleZoom(target().zoom))
+
+  const stopFrameIfIdle = (): void => {
+    if (tween || glide || frame === null) return
+    window.cancelAnimationFrame(frame)
+    frame = null
+  }
+
+  const stopGlide = (): void => {
+    glide = null
+    stopFrameIfIdle()
+  }
+
+  const stop = (): void => {
+    tween = null
+    glide = null
+    stopFrameIfIdle()
+  }
+
+  const jumpTo = (next: Camera): void => {
+    stop()
+    show(next)
+    report()
+  }
+
+  const tick = (): void => {
+    frame = null
+    const now = performance.now()
+    let next = camera
+    if (glide) {
+      const step = glideStep(glide.velocity, now - glide.last)
+      if (tween) tween = shiftTween(tween, step.dx, step.dy)
+      next = panBy(next, step.dx, step.dy)
+      const isDone =
+        now - glide.start >= GLIDE_MAX_MS ||
+        Math.hypot(step.velocity.x, step.velocity.y) < GLIDE_STOP_SPEED
+      glide = isDone ? null : { ...glide, velocity: step.velocity, last: now }
+    }
+    if (tween) {
+      const t = Math.min(1, (now - tween.start) / ZOOM_MS)
+      next = interpolateCamera(tween.from, tween.to, easeOutCubic(t))
+      if (t >= 1) tween = null
+    }
+    show(next)
+    if (tween || glide) frame = window.requestAnimationFrame(tick)
+  }
+
+  const run = (): void => {
+    if (frame === null) frame = window.requestAnimationFrame(tick)
+  }
+
+  const animateTo = (next: Camera): void => {
+    if (reduceMotion()) {
+      jumpTo(next)
+      return
+    }
+    glide = null
+    tween = { from: camera, to: next, start: performance.now() }
+    report()
+    run()
   }
 
   const fitCurrent = (): Camera | undefined =>
@@ -105,7 +243,7 @@ const createViewport = (
     if (size === fittedSize) return
     fittedSize = size
     const fit = fitCurrent()
-    if (fit) setCamera(fit)
+    if (fit) jumpTo(fit)
   }
 
   return {
@@ -125,48 +263,61 @@ const createViewport = (
       fitIfNeeded()
     },
     panBy(dx, dy) {
-      setCamera(panBy(camera, dx, dy))
+      stopGlide()
+      if (tween) tween = shiftTween(tween, dx, dy)
+      show(panBy(camera, dx, dy))
+      report()
     },
     zoomWheel(sx, sy, deltaY, time) {
-      if (deltaY === 0) return
-      // A pinch sends many small deltas; a stale or opposite-direction leftover must not count.
-      if (time - lastWheelAt > WHEEL_GAP_MS || Math.sign(deltaY) !== Math.sign(wheelSum)) {
-        wheelSum = 0
-      }
-      lastWheelAt = time
-      wheelSum += deltaY
-      if (Math.abs(wheelSum) < ZOOM_WHEEL_STEP) return
-      const sum = wheelSum
-      wheelSum = 0
-      setCamera(zoomAt(camera, sx, sy, wheelZoomFactor(camera.zoom, sum)))
+      stopGlide()
+      const direction = zoomSteps(deltaY, time)
+      if (direction === 0) return
+      const from = target()
+      animateTo(zoomAt(from, sx, sy, wheelZoomFactor(from.zoom, direction)))
     },
     zoomStep(direction) {
+      stopGlide()
+      const from = target()
       const next = zoomAt(
-        camera,
+        from,
         view.width / 2,
         view.height / 2,
-        wheelZoomFactor(camera.zoom, -direction),
+        wheelZoomFactor(from.zoom, -direction),
       )
-      if (next.zoom !== camera.zoom) setCamera(next)
+      if (next.zoom !== from.zoom) animateTo(next)
     },
     resetView() {
+      stopGlide()
       const fit = fitCurrent()
-      if (fit) setCamera(fit)
+      if (fit) animateTo(fit)
     },
     zoom: () => camera.zoom,
-    pinchTo(sx, sy, target) {
-      const zoomIn = wheelZoomFactor(camera.zoom, -1)
-      const zoomOut = wheelZoomFactor(camera.zoom, 1)
-      // One step per call; the gap between the two levels stops flicker.
-      if (target >= camera.zoom * zoomIn && camera.zoom < MAX_ZOOM) {
-        setCamera(zoomAt(camera, sx, sy, zoomIn))
-      } else if (target <= camera.zoom * zoomOut && zoomOut < 1) {
-        setCamera(zoomAt(camera, sx, sy, zoomOut))
-      }
+    hold: stop,
+    pinchTo(sx, sy, zoom) {
+      show(zoomTo(camera, sx, sy, zoom))
+      report()
+    },
+    settle(sx, sy) {
+      const zoom = settleZoom(camera.zoom)
+      if (zoom !== camera.zoom) animateTo(zoomTo(camera, sx, sy, zoom))
+    },
+    glide(velocity) {
+      if (reduceMotion() || Math.hypot(velocity.x, velocity.y) < GLIDE_START_SPEED) return
+      const now = performance.now()
+      glide = { velocity, start: now, last: now }
+      run()
+    },
+    stopGlide,
+    finish() {
+      if (!tween) return
+      const { to } = tween
+      stop()
+      show(to)
     },
     toDoc: (sx, sy) => screenToDoc(camera, sx, sy),
     camera: () => camera,
     size: () => view,
+    dispose: stop,
   }
 }
 
@@ -178,6 +329,12 @@ const toScreen = (event: { clientX: number; clientY: number }, el: Element): Poi
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y)
 
 const midpoint = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+
+const isBrushTool = (tool: Tool): boolean => tool === 'pencil' || tool === 'eraser'
+
+/** Distance along the larger wheel axis: Alt or Shift + wheel can arrive as a horizontal scroll. */
+const wheelDistance = (deltaX: number, deltaY: number): number =>
+  Math.abs(deltaY) >= Math.abs(deltaX) ? deltaY : deltaX
 
 const isPressTool = (tool: Tool): tool is PressTool =>
   tool === 'line' || tool === 'rect' || tool === 'fill' || tool === 'picker'
@@ -214,16 +371,26 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
   const brushRef = useRef<HTMLDivElement>(null)
   const placeBrushRef = useRef<() => void>(() => undefined)
   const isTouchRef = useRef(false)
+  const panSamplesRef = useRef<MotionSample[]>([])
+  const isPinchGlidePendingRef = useRef(false)
 
   useEffect(() => {
     const canvas = canvasRef.current
     const container = containerRef.current
     if (!canvas || !container) return
     const renderer = createCanvasRenderer(canvas)
-    const viewport = createViewport(renderer, onZoomChange, () => {
-      placeMarkersRef.current()
-      recheckHoverRef.current()
-    })
+    // jsdom and old browsers have no matchMedia; `matches` stays live as the setting changes.
+    const motionQuery =
+      typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION) : null
+    const viewport = createViewport(
+      renderer,
+      onZoomChange,
+      () => {
+        placeMarkersRef.current()
+        recheckHoverRef.current()
+      },
+      () => motionQuery?.matches ?? false,
+    )
     viewportRef.current = viewport
     const {
       document: current,
@@ -244,6 +411,25 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     })
     observer.observe(container)
 
+    const brushSteps = createWheelSteps(BRUSH_WHEEL_STEP, { leadingStep: true })
+    // On Windows, an Alt released alone moves focus to the browser menu, even after an Alt + wheel.
+    let stopAltKeyUp: (() => void) | null = null
+    const preventNextAltKeyUp = (): void => {
+      if (stopAltKeyUp) return
+      const handleAltKeyUp = (event: KeyboardEvent): void => {
+        if (event.key !== 'Alt') return
+        event.preventDefault()
+        stopAltKeyUp?.()
+      }
+      const handleBlur = (): void => stopAltKeyUp?.()
+      window.addEventListener('keyup', handleAltKeyUp)
+      window.addEventListener('blur', handleBlur)
+      stopAltKeyUp = () => {
+        window.removeEventListener('keyup', handleAltKeyUp)
+        window.removeEventListener('blur', handleBlur)
+        stopAltKeyUp = null
+      }
+    }
     const handleWheel = (event: WheelEvent): void => {
       event.preventDefault()
       const scale =
@@ -254,6 +440,15 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
             : 1
       const deltaX = event.deltaX * scale
       const deltaY = event.deltaY * scale
+      const { activeTool: tool, brushSize: size } = service.getSnapshot()
+      if (event.altKey && isBrushTool(tool)) {
+        const isNotch = event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL
+        const direction = brushSteps(wheelDistance(deltaX, deltaY), event.timeStamp, isNotch)
+        preventNextAltKeyUp()
+        if (direction === 0) return
+        service.setBrushSize(size - direction)
+        return
+      }
       // Chrome and Firefox send a trackpad pinch as ctrl + wheel.
       if (event.ctrlKey || event.metaKey) {
         const screen = toScreen(event, container)
@@ -267,6 +462,8 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     return () => {
       observer.disconnect()
       container.removeEventListener('wheel', handleWheel)
+      stopAltKeyUp?.()
+      viewport.dispose()
       viewportRef.current = null
       renderer.dispose()
     }
@@ -312,8 +509,11 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
       if (!viewport || !el) return
       const screen = pointerRef.current
       const point = screen && viewport.toDoc(screen.x, screen.y)
-      const isBrush = activeTool === 'pencil' || activeTool === 'eraser'
-      el.hidden = !point || !isBrush || isTouchRef.current || gestureRef.current.kind === 'pan'
+      el.hidden =
+        !point ||
+        !isBrushTool(activeTool) ||
+        isTouchRef.current ||
+        gestureRef.current.kind === 'pan'
       if (el.hidden || !point) return
       const { zoom, panX, panY } = viewport.camera()
       const dpr = window.devicePixelRatio
@@ -403,12 +603,18 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     service.applyOps([opByTool[tool]], 'user')
   }
 
+  const sampleMotion = (point: Point): void => {
+    const sample = { t: performance.now(), x: point.x, y: point.y }
+    panSamplesRef.current = trackSample(panSamplesRef.current, sample)
+  }
+
   // -- Touch pinch --
 
   const startPinch = (event: PointerEvent<HTMLCanvasElement>): void => {
     const [a, b] = [...touchesRef.current.values()]
     const viewport = viewportRef.current
     if (!a || !b || !viewport) return
+    viewport.hold()
     // The first finger was the start of a pinch, not a stroke, so its pixels must not stay.
     if (gestureRef.current.kind === 'stroke') service.cancelStroke()
     event.preventDefault()
@@ -416,12 +622,15 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     activePointerRef.current = null
     pointerRef.current = null
     reportHover(null)
+    const mid = midpoint(a, b)
     gestureRef.current = {
       kind: 'pinch',
       startDist: distance(a, b),
       startZoom: viewport.zoom(),
-      mid: midpoint(a, b),
+      mid,
     }
+    panSamplesRef.current = []
+    sampleMotion(mid)
   }
 
   const movePinch = (gesture: Extract<Gesture, { kind: 'pinch' }>): void => {
@@ -432,22 +641,42 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     const dist = distance(a, b)
     viewport.panBy(mid.x - gesture.mid.x, mid.y - gesture.mid.y)
     gestureRef.current = { ...gesture, mid }
+    sampleMotion(mid)
     if (dist > 0 && gesture.startDist > 0) {
       viewport.pinchTo(mid.x, mid.y, (gesture.startZoom * dist) / gesture.startDist)
     }
   }
 
-  // True when the touch ended a pinch, so the single-pointer path must skip the event.
-  const releaseTouch = (event: PointerEvent<HTMLCanvasElement>): boolean => {
-    if (!touchesRef.current.delete(event.pointerId)) return false
-    if (gestureRef.current.kind !== 'pinch') return false
-    gestureRef.current = IDLE
+  /**
+   * True when the touch ended a pinch or was its last finger, so the single-pointer path must skip
+   * the event. The first finger up ends the pinch, which settles on a crisp zoom at once. When the
+   * last finger lifts, the pan glides on with the speed of the pinch midpoint, like a mouse pan; a
+   * finger that rests first lets that speed fall to zero, and a cancel drops the glide. The glide
+   * shifts the settle tween, so the zoom still lands crisp.
+   */
+  const releaseTouch = (event: PointerEvent<HTMLCanvasElement>, isLift: boolean): boolean => {
+    const touches = touchesRef.current
+    if (!touches.delete(event.pointerId)) return false
+    const gesture = gestureRef.current
+    const viewport = viewportRef.current
+    if (gesture.kind === 'pinch') {
+      gestureRef.current = IDLE
+      viewport?.settle(gesture.mid.x, gesture.mid.y)
+    } else if (!isPinchGlidePendingRef.current) {
+      return false
+    }
+    isPinchGlidePendingRef.current = isLift && touches.size > 0
+    if (isLift && touches.size === 0) {
+      viewport?.glide(releaseVelocity(panSamplesRef.current, performance.now()))
+    }
     return true
   }
 
   // -- Pointer handlers --
 
   const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
+    viewportRef.current?.stopGlide()
+    isPinchGlidePendingRef.current = false
     const touches = touchesRef.current
     const screen = toScreen(event, event.currentTarget)
     // Fingers are ignored while a pen or mouse stroke is active.
@@ -463,11 +692,13 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     if (gestureRef.current.kind !== 'idle') return
     pointerRef.current = screen
     isTouchRef.current = event.pointerType === 'touch'
-    const point = viewportRef.current?.toDoc(screen.x, screen.y)
-    hoverPixel(point)
     const isPan =
       event.button === MIDDLE_BUTTON || (event.button === LEFT_BUTTON && isSpaceHeldRef.current)
-    if ((!isPan && event.button !== LEFT_BUTTON) || !point) return
+    const isDraw = !isPan && event.button === LEFT_BUTTON
+    if (isDraw) viewportRef.current?.finish()
+    const point = viewportRef.current?.toDoc(screen.x, screen.y)
+    hoverPixel(point)
+    if ((!isPan && !isDraw) || !point) return
     // preventDefault stops the native focus change, so blur by hand (drops the Size draft).
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     event.preventDefault()
@@ -475,6 +706,8 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     activePointerRef.current = event.pointerId
     if (isPan) {
       gestureRef.current = { kind: 'pan', lastX: event.clientX, lastY: event.clientY }
+      panSamplesRef.current = []
+      sampleMotion({ x: event.clientX, y: event.clientY })
       placeBrushRef.current()
       return
     }
@@ -503,6 +736,7 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
       // The camera change re-checks the hover with the pointer's new position.
       viewportRef.current?.panBy(event.clientX - gesture.lastX, event.clientY - gesture.lastY)
       gestureRef.current = { ...gesture, lastX: event.clientX, lastY: event.clientY }
+      sampleMotion({ x: event.clientX, y: event.clientY })
       return
     }
     const point = viewportRef.current?.toDoc(screen.x, screen.y)
@@ -512,19 +746,22 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
   }
 
   const handlePointerUp = (event: PointerEvent<HTMLCanvasElement>): void => {
-    if (releaseTouch(event)) return
+    if (releaseTouch(event, true)) return
     if (event.pointerId !== activePointerRef.current) return
     const gesture = gestureRef.current
     const point = toDocPoint(event)
     gestureRef.current = IDLE
     activePointerRef.current = null
     placeBrushRef.current()
+    if (gesture.kind === 'pan') {
+      viewportRef.current?.glide(releaseVelocity(panSamplesRef.current, performance.now()))
+    }
     if (gesture.kind === 'stroke') service.endStroke()
     if (gesture.kind === 'press' && point) runPressTool(gesture.tool, gesture.from, point)
   }
 
   const cancelGesture = (event: PointerEvent<HTMLCanvasElement>): void => {
-    if (releaseTouch(event)) return
+    if (releaseTouch(event, false)) return
     if (event.pointerId !== activePointerRef.current) return
     if (gestureRef.current.kind === 'stroke') service.endStroke()
     gestureRef.current = IDLE
