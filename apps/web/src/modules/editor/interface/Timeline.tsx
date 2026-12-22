@@ -48,7 +48,10 @@ export function Timeline(): JSX.Element {
   const [draft, setDraft] = useState<string | null>(null)
   const [prevLocked, setPrevLocked] = useState(locked)
   const [failure, setFailure] = useState<{ message: string; doc: typeof doc } | null>(null)
-  /** A locked long press; kept apart from `failure` because remote edits replace the document while locked. */
+  /**
+   * A locked long press; kept apart from `failure` because remote edits replace the document while locked.
+   * Only the next press clears it, so the click that ends the long press does not.
+   */
   const [lockPressed, setLockPressed] = useState(false)
   const stripRef = useRef<HTMLOListElement>(null)
   const refocusFrame = useRef<number | null>(null)
@@ -62,10 +65,7 @@ export function Timeline(): JSX.Element {
   }
   /** Other messages belong to the document they came from; a new document hides them. */
   const error = lockPressed ? LOCKED_MESSAGE : failure?.doc === doc ? failure.message : ''
-  const setError = (message: string): void => {
-    setLockPressed(false)
-    setFailure(message ? { message, doc } : null)
-  }
+  const setError = (message: string): void => setFailure(message ? { message, doc } : null)
   const commitFps = (): void => {
     if (draft === null) return
     const result = service.setFps(Number(draft))
@@ -132,7 +132,7 @@ export function Timeline(): JSX.Element {
   const box = previewBox(doc.width, doc.height)
 
   return (
-    <section aria-label="Timeline" className="timeline">
+    <section aria-label="Timeline" className="timeline" onPointerDown={() => setLockPressed(false)}>
       <div className="timeline__controls">
         <div className="timeline__group">
           <Tooltip content={playing ? 'Pause' : 'Play'} placement="top">

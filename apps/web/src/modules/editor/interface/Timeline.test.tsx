@@ -602,6 +602,22 @@ describe('Timeline', () => {
       expect(screen.getByRole('status').textContent).toBe('')
     })
 
+    it('locked: the lock message survives the click that ends a long press, and the next press clears it', () => {
+      const service = setup(3)
+      act(() => service.setSessionLock(true))
+      layout()
+      fireEvent.pointerDown(cell(2), at(116, 'touch'))
+      tick(LONG_PRESS_MS + 100)
+      fireEvent.pointerUp(document, at(116, 'touch', 0))
+      fireEvent.click(cell(2))
+      expect(screen.getByRole('status').textContent).toBe(LOCKED_MESSAGE)
+      fireEvent.pointerDown(cell(0), at(20))
+      fireEvent.pointerUp(document, at(20, 'mouse', 0))
+      fireEvent.click(cell(0))
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(service.getSnapshot().activeFrame).toBe(0)
+    })
+
     it('locked: a mouse drag does nothing and a click still selects', () => {
       const service = setup(3)
       act(() => service.setSessionLock(true))
