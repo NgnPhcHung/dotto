@@ -6,3 +6,10 @@ coverage
 .env*
 graphify-out
 .DS_Store
+
+# AI tooling: local only
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+SPEC.md

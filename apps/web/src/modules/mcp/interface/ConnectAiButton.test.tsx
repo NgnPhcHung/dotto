@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
+import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
 import { createEditorService, EditorProvider } from '../../editor/editor.public.ts'
 import { ConnectAiButton } from './ConnectAiButton.tsx'
-import { HelpDialog } from './HelpDialog.tsx'
 
 type FakeSocket = {
   onopen: (() => void) | null
@@ -63,6 +63,17 @@ const isChecked = (name: string): boolean => {
   return radio instanceof HTMLInputElement && radio.checked
 }
 
+let restore: () => void
+const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+
+const stubClipboard = (writeText: () => Promise<void>): void => {
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+}
+
+beforeEach(() => {
+  restore = stubDialog()
+})
+
 afterEach(() => {
   vi.useRealTimers()
   cleanup()
@@ -70,6 +81,9 @@ afterEach(() => {
   sockets.length = 0
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor)
+  else Reflect.deleteProperty(navigator, 'clipboard')
+  restore()
 })
 
 describe('ConnectAiButton', () => {
@@ -101,17 +115,39 @@ describe('ConnectAiButton', () => {
 
   it('closes help on Escape and returns focus to the ? button', () => {
     setup()
-    useLocalHelper()
     const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    help.focus()
+    useLocalHelper()
     expect(screen.getByText(/running on port 7357/)).toBeTruthy()
-    fireEvent.keyDown(screen.getByText(/running on port/), { key: 'Escape' })
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
     expect(screen.queryByText(/running on port/)).toBeNull()
     expect(document.activeElement).toBe(help)
+  })
+
+  it('returns focus to the ? button when the click did not focus it', () => {
+    setup()
+    const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    expect(document.activeElement).toBe(document.body)
+    openHelp()
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(help)
+  })
+
+  it('returns focus to Connect AI when it opened the help and the click did not focus it', () => {
+    setup()
+    const connect = screen.getByRole('button', { name: 'Connect AI' })
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.click(connect)
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Disconnect AI' }))
   })
 
   it('help opens a modal dialog with a name, moves focus to Close and locks the page scroll', () => {
     setup()
     const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    help.focus()
     expect(help.getAttribute('aria-haspopup')).toBe('dialog')
     expect(help.getAttribute('aria-expanded')).toBe('false')
 
@@ -120,6 +156,7 @@ describe('ConnectAiButton', () => {
     const dialog = screen.getByRole('dialog', { name: 'Connect AI help' })
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     expect(dialog.closest('.connect-ai')).toBeNull()
+    expect(dialog.hasAttribute('open')).toBe(true)
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
     expect(help.getAttribute('aria-expanded')).toBe('true')
     expect(document.body.style.overflow).toBe('hidden')
@@ -127,12 +164,14 @@ describe('ConnectAiButton', () => {
 
   it('the Close button closes help, returns focus and unlocks the page scroll', () => {
     setup()
+    const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    help.focus()
     openHelp()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help: connect AI' }))
+    expect(document.activeElement).toBe(help)
     expect(document.body.style.overflow).toBe('')
   })
 
@@ -142,38 +181,12 @@ describe('ConnectAiButton', () => {
     document.body.append(menuButton)
     setup()
     const help = screen.getByRole('button', { name: 'Help: connect AI' })
+    help.focus()
     openHelp()
     help.setAttribute('disabled', '')
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(document.activeElement).toBe(menuButton)
     menuButton.remove()
-  })
-
-  it('a click on the backdrop closes help', () => {
-    setup()
-    openHelp()
-    const backdrop = screen.getByRole('dialog').parentElement as HTMLElement
-
-    fireEvent.pointerDown(backdrop)
-    fireEvent.pointerUp(backdrop)
-
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Help: connect AI' }))
-  })
-
-  it('a click inside, or a drag from inside to the backdrop, keeps help open', () => {
-    setup()
-    openHelp()
-    const dialog = screen.getByRole('dialog')
-    const backdrop = dialog.parentElement as HTMLElement
-
-    fireEvent.pointerDown(dialog)
-    fireEvent.pointerUp(dialog)
-    fireEvent.click(dialog)
-    fireEvent.pointerDown(dialog)
-    fireEvent.pointerUp(backdrop)
-
-    expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
   it('keyboard focus on Close shows a Close tooltip with the Esc shortcut', () => {
@@ -189,80 +202,18 @@ describe('ConnectAiButton', () => {
     expect(tip.textContent).toContain('Esc')
   })
 
-  it('Tab and Shift+Tab stay inside the dialog', () => {
+  it('Escape closes help', () => {
     setup()
     openHelp()
-    const close = screen.getByRole('button', { name: 'Close' })
-    const blast = screen.getByRole('radio', { name: 'Blast' })
 
-    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
-    expect(document.activeElement).toBe(blast)
-
-    fireEvent.keyDown(blast, { key: 'Tab' })
-    expect(document.activeElement).toBe(close)
-  })
-
-  it('after a click on dialog text moves focus to body, Escape closes help', () => {
-    setup()
-    openHelp()
-    const help = screen.getByRole('button', { name: 'Help: connect AI' })
-    const text = screen.getByText(/Keep the link private/)
-
-    const isDefaultKept = fireEvent.mouseDown(text)
-    fireEvent.click(text)
-    act(() => screen.getByRole('button', { name: 'Close' }).blur())
-    expect(document.activeElement).toBe(document.body)
-    fireEvent.keyDown(document, { key: 'Escape' })
-
-    expect(isDefaultKept).toBe(true)
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(document.activeElement).toBe(help)
-  })
-
-  it('with focus on body, Tab moves to the first dialog item and Shift+Tab to the last', () => {
-    setup()
-    openHelp()
-    const close = screen.getByRole('button', { name: 'Close' })
-
-    act(() => close.blur())
-    expect(fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(false)
-    expect(document.activeElement).toBe(close)
-
-    act(() => close.blur())
-    expect(fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })).toBe(false)
-    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Blast' }))
-  })
-
-  it('Escape with the Close tooltip open closes help and the tooltip', () => {
-    setup()
-    openHelp()
-    const close = screen.getByRole('button', { name: 'Close' })
-    act(() => close.blur())
-    act(() => close.focus())
-    expect(screen.getByRole('tooltip')).toBeTruthy()
-
-    fireEvent.keyDown(close, { key: 'Escape' })
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
 
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.queryByRole('tooltip')).toBeNull()
-  })
-
-  it('HelpDialog calls onClose once per Escape', () => {
-    const onClose = vi.fn()
-    render(
-      <HelpDialog title="Help" onClose={onClose}>
-        <p>text</p>
-      </HelpDialog>,
-    )
-
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Close' }), { key: 'Escape' })
-
-    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('relay mode by default: Connect AI polls the relay and shows the connector link to copy', async () => {
     const writeText = vi.fn(() => Promise.resolve())
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    stubClipboard(writeText)
     setup()
 
     act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
@@ -330,7 +281,7 @@ describe('ConnectAiButton', () => {
 
   it('Use with Claude Code: shows the command with the link and copies it', async () => {
     const writeText = vi.fn(() => Promise.resolve())
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    stubClipboard(writeText)
     setup()
     openHelp()
     const link = `${window.location.origin}/api/mcp/${localStorage.getItem('dotto.relay-token')}`
@@ -347,9 +298,106 @@ describe('ConnectAiButton', () => {
     expect(writeText).toHaveBeenCalledWith(command)
   })
 
+  it('the copy button goes back to its label after 2 seconds and announces the result', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    stubClipboard(writeText)
+    setup()
+    openHelp()
+    vi.useFakeTimers()
+    const live = (): string =>
+      [...document.querySelectorAll('[aria-live="polite"]')].map((el) => el.textContent).join('|')
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy link' })))
+    act(() => vi.advanceTimersByTime(50))
+    const afterCopy = live()
+    act(() => vi.advanceTimersByTime(1949))
+    const isStillCopied = screen.queryByRole('button', { name: 'Copied' }) !== null
+    act(() => vi.advanceTimersByTime(1))
+
+    expect(afterCopy).toContain('Copied')
+    expect(isStillCopied).toBe(true)
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy()
+    expect(live()).not.toContain('Copied')
+  })
+
+  it('a second copy within 2 seconds is announced again', async () => {
+    stubClipboard(vi.fn(() => Promise.resolve()))
+    setup()
+    openHelp()
+    vi.useFakeTimers()
+    const region = (): Element => {
+      const found = document.querySelector('.sr-only')
+      if (!found) throw new Error('no live region')
+      return found
+    }
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy link' })))
+    act(() => vi.advanceTimersByTime(50))
+    const first = region().textContent
+    act(() => vi.advanceTimersByTime(500))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copied' })))
+    const right = region().textContent
+    act(() => vi.advanceTimersByTime(50))
+
+    expect(first).toBe('Copied')
+    expect(right).toBe('')
+    expect(region().textContent).toBe('Copied')
+  })
+
+  it('a second click restarts the 2 second timer', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    stubClipboard(writeText)
+    setup()
+    openHelp()
+    vi.useFakeTimers()
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy link' })))
+    act(() => vi.advanceTimersByTime(1500))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copied' })))
+    act(() => vi.advanceTimersByTime(1500))
+    const isStillCopied = screen.queryByRole('button', { name: 'Copied' }) !== null
+    act(() => vi.advanceTimersByTime(500))
+
+    expect(isStillCopied).toBe(true)
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy()
+  })
+
+  it('a failed copy is announced and resets after 2 seconds', async () => {
+    const writeText = vi.fn(() => Promise.reject(new Error('denied')))
+    stubClipboard(writeText)
+    setup()
+    openHelp()
+    vi.useFakeTimers()
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy link' })))
+    act(() => vi.advanceTimersByTime(50))
+    const text = 'Copy failed. Select the link and copy it.'
+    const announced = screen
+      .getAllByText(text)
+      .some((el) => el.getAttribute('aria-live') === 'polite')
+    act(() => vi.advanceTimersByTime(1950))
+
+    expect(announced).toBe(true)
+    expect(screen.queryByText(text)).toBeNull()
+  })
+
+  it('closing help while the copy timer runs leaves no timer', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    stubClipboard(writeText)
+    setup()
+    openHelp()
+    vi.useFakeTimers()
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy link' })))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    // Returning focus to the ? button makes jsdom queue a one-shot task; it is not a copy timer.
+    act(() => vi.advanceTimersByTime(0))
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('Use with Claude Code: a failed copy asks to copy the command by hand', async () => {
     const writeText = vi.fn(() => Promise.reject(new Error('denied')))
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    stubClipboard(writeText)
     setup()
     openHelp()
 
@@ -524,7 +572,8 @@ describe('ConnectAiButton: AI new_document confirm', () => {
     const { service } = setup()
     const socket = connectLocalHelper()
     const before = service.getDocumentInfo().width
-    const focused = document.activeElement
+    const opener = screen.getByRole('button', { name: 'Disconnect AI' })
+    opener.focus()
     askNewDocument(socket, 'n1')
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -532,7 +581,7 @@ describe('ConnectAiButton: AI new_document confirm', () => {
     await vi.waitFor(() => expect(repliesOf(socket)).toEqual([refusal('n1', CANCEL_MESSAGE)]))
     expect(service.getDocumentInfo().width).toBe(before)
     expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(document.activeElement).toBe(focused)
+    expect(document.activeElement).toBe(opener)
   })
 
   it('Cancel: moves focus to the app menu button when the focused button cannot take focus', async () => {
@@ -553,66 +602,56 @@ describe('ConnectAiButton: AI new_document confirm', () => {
     menuButton.remove()
   })
 
-  it('Escape: cancels and does not reach the page shortcuts', async () => {
+  it('Escape: cancels', async () => {
     setup()
     const socket = connectLocalHelper()
-    const onPageKey = vi.fn()
-    window.addEventListener('keydown', onPageKey)
     askNewDocument(socket, 'n1')
 
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
-    window.removeEventListener('keydown', onPageKey)
+    fireEvent(confirmDialog(), new Event('cancel', { cancelable: true }))
 
     await vi.waitFor(() => expect(repliesOf(socket)).toEqual([refusal('n1', CANCEL_MESSAGE)]))
-    expect(onPageKey).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
-  it('Escape works with the dialog element focused', async () => {
+  it('has no Close button and a backdrop press does not cancel', () => {
     setup()
     const socket = connectLocalHelper()
     askNewDocument(socket, 'n1')
-    const dialog = screen.getByRole('alertdialog')
-    dialog.focus()
-    expect(document.activeElement).toBe(dialog)
+    const dialog = confirmDialog()
 
-    fireEvent.keyDown(dialog, { key: 'Escape' })
+    fireEvent.pointerDown(dialog)
+    fireEvent.pointerUp(dialog)
 
-    await vi.waitFor(() => expect(repliesOf(socket)).toEqual([refusal('n1', CANCEL_MESSAGE)]))
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    expect(confirmDialog()).toBeTruthy()
   })
 
-  it('Shift+Tab and Tab from the dialog element land on Replace and Cancel', () => {
+  it('Replace is a danger button', () => {
     setup()
     const socket = connectLocalHelper()
     askNewDocument(socket, 'n1')
-    const dialog = screen.getByRole('alertdialog')
 
-    fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })
-    const afterShiftTab = document.activeElement
-    fireEvent.keyDown(dialog, { key: 'Tab' })
-
-    expect(afterShiftTab).toBe(screen.getByRole('button', { name: 'Replace' }))
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Replace' }).className).toContain('btn--danger')
   })
 
-  it('Tab and Shift+Tab stay on the two buttons', () => {
+  it('opened from the help dialog, it opens after it so it shows above it', () => {
     setup()
     const socket = connectLocalHelper()
+    openHelp()
     askNewDocument(socket, 'n1')
-    const cancel = screen.getByRole('button', { name: 'Cancel' })
-    const replace = screen.getByRole('button', { name: 'Replace' })
 
-    fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true })
-    const afterShiftTab = document.activeElement
-    fireEvent.keyDown(replace, { key: 'Tab' })
+    const dialogs = [...document.body.querySelectorAll('dialog')]
 
-    expect(afterShiftTab).toBe(replace)
-    expect(document.activeElement).toBe(cancel)
+    expect(dialogs.map((el) => el.getAttribute('role'))).toEqual([null, 'alertdialog'])
+    expect(dialogs.every((el) => el.hasAttribute('open'))).toBe(true)
   })
 
   it('no answer in 15 seconds: closes itself, answers an error and keeps the drawing', async () => {
     const { service } = setup()
     const socket = connectLocalHelper()
     const before = service.getDocumentInfo().width
+    const opener = screen.getByRole('button', { name: 'Disconnect AI' })
+    opener.focus()
     vi.useFakeTimers()
     askNewDocument(socket, 'n1')
 
@@ -629,6 +668,7 @@ describe('ConnectAiButton: AI new_document confirm', () => {
       ]),
     )
     expect(service.getDocumentInfo().width).toBe(before)
+    expect(document.activeElement).toBe(opener)
   })
 
   it('Disconnect AI: closes the dialog and sends nothing on the closed socket', async () => {

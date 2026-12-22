@@ -485,9 +485,30 @@ it('App: shows the startup warning as an alert until it is dismissed', () => {
   )
 
   expect(screen.getByRole('alert').textContent).toContain('Autosave is not available')
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss warning' }))
 
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('App: tells the user what to do when autosave fails', async () => {
+  const service = createEditorService({
+    now: () => new Date('2026-11-28T10:00:00.000Z'),
+    newId: () => 'layer1',
+    store: {
+      save: async () => Promise.reject(new Error('x')),
+      load: async () => ({ status: 'empty' }),
+    },
+    setTimer: (fn) => setTimeout(fn, 0),
+    clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+  })
+  render(
+    <Providers service={service}>
+      <App startupWarning={null} />
+    </Providers>,
+  )
+  act(() => service.addPaletteColor('#111111'))
+
+  expect(await screen.findByText('Autosave failed. Use Save to keep a copy.')).not.toBeNull()
 })
 
 it('restoreEditor: a rejecting load never lets autosave write to the store', async () => {

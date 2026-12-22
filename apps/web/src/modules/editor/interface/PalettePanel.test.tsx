@@ -386,6 +386,13 @@ describe('PalettePanel', () => {
   })
 
   describe('alpha field', () => {
+    it('has numeric input mode, a name and no autocomplete', () => {
+      setup()
+      expect(alphaInput().getAttribute('inputmode')).toBe('numeric')
+      expect(alphaInput().name).toBe('alpha')
+      expect(alphaInput().getAttribute('autocomplete')).toBe('off')
+    })
+
     it.each(['1e2', ' 12 ', '0x10'])('ignores the non-plain value %j', (value) => {
       const service = setup()
       const before = activeColor(service)
@@ -517,12 +524,15 @@ describe('PalettePanel', () => {
   })
 
   describe('clear palette', () => {
-    it('clears after Yes and moves focus to Add', () => {
+    it('clears after Clear palette and moves focus to Add', () => {
       const service = setup()
       fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
       expect(screen.getByText(QUESTION)).toBeTruthy()
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
+      const confirm = screen.getByRole('button', { name: 'Clear palette' })
+      expect(confirm.classList.contains('btn--danger')).toBe(true)
+      expect(confirm.classList.contains('palette__danger')).toBe(false)
+      fireEvent.click(confirm)
       expect(service.getSnapshot().document.palette).toEqual([])
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add current color' }))
       expect(screen.getByRole('button', { name: 'Clear' }).hasAttribute('disabled')).toBe(true)
@@ -583,17 +593,31 @@ describe('PalettePanel', () => {
     })
   })
 
-  it('disables palette controls with a lock tooltip during a shared session', () => {
+  it('locks palette controls with a lock tooltip during a shared session', () => {
     vi.useFakeTimers()
     const service = setup()
     act(() => service.setSessionLock(true))
     const locked = screen.getByRole('button', { name: 'Add current color' })
-    expect(locked.hasAttribute('disabled')).toBe(true)
+    expect(locked.hasAttribute('disabled')).toBe(false)
+    expect(locked.getAttribute('aria-disabled')).toBe('true')
     fireEvent.pointerEnter(locked, { pointerType: 'mouse' })
     act(() => vi.advanceTimersByTime(400))
     expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
     expect(
       screen.getByRole('button', { name: 'Use color #000000ff' }).hasAttribute('disabled'),
     ).toBe(false)
+  })
+
+  it('ignores locked palette controls and tells why on keyboard focus', () => {
+    const service = setup()
+    const before = palette(service)
+    act(() => service.setSessionLock(true))
+    const add = screen.getByRole('button', { name: 'Add current color' })
+    fireEvent.click(add)
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(palette(service)).toEqual(before)
+    expect(screen.queryByText(QUESTION)).toBeNull()
+    act(() => add.focus())
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
   })
 })

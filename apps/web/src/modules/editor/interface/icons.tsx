@@ -148,3 +148,13 @@ export const LayersIcon = (): JSX.Element => (
     <path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5" />
   </Icon>
 )
+export const MinusIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M5 12h14" />
+  </Icon>
+)
+export const ZoomFitIcon = (): JSX.Element => (
+  <Icon size={18}>
+    <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+  </Icon>
+)

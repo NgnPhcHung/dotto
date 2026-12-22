@@ -69,6 +69,14 @@ describe('ToolRail', () => {
     expect(service.getSnapshot().brushSize).toBe(5)
   })
 
+  it('sets mobile and autofill friendly attributes on the brush size input', () => {
+    setup()
+    const input = screen.getByRole('spinbutton', { name: 'Brush size' })
+    expect(input.getAttribute('inputmode')).toBe('numeric')
+    expect(input.getAttribute('name')).toBe('brush-size')
+    expect(input.getAttribute('autocomplete')).toBe('off')
+  })
+
   it('shows the brush size for the eraser too', () => {
     const service = setup()
     act(() => service.setActiveTool('eraser'))

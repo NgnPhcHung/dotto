@@ -41,9 +41,20 @@ describe('LayersPanel', () => {
 
   it('disables delete at 1 layer', () => {
     setup(0)
-    expect(screen.getByRole('button', { name: 'Delete layer' })?.hasAttribute('disabled')).toBe(
+    expect(screen.getByRole('button', { name: 'Delete Layer 1' })?.hasAttribute('disabled')).toBe(
       true,
     )
+  })
+
+  it('names the active layer on the delete button', () => {
+    setup(1)
+    expect(screen.getByRole('button', { name: 'Delete Layer 2' })).not.toBeNull()
+  })
+
+  it('turns autocomplete off on the rename input', () => {
+    setup(0)
+    fireEvent.doubleClick(screen.getByTestId('layer-name'))
+    expect(screen.getByLabelText('Layer name').getAttribute('autocomplete')).toBe('off')
   })
 
   it('lists layers in reverse and disables up on the top one', () => {
@@ -185,16 +196,42 @@ describe('LayersPanel', () => {
     expect(screen.getByRole('tooltip').textContent).toBe('Double-click or F2 to rename')
   })
 
-  it('disables structural layer controls with a lock tooltip during a shared session', () => {
+  it('locks structural layer controls with a lock tooltip during a shared session', () => {
     vi.useFakeTimers()
     const service = setup(1)
     act(() => service.setSessionLock(true))
     const locked = screen.getByRole('button', { name: 'Add layer' })
-    expect(locked.hasAttribute('disabled')).toBe(true)
+    expect(locked.hasAttribute('disabled')).toBe(false)
+    expect(locked.getAttribute('aria-disabled')).toBe('true')
     fireEvent.pointerEnter(locked, { pointerType: 'mouse' })
     act(() => vi.advanceTimersByTime(400))
     expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
     expect(screen.getAllByTestId('layer-name')[0]?.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('ignores locked layer controls and tells why on keyboard focus', () => {
+    const service = setup(1)
+    act(() => service.setSessionLock(true))
+    const add = screen.getByRole('button', { name: 'Add layer' })
+    fireEvent.click(add)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move layer down' })[0] as HTMLElement)
+    expect(service.getSnapshot().document.layers).toHaveLength(2)
+    act(() => add.focus())
+    expect(screen.getByRole('tooltip').textContent).toBe('Locked during a shared session')
+  })
+
+  it('picks the lock over the only-layer reason for Delete while locked', () => {
+    const service = setup(0)
+    const remove = (): HTMLElement => screen.getByRole('button', { name: 'Delete Layer 1' })
+    expect(remove().hasAttribute('disabled')).toBe(true)
+    act(() => service.setSessionLock(true))
+    expect(remove().hasAttribute('disabled')).toBe(false)
+    expect(remove().getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(remove())
+    expect(service.getSnapshot().document.layers).toHaveLength(1)
+    act(() => service.setSessionLock(false))
+    expect(remove().hasAttribute('disabled')).toBe(true)
+    expect(remove().hasAttribute('aria-disabled')).toBe(false)
   })
 
   it('drops the F2 shortcut hint from the layer name while locked', () => {

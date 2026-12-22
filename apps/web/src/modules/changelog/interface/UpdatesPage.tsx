@@ -13,20 +13,22 @@ const KIND_LABEL: Record<ChangeKind, string> = {
   fixed: 'Fixed',
 }
 
-const dateFormat = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-})
-
 /** True for `/updates` and `/updates/`, the paths that show the updates page instead of the editor. */
 export const isUpdatesPath = (pathname: string): boolean => /^\/updates\/?$/.test(pathname)
 
-/** Formats an ISO `YYYY-MM-DD` date as e.g. "7 Dec 2026", read as UTC so it never shifts a day. */
-export const formatReleaseDate = (isoDate: string): string => {
+/**
+ * Formats an ISO `YYYY-MM-DD` date as e.g. "7 Dec 2026", read as UTC so it never shifts a day.
+ * Uses the browser locale unless `locale` is given.
+ */
+export const formatReleaseDate = (isoDate: string, locale?: string): string => {
   const date = new Date(`${isoDate}T00:00:00Z`)
-  return Number.isNaN(date.getTime()) ? isoDate : dateFormat.format(date)
+  if (Number.isNaN(date.getTime())) return isoDate
+  return new Intl.DateTimeFormat(locale, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date)
 }
 
 type InlinePart = { code: boolean; text: string }

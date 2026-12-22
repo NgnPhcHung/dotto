@@ -1,5 +1,5 @@
 import { type JSX, useEffect, useRef, useState } from 'react'
-import { focusOrMenuButton } from '../../../shared/app-menu.ts'
+import { isModalOpen, isTypingTarget } from '../../../shared/keyboard.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { exportDocumentFile, importDocumentFile } from '../../document/document.public.ts'
 import { exportPngFile, exportSpriteSheetFile, MAX_PNG_SIDE } from '../../export/export.public.ts'
@@ -14,13 +14,8 @@ import './toolbar.css'
 
 // Scales over the PNG size limit are disabled per document.
 const SCALES = [1, 2, 4, 8, 16]
-
-const isTypingTarget = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement &&
-  (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable)
-
-/** Any open modal blocks shortcuts, also when a click on its text moved focus to body. */
-const isModalOpen = (): boolean => document.querySelector('[aria-modal="true"]') !== null
+const SAVE_FAILED = 'Could not create the file. Try again.'
+const EXPORT_FAILED = 'Could not create the file. Try again, or try a smaller scale.'
 
 export function Toolbar(): JSX.Element {
   const service = useEditorService()
@@ -68,7 +63,6 @@ export function Toolbar(): JSX.Element {
 
   const closeNew = (): void => {
     setShowNew(false)
-    focusOrMenuButton(newButton.current)
   }
 
   const onFile = async (input: HTMLInputElement): Promise<void> => {
@@ -89,8 +83,8 @@ export function Toolbar(): JSX.Element {
     setMessage(result.ok ? null : result.error)
   }
 
-  const run = (task: () => Promise<unknown>): void => {
-    task().catch(() => setMessage('Could not create the file.'))
+  const run = (task: () => Promise<unknown>, failMessage: string): void => {
+    task().catch(() => setMessage(failMessage))
   }
 
   return (
@@ -121,24 +115,13 @@ export function Toolbar(): JSX.Element {
       </div>
       <div className="toolbar__group">
         <LockTip locked={state.sessionLocked}>
-          <button
-            ref={newButton}
-            type="button"
-            className="btn"
-            disabled={state.sessionLocked}
-            onClick={() => setShowNew(true)}
-          >
+          <button ref={newButton} type="button" className="btn" onClick={() => setShowNew(true)}>
             <NewIcon />
             New
           </button>
         </LockTip>
         <LockTip locked={state.sessionLocked}>
-          <button
-            type="button"
-            className="btn"
-            disabled={state.sessionLocked}
-            onClick={() => fileInput.current?.click()}
-          >
+          <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
             <OpenIcon />
             Open
           </button>
@@ -157,7 +140,7 @@ export function Toolbar(): JSX.Element {
             run(async () => {
               await exportDocumentFile(state.document)
               setMessage(null)
-            })
+            }, SAVE_FAILED)
           }
         >
           <SaveIcon />
@@ -170,16 +153,24 @@ export function Toolbar(): JSX.Element {
           <select value={shownScale} onChange={(e) => setScale(e.target.value)}>
             {SCALES.map((s) => (
               <option key={s} value={s} disabled={longSide * s > MAX_PNG_SIDE}>
-                {s}
+                {s}×
               </option>
             ))}
           </select>
         </label>
-        <button type="button" className="btn" onClick={() => run(() => onExport(false))}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => run(() => onExport(false), EXPORT_FAILED)}
+        >
           <ExportIcon />
           Export PNG
         </button>
-        <button type="button" className="btn" onClick={() => run(() => onExport(true))}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => run(() => onExport(true), EXPORT_FAILED)}
+        >
           <ExportIcon />
           Export sheet
         </button>
@@ -191,6 +182,7 @@ export function Toolbar(): JSX.Element {
       )}
       {showNew && (
         <NewDocumentDialog
+          returnFocus={newButton}
           onCancel={closeNew}
           onCreate={(w, h) => {
             service.newDocument(w, h)

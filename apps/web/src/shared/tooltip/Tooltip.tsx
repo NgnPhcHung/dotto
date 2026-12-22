@@ -37,7 +37,13 @@ type TriggerProps = {
 type Position = ReturnType<typeof computeTooltipPosition>
 
 export type TooltipProps = {
-  content: string
+  /** Text of the tooltip. Empty or `null` renders the child alone, with no tooltip behavior. */
+  content: string | null
+  /**
+   * The trigger's own `aria-describedby` already points at this text, so the tooltip does not
+   * add its id there and screen readers do not read it twice.
+   */
+  triggerDescribed?: boolean
   placement?: TooltipPlacement
   shortcut?: string
   children: ReactElement<TriggerProps>
@@ -49,28 +55,34 @@ const samePosition = (a: Position, b: Position): boolean =>
   a.placement === b.placement &&
   a.arrowOffset === b.arrowOffset
 
-const normalize = (text: string | undefined): string => (text ?? '').trim().toLowerCase()
+const normalize = (text: string | null | undefined): string => (text ?? '').trim().toLowerCase()
 
 /**
  * Converts a visible shortcut such as `Ctrl+Z` into ARIA key names. A `Ctrl` shortcut becomes
- * two alternatives (`Control+Z Meta+Z`) because the app accepts Ctrl or Cmd.
+ * two alternatives (`Control+Z Meta+Z`) because the app accepts Ctrl or Cmd. A plus key (`+` or
+ * `Ctrl++`) becomes `Plus`, because `+` is the key separator in `aria-keyshortcuts`.
  */
-const toAriaShortcut = (shortcut: string): string =>
-  /\bCtrl\b/.test(shortcut)
-    ? `${shortcut.replace(/\bCtrl\b/, 'Control')} ${shortcut.replace(/\bCtrl\b/, 'Meta')}`
-    : shortcut
+const toAriaShortcut = (shortcut: string): string => {
+  const keys = shortcut === '+' ? 'Plus' : shortcut.replace(/\+\+$/, '+Plus')
+  return /\bCtrl\b/.test(keys)
+    ? `${keys.replace(/\bCtrl\b/, 'Control')} ${keys.replace(/\bCtrl\b/, 'Meta')}`
+    : keys
+}
 
 /**
  * Shows a custom tooltip for a single trigger element without adding a wrapper.
  *
  * Handlers and a ref are attached to the child with `cloneElement`; the child's own
  * handlers and ref keep working. The tooltip shows after a 400 ms mouse or pen hover, or at
- * once on keyboard focus, and never for touch. It is portaled into `document.body`.
+ * once on keyboard focus, and never for touch. It is portaled into the trigger's open `<dialog>`
+ * when there is one, else into `document.body`. The element tree stays the same when `content`
+ * turns empty or back, so a focused trigger keeps its focus.
  */
 export const Tooltip = ({
   content,
   placement = 'top',
   shortcut,
+  triggerDescribed = false,
   children,
 }: TooltipProps): JSX.Element => {
   const id = useId()
@@ -78,13 +90,25 @@ export const Tooltip = ({
   const tooltipRef = useRef<HTMLDivElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [open, setOpen] = useState(false)
+  const [host, setHost] = useState<HTMLElement>(document.body)
   const [position, setPosition] = useState<Position | null>(null)
   const childProps = children.props
   const childRef = childProps.ref
+  const active = Boolean(content)
 
   const cancelShow = useCallback((): void => {
     clearTimeout(timerRef.current)
     timerRef.current = undefined
+  }, [])
+
+  /**
+   * Opens the tooltip. Inside an open `<dialog>` the page is painted under the browser top
+   * layer, so the tooltip is portaled into that dialog; elsewhere it goes into `document.body`.
+   * The host is recomputed on every show.
+   */
+  const show = useCallback((): void => {
+    setHost(triggerRef.current?.closest<HTMLElement>('dialog[open]') ?? document.body)
+    setOpen(true)
   }, [])
 
   const hide = useCallback((): void => {
@@ -94,6 +118,10 @@ export const Tooltip = ({
   }, [cancelShow])
 
   useEffect(() => cancelShow, [cancelShow])
+
+  useEffect(() => {
+    if (!active) hide()
+  }, [active, hide])
 
   const childDisabled = Boolean((childProps as { disabled?: boolean }).disabled)
 
@@ -177,7 +205,7 @@ export const Tooltip = ({
     cancelShow()
     timerRef.current = setTimeout(() => {
       timerRef.current = undefined
-      setOpen(true)
+      show()
     }, SHOW_DELAY_MS)
   }
 
@@ -195,7 +223,7 @@ export const Tooltip = ({
     childProps.onFocus?.(event)
     if (!event.currentTarget.matches(':focus-visible')) return
     cancelShow()
-    setOpen(true)
+    show()
   }
 
   const onBlur = (event: FocusEvent<HTMLElement>): void => {
@@ -203,7 +231,8 @@ export const Tooltip = ({
     hide()
   }
 
-  const describes = open && normalize(content) !== normalize(childProps['aria-label'])
+  const describes =
+    open && !triggerDescribed && normalize(content) !== normalize(childProps['aria-label'])
   const describedBy = describes
     ? [childProps['aria-describedby'], id].filter(Boolean).join(' ')
     : childProps['aria-describedby']
@@ -219,17 +248,25 @@ export const Tooltip = ({
 
   return (
     <>
-      {cloneElement(children, {
-        ref: mergedRef,
-        onPointerEnter,
-        onPointerLeave,
-        onPointerDown,
-        onFocus,
-        onBlur,
-        'aria-describedby': describedBy,
-        'aria-keyshortcuts': shortcut ? toAriaShortcut(shortcut) : childProps['aria-keyshortcuts'],
-      })}
+      {cloneElement(
+        children,
+        active
+          ? {
+              ref: mergedRef,
+              onPointerEnter,
+              onPointerLeave,
+              onPointerDown,
+              onFocus,
+              onBlur,
+              'aria-describedby': describedBy,
+              'aria-keyshortcuts': shortcut
+                ? toAriaShortcut(shortcut)
+                : childProps['aria-keyshortcuts'],
+            }
+          : undefined,
+      )}
       {open &&
+        active &&
         createPortal(
           <div
             ref={tooltipRef}
@@ -242,7 +279,7 @@ export const Tooltip = ({
             {shortcut ? <kbd className="tooltip__kbd">{shortcut}</kbd> : null}
             <span className="tooltip__arrow" aria-hidden="true" />
           </div>,
-          document.body,
+          host,
         )}
     </>
   )

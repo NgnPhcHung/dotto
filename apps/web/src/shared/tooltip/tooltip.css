@@ -1,14 +1,13 @@
 .tooltip {
-  --tooltip-bg: #0b0b0c;
-  --tooltip-border: rgb(255 255 255 / 0.12);
+  --tooltip-border: var(--color-swatch-edge);
 
   position: fixed;
   z-index: 20;
   max-width: 280px;
-  padding: 4px 8px;
-  border: 1px solid var(--tooltip-border);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--tooltip-border);
   border-radius: var(--radius-md);
-  background: var(--tooltip-bg);
+  background: var(--color-tooltip-bg);
   box-shadow: var(--shadow-pop);
   color: var(--color-text);
   font-size: var(--font-size-min);
@@ -20,9 +19,9 @@
 }
 
 .tooltip__kbd {
-  margin-left: 6px;
-  padding: 0 4px;
-  border: 1px solid rgb(255 255 255 / 0.18);
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid rgb(255 255 255 / 0.18);
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);
   font-family: var(--font-mono);
@@ -36,7 +35,7 @@
   width: 9px;
   height: 9px;
   border: 0 solid var(--tooltip-border);
-  background: var(--tooltip-bg);
+  background: var(--color-tooltip-bg);
   transform: translate(-50%, -50%) rotate(45deg);
 }
 

@@ -11,10 +11,12 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { ColorPicker } from '../../../shared/color-picker/ColorPicker.tsx'
+import { nextTab } from '../../../shared/tabs/next-tab.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { useEditorService } from './EditorContext.tsx'
 import { LockTip } from './LockTip.tsx'
 import { useEditorState } from './use-editor-state.ts'
+import '../../../shared/tabs/tabs.css'
 import './palette-panel.css'
 
 type Tab = 'palette' | 'recent'
@@ -86,15 +88,6 @@ const Swatch = ({ hex, selected, onPick, onRemove, ref }: SwatchProps): JSX.Elem
       />
     </Tooltip>
   )
-}
-
-const nextTab = (key: string, current: Tab): Tab | undefined => {
-  const index = TABS.findIndex((t) => t.id === current)
-  if (key === 'ArrowRight') return TABS[(index + 1) % TABS.length]?.id
-  if (key === 'ArrowLeft') return TABS[(index - 1 + TABS.length) % TABS.length]?.id
-  if (key === 'Home') return TABS[0]?.id
-  if (key === 'End') return TABS.at(-1)?.id
-  return undefined
 }
 
 export function PalettePanel(): JSX.Element {
@@ -172,7 +165,12 @@ export function PalettePanel(): JSX.Element {
   }
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
-    const next = nextTab(event.key, tab)
+    const index = nextTab(
+      TABS.findIndex((t) => t.id === tab),
+      TABS.length,
+      event.key,
+    )
+    const next = index === null ? undefined : TABS[index]?.id
     if (!next) return
     event.preventDefault()
     setTab(next)
@@ -243,6 +241,7 @@ export function PalettePanel(): JSX.Element {
               type="text"
               className="palette__input"
               aria-label="Hex"
+              name="hex"
               aria-invalid={hexInvalid}
               aria-describedby={hexInvalid ? hexErrorId : undefined}
               spellCheck={false}
@@ -269,6 +268,9 @@ export function PalettePanel(): JSX.Element {
               type="number"
               className="palette__input"
               aria-label="Alpha"
+              name="alpha"
+              inputMode="numeric"
+              autoComplete="off"
               min={0}
               max={255}
               step={1}
@@ -286,7 +288,7 @@ export function PalettePanel(): JSX.Element {
       </div>
 
       <div className="palette__card">
-        <div className="palette__tabs" role="tablist" aria-label="Swatches">
+        <div className="tabs" role="tablist" aria-label="Swatches">
           {TABS.map(({ id: tabKey, label }) => (
             <button
               key={tabKey}
@@ -296,7 +298,7 @@ export function PalettePanel(): JSX.Element {
               type="button"
               role="tab"
               id={tabId(tabKey)}
-              className="palette__tab"
+              className="tabs__tab"
               aria-selected={tab === tabKey}
               aria-controls={panelId(tabKey)}
               tabIndex={tab === tabKey ? 0 : -1}
@@ -323,7 +325,7 @@ export function PalettePanel(): JSX.Element {
                 ref={addRef}
                 type="button"
                 className="btn palette__add"
-                disabled={locked || inPalette || doc.palette.length >= LIMITS.maxPalette}
+                disabled={inPalette || doc.palette.length >= LIMITS.maxPalette}
                 onClick={() => service.addPaletteColor(activeColor)}
               >
                 Add current color
@@ -334,7 +336,7 @@ export function PalettePanel(): JSX.Element {
                 type="button"
                 className="btn palette__remove"
                 aria-label="Remove color"
-                disabled={locked || !inPalette}
+                disabled={!inPalette}
                 onClick={removeActive}
               >
                 Remove
@@ -369,13 +371,8 @@ export function PalettePanel(): JSX.Element {
                 Clear palette? This cannot be undone.
               </span>
               <LockTip locked={locked}>
-                <button
-                  type="button"
-                  className="btn palette__danger"
-                  disabled={locked}
-                  onClick={confirmClear}
-                >
-                  Yes
+                <button type="button" className="btn btn--danger" onClick={confirmClear}>
+                  Clear palette
                 </button>
               </LockTip>
               <button ref={cancelRef} type="button" className="btn" onClick={closeConfirm}>
@@ -389,7 +386,7 @@ export function PalettePanel(): JSX.Element {
                   ref={clearRef}
                   type="button"
                   className="btn"
-                  disabled={locked || doc.palette.length === 0}
+                  disabled={doc.palette.length === 0}
                   onClick={openConfirm}
                 >
                   Clear

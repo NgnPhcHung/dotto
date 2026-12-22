@@ -1,5 +1,7 @@
 import type { Op } from '@dotto/contract'
 import { type JSX, type PointerEvent, useEffect, useLayoutEffect, useRef } from 'react'
+import { isModalOpen, isTypingTarget } from '../../../shared/keyboard.ts'
+import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
 import { brushStart, type Tool } from '../application/editor.service.ts'
 import type { FrameView } from '../domain/composite.ts'
 import type { Point, Rect } from '../domain/geometry.ts'
@@ -19,7 +21,9 @@ import {
   createCanvasRenderer,
 } from '../infrastructure/canvas-renderer.adapter.ts'
 import { useEditorService } from './EditorContext.tsx'
+import { MinusIcon, PlusIcon, ZoomFitIcon } from './icons.tsx'
 import { useEditorState } from './use-editor-state.ts'
+import './zoom-controls.css'
 
 // -- Types --
 
@@ -45,6 +49,8 @@ type Viewport = {
   zoomWheel(sx: number, sy: number, deltaY: number, time: number): void
   zoom(): number
   pinchTo(sx: number, sy: number, target: number): void
+  zoomStep(direction: 1 | -1): void
+  resetView(): void
   toDoc(sx: number, sy: number): Point
   camera(): Camera
   size(): { width: number; height: number }
@@ -87,13 +93,19 @@ const createViewport = (
     onCamera()
   }
 
+  const fitCurrent = (): Camera | undefined =>
+    doc && view.width > 0 && view.height > 0
+      ? fitCamera(doc.width, doc.height, view.width, view.height)
+      : undefined
+
   // Fit once per document size, and only when the view has a real size.
   const fitIfNeeded = (): void => {
     if (!doc || view.width === 0 || view.height === 0) return
     const size = `${doc.width}x${doc.height}`
     if (size === fittedSize) return
     fittedSize = size
-    setCamera(fitCamera(doc.width, doc.height, view.width, view.height))
+    const fit = fitCurrent()
+    if (fit) setCamera(fit)
   }
 
   return {
@@ -127,6 +139,19 @@ const createViewport = (
       const sum = wheelSum
       wheelSum = 0
       setCamera(zoomAt(camera, sx, sy, wheelZoomFactor(camera.zoom, sum)))
+    },
+    zoomStep(direction) {
+      const next = zoomAt(
+        camera,
+        view.width / 2,
+        view.height / 2,
+        wheelZoomFactor(camera.zoom, -direction),
+      )
+      if (next.zoom !== camera.zoom) setCamera(next)
+    },
+    resetView() {
+      const fit = fitCurrent()
+      if (fit) setCamera(fit)
     },
     zoom: () => camera.zoom,
     pinchTo(sx, sy, target) {
@@ -231,17 +256,17 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
       const deltaY = event.deltaY * scale
       // Chrome and Firefox send a trackpad pinch as ctrl + wheel.
       if (event.ctrlKey || event.metaKey) {
-        const screen = toScreen(event, canvas)
+        const screen = toScreen(event, container)
         viewport.zoomWheel(screen.x, screen.y, deltaY, event.timeStamp)
       } else {
         viewport.panBy(-deltaX, -deltaY)
       }
     }
-    canvas.addEventListener('wheel', handleWheel, { passive: false })
+    container.addEventListener('wheel', handleWheel, { passive: false })
 
     return () => {
       observer.disconnect()
-      canvas.removeEventListener('wheel', handleWheel)
+      container.removeEventListener('wheel', handleWheel)
       viewportRef.current = null
       renderer.dispose()
     }
@@ -319,6 +344,21 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
       window.removeEventListener('keyup', handleKey)
       window.removeEventListener('blur', handleBlur)
     }
+  }, [])
+
+  // Ctrl, Cmd and Alt stay free for the browser zoom and other shortcuts.
+  useEffect(() => {
+    const handleZoomKey = (event: KeyboardEvent): void => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (isTypingTarget(event.target) || isModalOpen()) return
+      const viewport = viewportRef.current
+      if (!viewport) return
+      if (event.key === '+' || event.key === '=') viewport.zoomStep(1)
+      else if (event.key === '-') viewport.zoomStep(-1)
+      else if (event.key === '0') viewport.resetView()
+    }
+    window.addEventListener('keydown', handleZoomKey)
+    return () => window.removeEventListener('keydown', handleZoomKey)
   }, [])
 
   const toDocPoint = (event: PointerEvent<HTMLCanvasElement>): Point | undefined => {
@@ -519,6 +559,38 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
         ))}
       </div>
       <div ref={brushRef} className="canvas-brush" aria-hidden="true" hidden />
+      <fieldset className="zoom-controls" aria-label="Zoom">
+        <Tooltip content="Zoom out" shortcut="-" placement="top">
+          <button
+            type="button"
+            className="btn zoom-controls__button"
+            aria-label="Zoom out"
+            onClick={() => viewportRef.current?.zoomStep(-1)}
+          >
+            <MinusIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Reset zoom" shortcut="0" placement="top">
+          <button
+            type="button"
+            className="btn zoom-controls__button"
+            aria-label="Reset zoom"
+            onClick={() => viewportRef.current?.resetView()}
+          >
+            <ZoomFitIcon />
+          </button>
+        </Tooltip>
+        <Tooltip content="Zoom in" shortcut="+" placement="top">
+          <button
+            type="button"
+            className="btn zoom-controls__button"
+            aria-label="Zoom in"
+            onClick={() => viewportRef.current?.zoomStep(1)}
+          >
+            <PlusIcon />
+          </button>
+        </Tooltip>
+      </fieldset>
     </div>
   )
 }

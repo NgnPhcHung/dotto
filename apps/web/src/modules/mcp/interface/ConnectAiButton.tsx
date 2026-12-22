@@ -1,7 +1,17 @@
 import type { BridgeResponse } from '@dotto/contract'
-import { type JSX, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import {
+  type JSX,
+  type KeyboardEvent,
+  type MouseEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { env } from '../../../env.ts'
-import { focusOrMenuButton } from '../../../shared/app-menu.ts'
+import { type CopyState, useCopy } from '../../../shared/copy/use-copy.ts'
+import { Dialog } from '../../../shared/dialog/Dialog.tsx'
+import { nextTab } from '../../../shared/tabs/next-tab.ts'
 import { type EditorService, useEditorService } from '../../editor/editor.public.ts'
 import {
   type BridgeStatus,
@@ -13,12 +23,11 @@ import {
   type WsBridge,
 } from '../mcp.public.ts'
 import { ConfirmNewDocumentDialog } from './ConfirmNewDocumentDialog.tsx'
-import { HelpDialog } from './HelpDialog.tsx'
 import { useNewDocumentConfirm } from './use-new-document-confirm.ts'
+import '../../../shared/tabs/tabs.css'
 import './connect-ai.css'
 
 type Mode = 'relay' | 'local'
-type CopyState = 'idle' | 'copied' | 'failed'
 type DrawMode = 'blast' | 'realtime'
 type Client = 'app' | 'code'
 
@@ -87,21 +96,22 @@ const createBridge = (
     : createWsBridge({ url: env.mcpUrl, onMessage })
 }
 
-/** Copies `text` to the clipboard and keeps the result to show on the copy button. */
-const useCopy = (text: string): [CopyState, () => Promise<void>] => {
-  const [copyState, setCopyState] = useState<CopyState>('idle')
+type CopyButtonProps = { text: string; labels: Record<CopyState, string> }
 
-  const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopyState('copied')
-    } catch {
-      // No clipboard access (old browser or denied): the user can still select the text.
-      setCopyState('failed')
-    }
-  }
+/** Copy button whose result is also announced by a polite live region. */
+function CopyButton({ text, labels }: CopyButtonProps): JSX.Element {
+  const { state, announced, copy } = useCopy(text, { resetFailed: true })
 
-  return [copyState, copy]
+  return (
+    <div className="connect-ai__copy">
+      <button type="button" className="btn" onClick={copy}>
+        {labels[state]}
+      </button>
+      <span className="sr-only" aria-live="polite">
+        {announced === 'idle' ? '' : labels[announced]}
+      </span>
+    </div>
+  )
 }
 
 function AppSteps(): JSX.Element {
@@ -126,15 +136,12 @@ function AppSteps(): JSX.Element {
 
 function CodeSteps({ url }: { url: string }): JSX.Element {
   const command = `claude mcp add --transport http --scope user dotto ${url}`
-  const [copyState, copyCommand] = useCopy(command)
 
   return (
     <>
       <p>Run this in a terminal:</p>
       <code>{command}</code>
-      <button type="button" className="btn" onClick={copyCommand}>
-        {COPY_COMMAND_LABELS[copyState]}
-      </button>
+      <CopyButton text={command} labels={COPY_COMMAND_LABELS} />
       <ol>
         <li>
           Check it with <code>claude mcp list</code>, or <code>/mcp</code> in a session.
@@ -145,25 +152,16 @@ function CodeSteps({ url }: { url: string }): JSX.Element {
   )
 }
 
-const nextClient = (key: string, current: Client): Client | undefined => {
-  const index = CLIENTS.indexOf(current)
-  if (key === 'ArrowRight') return CLIENTS[(index + 1) % CLIENTS.length]
-  if (key === 'ArrowLeft') return CLIENTS[(index - 1 + CLIENTS.length) % CLIENTS.length]
-  if (key === 'Home') return CLIENTS[0]
-  if (key === 'End') return CLIENTS.at(-1)
-  return undefined
-}
-
 function RelayHelp({ url }: { url: string }): JSX.Element {
   const id = useId()
-  const [copyState, copyUrl] = useCopy(url)
   const [client, setClient] = useState<Client>('app')
   const tabRefs = useRef<Partial<Record<Client, HTMLButtonElement | null>>>({})
   const tabId = (option: Client): string => `${id}-tab-${option}`
   const panelId = (option: Client): string => `${id}-panel-${option}`
 
   const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>): void => {
-    const next = nextClient(e.key, client)
+    const index = nextTab(CLIENTS.indexOf(client), CLIENTS.length, e.key)
+    const next = index === null ? undefined : CLIENTS[index]
     if (next === undefined) return
     e.preventDefault()
     setClient(next)
@@ -177,14 +175,12 @@ function RelayHelp({ url }: { url: string }): JSX.Element {
         Code. Nothing to install.
       </p>
       <code>{url}</code>
-      <button type="button" className="btn" onClick={copyUrl}>
-        {COPY_LINK_LABELS[copyState]}
-      </button>
+      <CopyButton text={url} labels={COPY_LINK_LABELS} />
       <p>
         Claude can draw only after you click Connect AI on this page, and only while this tab stays
         open.
       </p>
-      <div className="connect-ai__tabs" role="tablist" aria-label="Use with">
+      <div className="tabs connect-ai__tabs" role="tablist" aria-label="Use with">
         {CLIENTS.map((option) => (
           <button
             key={option}
@@ -194,7 +190,7 @@ function RelayHelp({ url }: { url: string }): JSX.Element {
             type="button"
             role="tab"
             id={tabId(option)}
-            className="connect-ai__tab"
+            className="tabs__tab"
             aria-selected={client === option}
             aria-controls={panelId(option)}
             tabIndex={client === option ? 0 : -1}
@@ -250,11 +246,11 @@ function LocalHelp(): JSX.Element {
 export function ConnectAiButton(): JSX.Element {
   const service = useEditorService()
   const bridgeRef = useRef<WsBridge | null>(null)
-  const helpButton = useRef<HTMLButtonElement>(null)
   const [token] = useState(loadRelayToken)
   const [mode, setMode] = useState<Mode>('relay')
   const [status, setStatus] = useState<BridgeStatus>('disconnected')
   const [helpOpen, setHelpOpen] = useState(false)
+  const helpTrigger = useRef<HTMLButtonElement | null>(null)
   const [drawMode, setDrawMode] = useState<DrawMode>(loadDrawMode)
   const drawModeRef = useRef(drawMode)
   const { pending, confirm, dismiss } = useNewDocumentConfirm()
@@ -289,18 +285,20 @@ export function ConnectAiButton(): JSX.Element {
     saveDrawMode(next)
   }
 
-  const closeHelp = (): void => {
-    setHelpOpen(false)
-    focusOrMenuButton(helpButton.current)
+  const closeHelp = (): void => setHelpOpen(false)
+
+  const openHelp = (e: MouseEvent<HTMLButtonElement>): void => {
+    helpTrigger.current = e.currentTarget
+    setHelpOpen(true)
   }
 
-  const toggleConnection = (): void => {
+  const toggleConnection = (e: MouseEvent<HTMLButtonElement>): void => {
     if (live) {
       bridgeRef.current?.disconnect()
       return
     }
     bridgeRef.current?.connect()
-    if (mode === 'relay') setHelpOpen(true)
+    if (mode === 'relay') openHelp(e)
   }
 
   return (
@@ -321,48 +319,49 @@ export function ConnectAiButton(): JSX.Element {
         {live ? 'Disconnect AI' : 'Connect AI'}
       </button>
       <button
-        ref={helpButton}
         type="button"
         className="btn connect-ai__help-toggle"
         aria-expanded={helpOpen}
         aria-haspopup="dialog"
         aria-label="Help: connect AI"
-        onClick={() => setHelpOpen(true)}
+        onClick={openHelp}
       >
         ?
       </button>
       {helpOpen && (
-        <HelpDialog title="Connect AI help" onClose={closeHelp}>
-          {mode === 'relay' ? (
-            <RelayHelp url={`${window.location.origin}/api/mcp/${token}`} />
-          ) : (
-            <LocalHelp />
-          )}
-          <label className="connect-ai__mode">
-            <input
-              type="checkbox"
-              checked={mode === 'local'}
-              onChange={(e) => setMode(e.target.checked ? 'local' : 'relay')}
-            />
-            Use the local helper app instead (advanced)
-          </label>
-          <fieldset className="connect-ai__draw-mode">
-            <legend>AI drawing</legend>
-            {(['blast', 'realtime'] as const).map((option) => (
-              <label key={option} className="connect-ai__mode">
-                <input
-                  type="radio"
-                  name="ai-draw-mode"
-                  value={option}
-                  checked={drawMode === option}
-                  onChange={() => changeDrawMode(option)}
-                />
-                {DRAW_MODE_LABELS[option]}
-              </label>
-            ))}
-            <p>Blast shows the result at once. Realtime shows each pixel as the AI paints it.</p>
-          </fieldset>
-        </HelpDialog>
+        <Dialog title="Connect AI help" onClose={closeHelp} returnFocus={helpTrigger}>
+          <div className="connect-ai__help">
+            {mode === 'relay' ? (
+              <RelayHelp url={`${window.location.origin}/api/mcp/${token}`} />
+            ) : (
+              <LocalHelp />
+            )}
+            <label className="connect-ai__mode">
+              <input
+                type="checkbox"
+                checked={mode === 'local'}
+                onChange={(e) => setMode(e.target.checked ? 'local' : 'relay')}
+              />
+              Use the local helper app instead (advanced)
+            </label>
+            <fieldset className="connect-ai__draw-mode">
+              <legend>AI drawing</legend>
+              {(['blast', 'realtime'] as const).map((option) => (
+                <label key={option} className="connect-ai__mode">
+                  <input
+                    type="radio"
+                    name="ai-draw-mode"
+                    value={option}
+                    checked={drawMode === option}
+                    onChange={() => changeDrawMode(option)}
+                  />
+                  {DRAW_MODE_LABELS[option]}
+                </label>
+              ))}
+              <p>Blast shows the result at once. Realtime shows each pixel as the AI paints it.</p>
+            </fieldset>
+          </div>
+        </Dialog>
       )}
       {pending && (
         <ConfirmNewDocumentDialog

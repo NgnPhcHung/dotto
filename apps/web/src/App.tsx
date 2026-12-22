@@ -35,7 +35,7 @@ export function App({ startupWarning }: AppProps): JSX.Element {
         <div role="alert" className="app__banner">
           <span>{warning}</span>
           <button type="button" className="btn" onClick={() => setWarning(null)}>
-            Dismiss
+            Dismiss warning
           </button>
         </div>
       )}
@@ -324,7 +324,7 @@ function StatusBar({ zoom }: { zoom: number }): JSX.Element {
       </span>
       <span>{formatZoom(zoom)}</span>
       <span aria-live="polite" className="app__status-warning">
-        {saveError && 'Autosave failed'}
+        {saveError && 'Autosave failed. Use Save to keep a copy.'}
       </span>
     </footer>
   )

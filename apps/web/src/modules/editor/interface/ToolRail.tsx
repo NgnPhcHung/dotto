@@ -53,6 +53,9 @@ function BrushSizeInput(): JSX.Element {
       Size
       <input
         type="number"
+        inputMode="numeric"
+        name="brush-size"
+        autoComplete="off"
         aria-label="Brush size"
         aria-keyshortcuts="[ ]"
         min={1}
