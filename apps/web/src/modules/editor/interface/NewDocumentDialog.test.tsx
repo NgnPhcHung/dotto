@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { LIMITS } from '@dotto/contract'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
 import { NewDocumentDialog } from './NewDocumentDialog.tsx'
@@ -125,6 +125,23 @@ describe('NewDocumentDialog', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('Height'))
   })
 
+  it('scrolls the error into view on every failed submit and keeps focus on the field', () => {
+    const original = HTMLElement.prototype.scrollIntoView
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      submit('16', '2001')
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('alert'))
+      expect(document.activeElement).toBe(screen.getByLabelText('Height'))
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+    }
+  })
+
   it('clears the error text once both values are valid again', () => {
     submit('0', '2001')
     expect(screen.getByRole('alert')).toBeTruthy()
@@ -140,13 +157,24 @@ describe('NewDocumentDialog', () => {
     expect(screen.getByLabelText('Height').getAttribute('name')).toBe('height')
   })
 
+  it('groups both fields under Custom size with hidden x and px', () => {
+    render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
+    const group = screen.getByRole('group', { name: 'Custom size' })
+    expect(group.contains(screen.getByLabelText('Width'))).toBe(true)
+    expect(group.contains(screen.getByLabelText('Height'))).toBe(true)
+    for (const text of ['x', 'px']) {
+      const mark = within(group).getByText(text)
+      expect(mark.getAttribute('aria-hidden')).toBe('true')
+    }
+  })
+
   describe('templates', () => {
     const pressed = (name: string) =>
       screen.getByRole('button', { name }).getAttribute('aria-pressed')
 
     it('lists six non-submitting buttons in a labelled group', () => {
       render(<NewDocumentDialog onCreate={() => undefined} onCancel={() => undefined} />)
-      const group = screen.getByRole('group', { name: 'Templates' })
+      const group = screen.getByRole('group', { name: 'Presets' })
       const buttons = Array.from(group.querySelectorAll('button'))
       expect(buttons.map((b) => b.textContent)).toEqual([
         '16 x 16',
