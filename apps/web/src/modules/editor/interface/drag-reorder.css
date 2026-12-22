@@ -1,0 +1,61 @@
+/** The copy of the dragged item that follows the pointer; above the panels and the open menus. */
+.drag-overlay {
+  position: fixed;
+  z-index: 10;
+  margin: 0;
+  list-style: none;
+  pointer-events: none;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  box-shadow: var(--shadow-pop);
+}
+
+.drag-overlay > * {
+  height: 100%;
+  margin: 0;
+}
+
+.drag-overlay--lifted {
+  scale: 1.04;
+}
+
+/** The dragged item's own place stays as an empty slot. */
+[data-drag="source"] {
+  opacity: 0;
+}
+
+/** A long press lifts the item, so it must not open the native callout or select text. */
+[data-drag] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+[data-drag] :is(input, textarea) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+body:has(> .drag-overlay) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (pointer: fine) {
+  [data-drag="item"],
+  [data-drag="item"] :not([data-drag-ignore], [data-drag-ignore] *, input, textarea) {
+    cursor: grab;
+  }
+
+  /** `:root` lifts this above the grab rule and the `button:enabled` cursor in styles.css, which loads later. */
+  :root body:has(> .drag-overlay),
+  :root body:has(> .drag-overlay) * {
+    cursor: grabbing;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drag-overlay--lifted {
+    scale: none;
+  }
+}
