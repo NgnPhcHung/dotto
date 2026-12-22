@@ -257,6 +257,11 @@ function createEngine(initial: DragReorderOptions, setView: (update: SetView) =>
     }
     session.drag = drag
     session.item.setPointerCapture?.(session.pointerId)
+    /** A wheel, key or `scrollIntoView` scroll sends no pointermove, so the slot is found again here. */
+    box.addEventListener('scroll', () => place(session, drag), {
+      passive: true,
+      signal: session.controller.signal,
+    })
     setView({ from: session.index, to: session.index, step, reduced })
     if (session.touch) navigator.vibrate?.(LIFT_BUZZ_MS)
     place(session, drag)

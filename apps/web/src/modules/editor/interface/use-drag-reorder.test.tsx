@@ -516,6 +516,59 @@ describe('useDragReorder auto-scroll', () => {
   })
 })
 
+describe('useDragReorder outside scroll', () => {
+  /** Scrolls the box the way a wheel or `scrollIntoView` does: no pointermove, only a scroll event. */
+  const scrollBoxTo = (value: number) => {
+    const box = screen.getByTestId('list')
+    box.scrollTop = value
+    fireEvent.scroll(box)
+  }
+
+  it('moves the gap with a scroll under a still pointer and drops on the new slot', () => {
+    const onDrop = vi.fn()
+    render(<Harness onDrop={onDrop} />)
+    layout({ viewport: 100 })
+    dragFirstTo(50)
+    expect(item(1).style.transform).toBe('')
+    scrollBoxTo(84)
+    expect(item(1).style.transform).toBe('translateY(-48px)')
+    expect(item(2).style.transform).toBe('translateY(-48px)')
+    pointer().up(50)
+    tick(SETTLE_MS)
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onDrop).toHaveBeenCalledWith(0, 2)
+  })
+
+  it('a scroll during the drop glide leaves the landing and the drop alone', () => {
+    const onDrop = vi.fn()
+    render(<Harness onDrop={onDrop} />)
+    layout({ viewport: 100 })
+    dragFirstTo(50).up(50)
+    const landing = overlay()?.style.transform
+    scrollBoxTo(84)
+    expect(overlay()?.style.transform).toBe(landing)
+    expect(item(1).style.transform).toBe('')
+    tick(SETTLE_MS)
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it.each(['drop', 'cancel', 'unmount'] as const)('removes the scroll listener on %s', (end) => {
+    const { unmount } = render(<Harness />)
+    layout({ viewport: 100 })
+    const add = vi.spyOn(screen.getByTestId('list'), 'addEventListener')
+    dragFirstTo(50)
+    const scrollCalls = add.mock.calls.filter(([type]) => type === 'scroll')
+    expect(scrollCalls).toHaveLength(1)
+    const options = scrollCalls[0]?.[2]
+    const signal = typeof options === 'object' ? options.signal : undefined
+    expect(signal?.aborted).toBe(false)
+    if (end === 'drop') pointer().up(50)
+    if (end === 'cancel') fireEvent.keyDown(document, { key: 'Escape' })
+    if (end === 'unmount') unmount()
+    expect(signal?.aborted).toBe(true)
+  })
+})
+
 describe('useDragReorder reduced motion', () => {
   it('drops at once with no slide transition', () => {
     reduceMotion()
