@@ -47,5 +47,4 @@ export {
   createCanvasRenderer,
 } from './infrastructure/canvas-renderer.adapter.ts'
 export { createLocalRecentColorsStore } from './infrastructure/recent-colors.storage.ts'
-export type { ViewControls } from './interface/CanvasView.tsx'
 export { EditorProvider, useEditorService } from './interface/EditorContext.tsx'

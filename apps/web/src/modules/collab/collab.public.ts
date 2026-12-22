@@ -7,7 +7,7 @@ export type {
 } from './application/collab-session.ts'
 export { createCollabSession } from './application/collab-session.ts'
 export type { RoomController, RoomState } from './application/room-controller.ts'
-export { createRoomController } from './application/room-controller.ts'
+export { createRoomController, INVALID_ROOM_CODE_MESSAGE } from './application/room-controller.ts'
 export { createPeerConnector } from './infrastructure/peer-link.adapter.ts'
 export { createRoomSignaling } from './infrastructure/room-signaling.adapter.ts'
 export { createYjsOpLog } from './infrastructure/yjs-op-log.adapter.ts'

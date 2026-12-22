@@ -28,6 +28,8 @@ export const LIMITS = {
   maxZoom: 64,
   // the scale range of the Export dialog
   maxExportScale: 16,
+  // the longest side of an exported PNG or sprite sheet, after scale
+  maxPngSide: 4096,
   // base64 grows 4/3, so an export_png reply stays under the 2 MiB reply cap with room for the JSON
   maxExportPngBytes: 1_400_000,
   maxPeers: 4,

@@ -2,7 +2,7 @@ import { type JSX, useId, useRef } from 'react'
 import { Dialog } from '../../../shared/dialog/Dialog.tsx'
 import type { ConfirmRequest } from '../mcp.public.ts'
 import { CONFIRM_TIMEOUT_MS } from './use-ai-confirm.ts'
-import './confirm-new-document-dialog.css'
+import './confirm-ai-dialog.css'
 
 type Props = {
   request: ConfirmRequest
@@ -35,12 +35,12 @@ export function ConfirmAiDialog({ request, onConfirm, onCancel }: Props): JSX.El
         </>
       }
     >
-      <div className="confirm-new">
+      <div className="confirm-ai">
         <p id={messageId}>{request.message}</p>
-        <p id={noteId} className="confirm-new__note">
+        <p id={noteId} className="confirm-ai__note">
           {request.note}
         </p>
-        <p className="confirm-new__hint">
+        <p className="confirm-ai__hint">
           This closes by itself after {CONFIRM_TIMEOUT_MS / 1000} seconds.
         </p>
       </div>

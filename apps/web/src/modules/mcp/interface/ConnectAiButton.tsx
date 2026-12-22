@@ -20,11 +20,7 @@ import {
   useCollabSession,
   useRoomController,
 } from '../../collab/collab.public.ts'
-import {
-  type EditorService,
-  useEditorService,
-  type ViewControls,
-} from '../../editor/editor.public.ts'
+import { type EditorService, useEditorService } from '../../editor/editor.public.ts'
 import {
   type BridgeStatus,
   type ConfirmAction,
@@ -33,6 +29,7 @@ import {
   handleBridgeRequest,
   loadRelayToken,
   type SessionControls,
+  type ViewControls,
   type WsBridge,
 } from '../mcp.public.ts'
 import { ConfirmAiDialog } from './ConfirmAiDialog.tsx'

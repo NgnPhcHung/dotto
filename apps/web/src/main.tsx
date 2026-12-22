@@ -21,6 +21,7 @@ import {
 } from './modules/editor/editor.public.ts'
 import { EditorProvider } from './modules/editor/interface/EditorContext.tsx'
 import { installAwayTitle } from './shared/away-title.ts'
+import { installFlushOnHide } from './shared/flush-on-hide.ts'
 import './styles.css'
 
 const AUTOSAVE_UNAVAILABLE = 'Autosave is not available'
@@ -82,11 +83,7 @@ const start = async (root: HTMLElement): Promise<void> => {
       if (typeof handle === 'number') clearTimeout(handle)
     },
   })
-  // Save a pending change when the tab is hidden; pagehide is best effort.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') service.flushSave()
-  })
-  window.addEventListener('pagehide', () => service.flushSave())
+  installFlushOnHide(service)
 
   const session = createCollabSession({
     editor: service,

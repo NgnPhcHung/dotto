@@ -1,17 +1,17 @@
-.confirm-new {
+.confirm-ai {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 
-.confirm-new p {
+.confirm-ai p {
   margin: 0;
 }
 
-.confirm-new__note {
+.confirm-ai__note {
   color: var(--color-warning);
 }
 
-.confirm-new__hint {
+.confirm-ai__hint {
   color: var(--color-text-muted);
 }

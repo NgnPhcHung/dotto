@@ -129,7 +129,8 @@ export function Toolbar(): JSX.Element {
           className="btn"
           onClick={() =>
             run(async () => {
-              await exportDocumentFile(state.document)
+              service.placeMove()
+              await exportDocumentFile(service.getSnapshot().document)
               setMessage(null)
             }, SAVE_FAILED)
           }
@@ -143,7 +144,11 @@ export function Toolbar(): JSX.Element {
           ref={exportButton}
           type="button"
           className="btn"
-          onClick={() => setShowExport(true)}
+          onClick={() => {
+            // The dialog reads the document prop, so a floating move lands before it opens.
+            service.placeMove()
+            setShowExport(true)
+          }}
         >
           <ExportIcon />
           Export

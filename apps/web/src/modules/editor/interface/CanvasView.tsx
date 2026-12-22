@@ -42,6 +42,7 @@ import { MinusIcon, PlusIcon, ZoomFitIcon } from './icons.tsx'
 import {
   isInside,
   isLiftedCelReplaced,
+  isPartTouched,
   liftSelection,
   moveOps,
   rectFromCorners,
@@ -518,7 +519,8 @@ export function CanvasView({
   )
 
   // A frame, size or lifted cel change cancels: the square or the part no longer fits what is
-  // shown. A tool switch finishes. A mark in progress stops on any of them.
+  // shown. So does a peer, AI or layer change on either square: the part is a snapshot and the
+  // drop reads the live cel. A tool switch finishes. A mark in progress stops on any of them.
   useEffect(() => {
     let last = service.getSnapshot()
     const unsubscribe = service.subscribe(() => {
@@ -536,15 +538,22 @@ export function CanvasView({
       }
       const selection = selectionRef.current
       if (selection.kind === 'none') return
+      // Every edit commits a new document object; a view change such as onion skin does not.
       const isPartStale =
         selection.kind === 'floating' &&
-        isLiftedCelReplaced(selection, prev.document, last.document)
+        last.document !== prev.document &&
+        (isLiftedCelReplaced(selection, prev.document, last.document) ||
+          (last.dirtyFrames.includes(selection.frame) && isPartTouched(selection, last.dirty)))
       if (!isSameCanvas || isPartStale) updateSelection(NO_SELECTION)
       else if (!isSelectTool) finishSelection()
+    })
+    service.setMovePlace(() => {
+      if (selectionRef.current.kind === 'floating') finishSelection()
     })
     return () => {
       unsubscribe()
       service.setMoveInterrupt(null)
+      service.setMovePlace(null)
     }
   }, [service, placeCursor, updateSelection, finishSelection])
 
@@ -787,9 +796,9 @@ export function CanvasView({
   }
 
   const hoverPixel = (point: Point | undefined): void => {
-    const isInside =
+    const isOnCanvas =
       point && point.x >= 0 && point.y >= 0 && point.x < doc.width && point.y < doc.height
-    reportHover(isInside ? point : null)
+    reportHover(isOnCanvas ? point : null)
   }
 
   // Runs on every camera change, so a pan or zoom under a resting pointer updates the hover.

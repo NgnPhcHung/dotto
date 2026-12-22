@@ -84,3 +84,13 @@ export const isLiftedCelReplaced = (
     return old !== undefined && now !== undefined && old !== now
   })
 }
+
+const overlaps = (a: Rect, b: Rect): boolean =>
+  b.w > 0 && b.h > 0 && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+/** True when `dirty` reaches the square the part was lifted from or the square it would land on. */
+export const isPartTouched = (selection: FloatingSelection, dirty: Rect | 'all'): boolean => {
+  if (dirty === 'all') return true
+  const { rect, by } = selection
+  return overlaps(rect, dirty) || overlaps({ ...rect, x: rect.x + by.x, y: rect.y + by.y }, dirty)
+}

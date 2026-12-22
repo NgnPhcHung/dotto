@@ -12,11 +12,8 @@ import {
   type RoomController,
   type RoomState,
 } from '../../collab/collab.public.ts'
-import {
-  createEditorService,
-  EditorProvider,
-  type ViewControls,
-} from '../../editor/editor.public.ts'
+import { createEditorService, EditorProvider } from '../../editor/editor.public.ts'
+import type { ViewControls } from '../mcp.public.ts'
 import { ConnectAiButton } from './ConnectAiButton.tsx'
 
 type FakeSocket = {

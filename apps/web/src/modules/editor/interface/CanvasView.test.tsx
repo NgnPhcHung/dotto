@@ -1758,6 +1758,122 @@ describe('CanvasView select tool', () => {
     expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
   })
 
+  it('placeMove (export and save) places a floating part once', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => service.placeMove())
+    act(() => service.placeMove())
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  /** A Draw together peer paints (x, y) on layer1 in `frame` (0-based). */
+  const peerPaints = (service: EditorService, x: number, y: number, frame = 0) => {
+    const { width } = service.getSnapshot().document
+    act(() => {
+      service.applyRemotePixels([
+        {
+          layerId: 'layer1',
+          frame,
+          indices: Uint32Array.of(y * width + x),
+          colors: Uint32Array.of(0xff00ff00),
+        },
+      ])
+    })
+  }
+
+  it('a peer change on the lifted square cancels a floating part and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    peerPaints(service, 2, 3)
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('a peer change on the drop square cancels a floating part and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    drag(canvas, { x: 2, y: 2 }, { x: 12, y: 2 })
+    peerPaints(service, 12, 2)
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('a peer change on the lifted square in another frame keeps the floating part', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+    act(() => {
+      service.addFrame()
+      service.setActiveFrame(0)
+    })
+    applyOps.mockClear()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    peerPaints(service, 2, 3, 1)
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('placeMove with a square only selected leaves the pixels and the square alone', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    act(() => service.placeMove())
+
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
+    press('ArrowRight')
+    press('Enter')
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('placeMove during a drag places the part where it shows; the rest of the drag does nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    fireEvent.pointerDown(canvas, at(2, 2))
+    fireEvent.pointerMove(canvas, at(3, 2))
+    act(() => service.placeMove())
+    fireEvent.pointerMove(canvas, at(6, 2))
+    fireEvent.pointerUp(canvas, at(6, 2))
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledOnce()
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('a peer change away from both squares keeps the floating part', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    peerPaints(service, 20, 20)
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+  })
+
   it('undo (Ctrl+Z or the Undo button) cancels a floating part, sends nothing and keeps the history', () => {
     const { service, canvas, applyOps } = setupTwoLayers()
 
@@ -1900,7 +2016,7 @@ describe('CanvasView select tool', () => {
     expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
   })
 
-  it('a layer deleted while the part floats is dropped from the finish', () => {
+  it('a layer deleted while the part floats cancels it and sends nothing', () => {
     const { service, canvas, applyOps } = setupTwoLayers()
 
     drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
@@ -1910,17 +2026,19 @@ describe('CanvasView select tool', () => {
     })
     press('Enter')
 
-    expect(applyOps).toHaveBeenCalledWith([moveOp('layer1', { x: 1, y: 0 })], 'user')
-    expect(colorAt(service, 'layer1', 3, 2)).toBe('#ff0000ff')
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
   })
 
-  it('unmount while a part floats clears the move interrupt, so undo works again', () => {
-    const { service, canvas } = setupTwoLayers()
+  it('unmount while a part floats clears the move interrupt and the place hook', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
 
     drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
     press('ArrowRight')
     cleanup()
+    service.placeMove()
 
+    expect(applyOps).not.toHaveBeenCalled()
     expect(service.undo()).toBe(true)
   })
 

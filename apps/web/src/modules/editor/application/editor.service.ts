@@ -135,6 +135,9 @@ export type EditorService = {
   clearPalette(): void
   /** While set, undo and redo only call it, and a document replace calls it first; each call clears it. */
   setMoveInterrupt(cancel: (() => void) | null): void
+  /** The canvas sets how to drop a floating move; export and save call placeMove before they read. */
+  setMovePlace(place: (() => void) | null): void
+  placeMove(): void
   undo(): boolean
   redo(): boolean
   newDocument(width: number, height: number): Result<void>
@@ -337,6 +340,7 @@ export const createEditorService = (
   let stroke: OpenStroke | undefined
   let sessionLocked = false
   let moveInterrupt: (() => void) | null = null
+  let movePlace: (() => void) | null = null
 
   const buildSnapshot = (): EditorState => ({
     document: doc,
@@ -1109,6 +1113,12 @@ export const createEditorService = (
     clearPalette: skipWhenLocked(clearPalette),
     setMoveInterrupt(cancel) {
       moveInterrupt = cancel
+    },
+    setMovePlace(place) {
+      movePlace = place
+    },
+    placeMove() {
+      movePlace?.()
     },
     undo,
     redo,

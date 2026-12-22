@@ -4,6 +4,7 @@ export {
   type ConfirmRequest,
   handleBridgeRequest,
   type SessionControls,
+  type ViewControls,
 } from './application/mcp-handlers.ts'
 export { createRelayBridge, loadRelayToken } from './infrastructure/relay-bridge.adapter.ts'
 export {

@@ -11,6 +11,7 @@ import {
   type ExportPngArgs,
   ExportPngArgsSchema,
   type ExportPngResult,
+  formatRoomCode,
   JoinSessionArgsSchema,
   LayerArgsSchema,
   LIMITS,
@@ -21,6 +22,7 @@ import {
   MoveLayerArgsSchema,
   type NewDocumentArgs,
   NewDocumentArgsSchema,
+  normalizeRoomCode,
   type OpError,
   OpenDocumentArgsSchema,
   PanViewArgsSchema,
@@ -37,16 +39,13 @@ import {
   SetToolArgsSchema,
   SetZoomArgsSchema,
 } from '@dotto/contract'
+import { toBase64 } from '../../../shared/base64.ts'
 import { parseRgbHex } from '../../../shared/color-picker/hsv.ts'
 import { downloadBlob } from '../../../shared/download.ts'
 import type { Result } from '../../../shared/result.ts'
+import { INVALID_ROOM_CODE_MESSAGE } from '../../collab/collab.public.ts'
 import { exportDocumentFile, parseDocumentText } from '../../document/document.public.ts'
-import {
-  type EditorService,
-  frameCount,
-  LOCKED_MESSAGE,
-  type ViewControls,
-} from '../../editor/editor.public.ts'
+import { type EditorService, frameCount, LOCKED_MESSAGE } from '../../editor/editor.public.ts'
 import { exportPngBytes, exportSpriteSheetBytes } from '../../export/export.public.ts'
 
 /** The text of the confirm dialog in the tab; `action` labels the button that says yes. */
@@ -59,6 +58,13 @@ export type ConfirmRequest = {
 /** How a confirm in the tab ended. */
 export type ConfirmAnswer = 'ok' | 'cancel' | 'timeout' | 'busy'
 export type ConfirmAction = (request: ConfirmRequest) => Promise<ConfirmAnswer>
+/** The canvas camera while it is on screen; the editor canvas fills it. */
+export type ViewControls = {
+  zoom(): number
+  setZoom(zoom: number): void
+  panBy(dx: number, dy: number): void
+  reset(): void
+}
 /** Draw together as the tab offers it; built by the interface layer from the collab module. */
 export type SessionControls = {
   info(): SessionInfo
@@ -93,7 +99,6 @@ const INTERNAL_ERROR_MESSAGE = 'The editor could not run this tool.'
 const NO_ARGS = EmptyArgsSchema.optional()
 const ADD_LAYER_ARGS = AddLayerArgsSchema.optional()
 const EXPORT_PNG_ARGS = ExportPngArgsSchema.optional()
-const MAX_EXPORT_PNG_BYTES = LIMITS.maxExportPngBytes
 const NO_VIEW_MESSAGE = 'The canvas is not on screen. Keep the Dotto tab open.'
 const REFUSED_MESSAGES: Record<Exclude<ConfirmAnswer, 'ok'>, string> = {
   cancel: 'The user did not allow it. Nothing changed.',
@@ -381,8 +386,11 @@ const readDocumentInfo = (
 
 // -- Files --
 
-const saveDocument = async (service: EditorService): Promise<Outcome> =>
-  succeeded(await exportDocumentFile(service.getSnapshot().document))
+const saveDocument = async (service: EditorService): Promise<Outcome> => {
+  service.placeMove()
+
+  return succeeded(await exportDocumentFile(service.getSnapshot().document))
+}
 
 // A file that is not a drawing is refused before the user is asked about it.
 const openDocument = async (
@@ -461,17 +469,22 @@ const startSession = (
 const joinSession = (
   service: EditorService,
   session: SessionControls,
-  code: string,
+  text: string,
   options: BridgeRequestOptions | undefined,
 ): Outcome | Promise<Outcome> => {
   if (session.info().phase !== 'off') return refused(SESSION_RUNNING_MESSAGE)
+
+  // A code that cannot be a room is refused before the user is asked about it.
+  const code = normalizeRoomCode(text)
+
+  if (code === null) return refused(INVALID_ROOM_CODE_MESSAGE, 'code')
 
   return askFirst(
     service,
     options,
     {
       title: 'Join from AI',
-      message: `The AI wants to join room ${code}.`,
+      message: `The AI wants to join room ${formatRoomCode(code)}.`,
       note: "Your current drawing will be replaced by the host's drawing.",
       action: 'Join',
     },
@@ -497,16 +510,6 @@ const endSession = (session: SessionControls): Outcome => {
 }
 
 // -- Export --
-
-// Chunks keep String.fromCharCode under the engine's argument limit.
-const toBase64 = (bytes: Uint8Array): string => {
-  let binary = ''
-  for (let start = 0; start < bytes.length; start += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000))
-  }
-
-  return btoa(binary)
-}
 
 // The PNG header (IHDR) holds the size, so the sheet layout is not computed twice.
 const readPngSize = (png: Uint8Array): { width: number; height: number } => {
@@ -537,6 +540,8 @@ const exportPng = async (service: EditorService, args: ExportPngArgs): Promise<O
 
   if (missing) return missing
 
+  // A floating move is shown on the canvas, so it lands before the read.
+  service.placeMove()
   // Read before the first await, so a later edit cannot mix into this export.
   const { document, activeFrame } = service.getSnapshot()
   const scale = args.scale ?? 1
@@ -557,9 +562,9 @@ const exportPng = async (service: EditorService, args: ExportPngArgs): Promise<O
 
   const png = encoded.value
 
-  if (png.length > MAX_EXPORT_PNG_BYTES) {
+  if (png.length > LIMITS.maxExportPngBytes) {
     return refused(
-      `The PNG is ${png.length} bytes, over the ${MAX_EXPORT_PNG_BYTES / 1_000_000} MB reply limit. Use a smaller scale.`,
+      `The PNG is ${png.length} bytes, over the ${LIMITS.maxExportPngBytes / 1_000_000} MB reply limit. Use a smaller scale.`,
     )
   }
 

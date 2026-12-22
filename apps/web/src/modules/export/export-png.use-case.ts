@@ -5,7 +5,7 @@ import { compositeLayers, type EditorDocument, frameCount } from '../editor/edit
 import { encodePng, flattenOnto, type RgbColor, scalePixels } from './png-encoder.ts'
 
 const MAX_PNG_SCALE = LIMITS.maxExportScale
-export const MAX_PNG_SIDE = 4096
+export const MAX_PNG_SIDE = LIMITS.maxPngSide
 
 /** Background used for "with background" exports, since drawings have none of their own. */
 export const DEFAULT_EXPORT_BACKGROUND: RgbColor = { r: 255, g: 255, b: 255 }

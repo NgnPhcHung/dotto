@@ -6,7 +6,7 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 
 ### Added
 
-- Select tool (M): drag a rectangle on the canvas, then drag the selection to move those pixels on the active layer. The arrow keys move it too. Press Enter, click outside it or switch tools to place it, or press Esc to cancel.
+- Select tool (M): drag a rectangle on the canvas, then drag the selection to move those pixels on all visible layers. The arrow keys move it too. Press Enter, click outside it or switch tools to place it, or press Esc to cancel.
 - Alt + scroll on the canvas changes the brush size.
 - Drag to reorder frames in the timeline and layers in the layers panel.
 - Connect AI can now do everything the editor can, with 36 tools: drawing, layers, frames, palette, selection and moving, view and playback, files (new, open, save and export) and Draw together (host, join, end). It asks you first before it starts a new drawing, opens a drawing, clears the palette, starts sharing or joins a room.

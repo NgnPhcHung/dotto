@@ -2,18 +2,15 @@ import { ExportPngResultSchema, LIMITS, type SessionInfo } from '@dotto/contract
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { downloadBlob } from '../../../shared/download.ts'
 import { err, ok, type Result } from '../../../shared/result.ts'
-import { toDocumentV2 } from '../../document/document.public.ts'
-import {
-  createEditorService,
-  type EditorService,
-  type ViewControls,
-} from '../../editor/editor.public.ts'
+import { parseDocumentText, toDocumentV2 } from '../../document/document.public.ts'
+import { createEditorService, type EditorService } from '../../editor/editor.public.ts'
 import { exportPngBytes } from '../../export/export.public.ts'
 import {
   type ConfirmAction,
   type ConfirmRequest,
   handleBridgeRequest,
   type SessionControls,
+  type ViewControls,
 } from './mcp-handlers.ts'
 
 // Records what export_png saves; the real helper needs a DOM.
@@ -1119,7 +1116,31 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47]
 const decodeBase64 = (text: string): Uint8Array =>
   Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
 
+/** Stands in for the canvas: placing its floating move commits a new document. */
+const floatToPlace = (service: EditorService) => {
+  const place = vi.fn(() => {
+    service.applyOps(
+      [{ op: 'pixels', layer: 'l1', color: '#ff0000ff', points: [{ x: 1, y: 1 }] }],
+      'user',
+    )
+  })
+  service.setMovePlace(place)
+
+  return place
+}
+
 describe('handleBridgeRequest: export_png', () => {
+  it('places a floating move before it reads the document', async () => {
+    const service = makeService()
+    const place = floatToPlace(service)
+    vi.mocked(exportPngBytes).mockClear()
+
+    await call(service, 'export_png', undefined)
+
+    expect(place).toHaveBeenCalledOnce()
+    expect(vi.mocked(exportPngBytes).mock.lastCall?.[0]).toBe(service.getSnapshot().document)
+  })
+
   it('a 2 x 2 drawing: returns base64 PNG bytes and their size', async () => {
     const response = await call(makeService({ width: 2, height: 2 }), 'export_png', undefined)
 
@@ -1280,6 +1301,26 @@ const recordConfirm = (answer: 'ok' | 'cancel' = 'ok') => {
 }
 
 describe('handleBridgeRequest: save_document', () => {
+  it('places a floating move before it reads the document', async () => {
+    const service = makeService()
+    const place = floatToPlace(service)
+    vi.mocked(downloadBlob).mockClear()
+
+    await call(service, 'save_document')
+    const [blob] = vi.mocked(downloadBlob).mock.calls[0] ?? []
+    const saved = await parseDocumentText((await blob?.text()) ?? '')
+    if (!saved.ok) throw new Error(saved.error)
+    const reader = makeService()
+    reader.openDocument(saved.value)
+
+    expect(place).toHaveBeenCalledOnce()
+    expect(await call(reader, 'get_region', { layer: 'l1', x: 1, y: 1, w: 1, h: 1 })).toEqual({
+      id: 't1',
+      ok: true,
+      result: { rows: [['#ff0000ff']] },
+    })
+  })
+
   it('saves drawing.pixel.json and returns the size of the saved text', async () => {
     vi.mocked(downloadBlob).mockClear()
 
@@ -1561,7 +1602,7 @@ describe('handleBridgeRequest: join_session', () => {
     const { asked, confirm } = recordConfirm()
     let response: Awaited<ReturnType<typeof call>> | undefined
 
-    void call(makeService(), 'join_session', { code: 'ABC123' }, { confirm, session }).then(
+    void call(makeService(), 'join_session', { code: 'abc 123' }, { confirm, session }).then(
       (reply) => {
         response = reply
       },
@@ -1573,7 +1614,7 @@ describe('handleBridgeRequest: join_session', () => {
     expect(asked).toEqual([
       {
         title: 'Join from AI',
-        message: 'The AI wants to join room ABC123.',
+        message: 'The AI wants to join room ABC-123.',
         note: "Your current drawing will be replaced by the host's drawing.",
         action: 'Join',
       },
@@ -1616,22 +1657,42 @@ describe('handleBridgeRequest: join_session', () => {
     })
   })
 
-  it('join refuses the code at once: returns that error', async () => {
+  it('join refuses at once: returns that error', async () => {
     const { session } = makeSession()
-    session.join.mockResolvedValueOnce(err('A room code has 6 letters and numbers, like K7Q-4PX.'))
+    session.join.mockResolvedValueOnce(err('End your session before you join another one'))
 
     const response = await call(
       makeService(),
       'join_session',
-      { code: 'nope' },
+      { code: 'ABC123' },
       { confirm: async () => 'ok', session },
     )
 
     expect(response).toEqual({
       id: 't1',
       ok: false,
-      errors: [{ path: '', message: 'A room code has 6 letters and numbers, like K7Q-4PX.' }],
+      errors: [{ path: '', message: 'End your session before you join another one' }],
     })
+  })
+
+  it('a code that cannot be a room: refuses and never asks', async () => {
+    const { session } = makeSession()
+    const { asked, confirm } = recordConfirm()
+
+    const response = await call(
+      makeService(),
+      'join_session',
+      { code: 'nope' },
+      { confirm, session },
+    )
+
+    expect(response).toEqual({
+      id: 't1',
+      ok: false,
+      errors: [{ path: 'code', message: 'A room code has 6 letters and numbers, like K7Q-4PX.' }],
+    })
+    expect(asked).toEqual([])
+    expect(session.join).not.toHaveBeenCalled()
   })
 
   it('a session is already running: refuses and never asks', async () => {
