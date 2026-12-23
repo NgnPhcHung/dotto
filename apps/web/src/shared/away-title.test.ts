@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { AWAY_DELAY_MS, AWAY_LINES, installAwayTitle } from './away-title.ts'
+import {
+  AWAY_DELAY_MS,
+  AWAY_LINES,
+  awaitOkTitle,
+  installAwayTitle,
+  NEEDS_OK_TITLE,
+} from './away-title.ts'
 
 const setVisibility = (state: DocumentVisibilityState): void => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
@@ -65,5 +71,42 @@ it('stops listening and drops a waiting change after cleanup', () => {
   cleanup()
   setVisibility('hidden')
   vi.advanceTimersByTime(AWAY_DELAY_MS)
+  expect(document.title).toBe('Dotto')
+})
+
+it('asks for an OK at once while hidden, and again after a visit', () => {
+  const release = awaitOkTitle()
+  expect(document.title).toBe('Dotto')
+  for (let visit = 0; visit < 2; visit += 1) {
+    setVisibility('hidden')
+    expect(document.title).toBe(NEEDS_OK_TITLE)
+    vi.advanceTimersByTime(AWAY_DELAY_MS)
+    expect(document.title).toBe(NEEDS_OK_TITLE)
+    setVisibility('visible')
+    expect(document.title).toBe('Dotto')
+  }
+  release()
+})
+
+it('gives the title back when the wait ends hidden, then shows an away line', () => {
+  setVisibility('hidden')
+  vi.advanceTimersByTime(AWAY_DELAY_MS)
+  const release = awaitOkTitle()
+  expect(document.title).toBe(NEEDS_OK_TITLE)
+  release()
+  expect(document.title).toBe('Dotto')
+  vi.advanceTimersByTime(AWAY_DELAY_MS)
+  expect(document.title).toBe(AWAY_LINES[1])
+  setVisibility('visible')
+  expect(document.title).toBe('Dotto')
+})
+
+it('keeps the OK title until the last of two waits ends', () => {
+  setVisibility('hidden')
+  const first = awaitOkTitle()
+  const second = awaitOkTitle()
+  first()
+  expect(document.title).toBe(NEEDS_OK_TITLE)
+  second()
   expect(document.title).toBe('Dotto')
 })

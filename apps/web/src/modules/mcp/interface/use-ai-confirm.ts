@@ -1,5 +1,6 @@
 import { LIMITS } from '@dotto/contract'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { awaitOkTitle } from '../../../shared/away-title.ts'
 import type { ConfirmAction, ConfirmAnswer, ConfirmRequest } from '../mcp.public.ts'
 
 export type PendingConfirm = {
@@ -33,17 +34,24 @@ export function useAiConfirm(): AiConfirm {
           if (openRef.current !== open) return
           clearTimeout(timer)
           openRef.current = null
+          releaseTitle()
           setPending(null)
           resolve(answer)
         },
       }
-      const timer = setTimeout(() => open.answer('timeout'), CONFIRM_TIMEOUT_MS)
+      const timer = setTimeout(
+        () => open.answer(document.visibilityState === 'hidden' ? 'timeout-hidden' : 'timeout'),
+        CONFIRM_TIMEOUT_MS,
+      )
+      const releaseTitle = awaitOkTitle()
       openRef.current = open
       setPending(open)
     })
   }, [])
 
   const dismiss = useCallback((): void => openRef.current?.answer('cancel'), [])
+
+  useEffect(() => dismiss, [dismiss])
 
   return { pending, confirm, dismiss }
 }

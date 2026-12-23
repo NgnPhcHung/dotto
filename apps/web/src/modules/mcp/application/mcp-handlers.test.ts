@@ -592,6 +592,8 @@ describe('handleBridgeRequest: apply_ops and get_region on a frame', () => {
 
 const CANCEL_MESSAGE = 'The user did not allow it. Nothing changed.'
 const TIMEOUT_MESSAGE = 'The user did not answer in time. Nothing changed.'
+const HIDDEN_TIMEOUT_MESSAGE =
+  'The user did not answer in time because the Dotto tab was in the background. Nothing changed. Ask the user to open the Dotto tab, then try again.'
 const BUSY_MESSAGE = 'Another call is still waiting for the user to confirm. Nothing changed.'
 const LOCKED = 'Locked during a shared session'
 
@@ -624,6 +626,7 @@ describe('handleBridgeRequest: new_document', () => {
   it.each([
     ['cancel', CANCEL_MESSAGE],
     ['timeout', TIMEOUT_MESSAGE],
+    ['timeout-hidden', HIDDEN_TIMEOUT_MESSAGE],
     ['busy', BUSY_MESSAGE],
   ] as const)(
     'the confirm ends with %s: returns an error and keeps the drawing',
@@ -937,6 +940,7 @@ describe('handleBridgeRequest: clear_palette', () => {
   it.each([
     ['cancel', CANCEL_MESSAGE],
     ['timeout', TIMEOUT_MESSAGE],
+    ['timeout-hidden', HIDDEN_TIMEOUT_MESSAGE],
     ['busy', BUSY_MESSAGE],
   ] as const)(
     'the confirm ends with %s: keeps the palette and refuses',
@@ -1409,6 +1413,7 @@ describe('handleBridgeRequest: open_document', () => {
   it.each([
     ['cancel', CANCEL_MESSAGE],
     ['timeout', TIMEOUT_MESSAGE],
+    ['timeout-hidden', HIDDEN_TIMEOUT_MESSAGE],
     ['busy', BUSY_MESSAGE],
   ] as const)('the confirm ends with %s: keeps the drawing', async (answer, message) => {
     const service = makeService()
@@ -1524,6 +1529,22 @@ describe('handleBridgeRequest: start_session', () => {
       id: 't1',
       ok: false,
       errors: [{ path: '', message: CANCEL_MESSAGE }],
+    })
+    expect(session.host).not.toHaveBeenCalled()
+  })
+
+  it('the confirm times out hidden: never hosts', async () => {
+    const { session } = makeSession()
+
+    const response = await call(makeService(), 'start_session', undefined, {
+      confirm: async () => 'timeout-hidden',
+      session,
+    })
+
+    expect(response).toEqual({
+      id: 't1',
+      ok: false,
+      errors: [{ path: '', message: HIDDEN_TIMEOUT_MESSAGE }],
     })
     expect(session.host).not.toHaveBeenCalled()
   })
@@ -1714,6 +1735,27 @@ describe('handleBridgeRequest: join_session', () => {
       ok: false,
       errors: [{ path: '', message: 'End your session before you join another one' }],
     })
+  })
+
+  it('the confirm times out hidden: never joins', async () => {
+    const { session } = makeSession()
+
+    const response = await call(
+      makeService(),
+      'join_session',
+      { code: 'ABC123' },
+      {
+        confirm: async () => 'timeout-hidden',
+        session,
+      },
+    )
+
+    expect(response).toEqual({
+      id: 't1',
+      ok: false,
+      errors: [{ path: '', message: HIDDEN_TIMEOUT_MESSAGE }],
+    })
+    expect(session.join).not.toHaveBeenCalled()
   })
 
   it('a code that cannot be a room: refuses and never asks', async () => {

@@ -58,7 +58,7 @@ export type ConfirmRequest = {
   readonly action: string
 }
 /** How a confirm in the tab ended. */
-export type ConfirmAnswer = 'ok' | 'cancel' | 'timeout' | 'busy'
+export type ConfirmAnswer = 'ok' | 'cancel' | 'timeout' | 'timeout-hidden' | 'busy'
 export type ConfirmAction = (request: ConfirmRequest) => Promise<ConfirmAnswer>
 /** The canvas camera while it is on screen; the editor canvas fills it. */
 export type ViewControls = {
@@ -127,6 +127,8 @@ const NO_VIEW_MESSAGE = 'The canvas is not on screen. Keep the Dotto tab open.'
 const REFUSED_MESSAGES: Record<Exclude<ConfirmAnswer, 'ok'>, string> = {
   cancel: 'The user did not allow it. Nothing changed.',
   timeout: 'The user did not answer in time. Nothing changed.',
+  'timeout-hidden':
+    'The user did not answer in time because the Dotto tab was in the background. Nothing changed. Ask the user to open the Dotto tab, then try again.',
   busy: 'Another call is still waiting for the user to confirm. Nothing changed.',
 }
 const NO_SESSION_MESSAGE = 'Draw together is not available in this tab.'
