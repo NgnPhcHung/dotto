@@ -1,8 +1,8 @@
-import { type BridgeResponse, type ToolName, toolDefinitions } from '@dotto/contract'
+import { type BridgeResponse, LIMITS, type ToolName, toolDefinitions } from '@dotto/contract'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { describe, expect, it, vi } from 'vitest'
-import { createMcpServer, handleCallTool } from './tools.ts'
+import { createMcpServer, DRAW_METHOD, handleCallTool } from './tools.ts'
 
 const VALID_OP = {
   op: 'rect',
@@ -81,6 +81,15 @@ describe('handleCallTool', () => {
     ['set_onion_skin', { on: true }],
     ['set_playing', { on: false }],
     ['apply_ops', { ops: [VALID_OP], frame: 2 }],
+    ['move_frame_to', { from: 2, to: 1 }],
+    ['rename_layer', { layer: 'l1', name: 'Sky' }],
+    ['set_tool', { tool: 'select' }],
+    ['set_zoom', { zoom: 4 }],
+    ['pan_view', { dx: -40, dy: 12 }],
+    ['export_png', { kind: 'sheet', scale: 2 }],
+    ['open_document', { document: '{}' }],
+    ['open_document', { document: 'x'.repeat(LIMITS.maxOpenDocumentChars) }],
+    ['join_session', { code: 'K7Q-4PX' }],
   ] as const)('given valid %s args, relays them unchanged', async (tool, args) => {
     const bridge = stubBridge({ id: 'a', ok: true, result: null })
 
@@ -94,6 +103,12 @@ describe('handleCallTool', () => {
     ['add_frame', {}],
     ['duplicate_frame', undefined],
     ['delete_frame', {}],
+    ['undo', undefined],
+    ['clear_palette', {}],
+    ['reset_view', undefined],
+    ['save_document', {}],
+    ['start_session', undefined],
+    ['end_session', {}],
   ] as const)('given %s with no input, relays the call without args', async (tool, args) => {
     const bridge = stubBridge({ id: 'a', ok: true, result: null })
 
@@ -109,6 +124,15 @@ describe('handleCallTool', () => {
     ['set_fps', 'fps', { fps: 31 }],
     ['move_frame', 'direction', { direction: 'up' }],
     ['get_region', 'frame', { layer: 'l1', x: 0, y: 0, w: 1, h: 1, frame: 65 }],
+    ['set_brush_size', 'size', { size: 0 }],
+    ['move_frame_to', 'from', { from: 0, to: 1 }],
+    ['add_palette_color', 'color', { color: 'red' }],
+    ['set_zoom', 'zoom', { zoom: 65 }],
+    ['export_png', 'scale', { scale: 17 }],
+    ['open_document', 'document', { document: 7 }],
+    ['open_document', 'document', { document: 'x'.repeat(LIMITS.maxOpenDocumentChars + 1) }],
+    ['join_session', 'code', { code: '' }],
+    ['start_session', '', { code: 'ABC123' }],
   ] as const)(
     'given %s with bad args, returns isError at "%s" without calling the tab',
     async (tool, path, args) => {
@@ -123,6 +147,55 @@ describe('handleCallTool', () => {
       expect(bridge.call).not.toHaveBeenCalled()
     },
   )
+
+  it('given export_png with no arguments, relays the call without args', async () => {
+    const bridge = stubBridge({ id: 'a', ok: true, result: null })
+
+    await handleCallTool(bridge, 'export_png', undefined)
+
+    expect(bridge.call).toHaveBeenCalledWith('export_png', undefined)
+  })
+
+  it('given an export_png reply, returns one image block and one text block with the rest', async () => {
+    const bridge = stubBridge({
+      id: 'a',
+      ok: true,
+      result: {
+        image: 'iVBO',
+        mimeType: 'image/png',
+        width: 2,
+        height: 2,
+        bytes: 3,
+        downloaded: false,
+      },
+    })
+
+    const result = await handleCallTool(bridge, 'export_png', {})
+
+    expect(result).toEqual({
+      content: [
+        { type: 'image', data: 'iVBO', mimeType: 'image/png' },
+        {
+          type: 'text',
+          text: JSON.stringify({
+            mimeType: 'image/png',
+            width: 2,
+            height: 2,
+            bytes: 3,
+            downloaded: false,
+          }),
+        },
+      ],
+    })
+  })
+
+  it('given an export_png reply that is not an image, returns it as JSON text', async () => {
+    const bridge = stubBridge({ id: 'a', ok: true, result: { image: 42 } })
+
+    const result = await handleCallTool(bridge, 'export_png', {})
+
+    expect(result).toEqual({ content: [{ type: 'text', text: '{"image":42}' }] })
+  })
 
   it('given the tab rejects the batch, returns isError with its errors as JSON text', async () => {
     const errors = [{ path: 'ops[0].layer', message: 'Unknown layer id' }]
@@ -147,7 +220,21 @@ describe('createMcpServer', () => {
 
     const { tools } = await client.listTools()
 
+    expect(tools).toHaveLength(36)
     expect(tools).toEqual(toolDefinitions())
+    await client.close()
+  })
+
+  it('sends the drawing method as instructions, short enough for clients that cut them', async () => {
+    const server = createMcpServer(stubBridge({ id: 'a', ok: true, result: null }))
+    const client = new Client({ name: 'test-client', version: '1.0.0' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+
+    expect(client.getInstructions()).toBe(DRAW_METHOD)
+    expect(DRAW_METHOD).toContain('drawMode')
+    expect(DRAW_METHOD.length).toBeLessThan(2048)
     await client.close()
   })
 
@@ -166,7 +253,7 @@ describe('createMcpServer', () => {
     expect(messages).toEqual([
       {
         role: 'user',
-        content: { type: 'text', text: expect.stringContaining('get_document_info') },
+        content: { type: 'text', text: expect.stringContaining(DRAW_METHOD) },
       },
     ])
     await expect(client.getPrompt({ name: 'erase' })).rejects.toThrow('Unknown prompt: erase')

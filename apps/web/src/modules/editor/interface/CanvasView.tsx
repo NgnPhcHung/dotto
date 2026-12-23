@@ -1,8 +1,16 @@
 import type { Op } from '@dotto/contract'
-import { type JSX, type PointerEvent, useEffect, useLayoutEffect, useRef } from 'react'
+import {
+  type JSX,
+  type PointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react'
 import { isModalOpen, isTypingTarget } from '../../../shared/keyboard.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
-import { brushStart, type Tool } from '../application/editor.service.ts'
+import { brushStart, type Reveal, type Tool } from '../application/editor.service.ts'
 import type { FrameView } from '../domain/composite.ts'
 import type { Point, Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
@@ -27,9 +35,20 @@ import {
 import {
   type CanvasRenderer,
   createCanvasRenderer,
+  type SelectionOverlay,
 } from '../infrastructure/canvas-renderer.adapter.ts'
 import { useEditorService } from './EditorContext.tsx'
 import { MinusIcon, PlusIcon, ZoomFitIcon } from './icons.tsx'
+import {
+  isInside,
+  isLiftedCelReplaced,
+  isPartTouched,
+  liftSelection,
+  moveOps,
+  rectFromCorners,
+  type Selection,
+  ZERO,
+} from './selection.ts'
 import { useEditorState } from './use-editor-state.ts'
 import './zoom-controls.css'
 
@@ -43,6 +62,8 @@ type Gesture =
   | { kind: 'pan'; lastX: number; lastY: number }
   | { kind: 'press'; tool: PressTool; from: Point }
   | { kind: 'pinch'; startDist: number; startZoom: number; mid: Point }
+  | { kind: 'mark'; from: Point; press: Point | null }
+  | { kind: 'drag'; from: Point; before: Exclude<Selection, { kind: 'none' }> }
 
 type Viewport = {
   resize(width: number, height: number, dpr: number): void
@@ -51,7 +72,7 @@ type Viewport = {
     dirty: Rect | 'all',
     revision: number,
     view: FrameView,
-    reveal?: Uint32Array,
+    reveal?: Reveal,
   ): void
   panBy(dx: number, dy: number): void
   zoomWheel(sx: number, sy: number, deltaY: number, time: number): void
@@ -71,8 +92,13 @@ type Viewport = {
   /** Ends a running zoom tween at once on its target, so a new stroke starts on the final view. */
   finish(): void
   zoomStep(direction: 1 | -1): void
+  /** Animates to the nearest sharp zoom, around the centre of the view. */
+  setZoom(zoom: number): void
+  /** The sharp zoom the view shows or is animating to, as reported to onZoomChange. */
+  shownZoom(): number
   resetView(): void
   toDoc(sx: number, sy: number): Point
+  setSelection(overlay: SelectionOverlay | null): void
   camera(): Camera
   size(): { width: number; height: number }
   dispose(): void
@@ -80,10 +106,20 @@ type Viewport = {
 
 export type CanvasMarker = { x: number; y: number; color: string; label: string }
 
+/** The canvas camera, filled by CanvasView while it is on screen. `zoom` is the zoom the status bar shows. */
+export type ViewControls = {
+  zoom(): number
+  setZoom(zoom: number): void
+  panBy(dx: number, dy: number): void
+  reset(): void
+}
+
 type CanvasViewProps = {
   onZoomChange(zoom: number): void
   onHover?(point: Point | null): void
   markers?: readonly CanvasMarker[]
+  /** Filled while the canvas is on screen, so the AI can move the view. */
+  viewRef?: RefObject<ViewControls | null>
 }
 
 // -- Viewport --
@@ -95,12 +131,20 @@ const BRUSH_WHEEL_STEP = 30
 const WHEEL_GAP_MS = 150
 const LEADING_STEP_MIN_PX = 2
 const LINE_PX = 16
+const TOUCH_MARK_SLOP_PX = 8
 const ZOOM_MS = 150
 const GLIDE_MAX_MS = 900
 const GLIDE_START_SPEED = 0.1
 const GLIDE_STOP_SPEED = 0.02
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
 const IDLE: Gesture = { kind: 'idle' }
+const NO_SELECTION: Selection = { kind: 'none' }
+const ARROW_STEP: Partial<Record<string, Point>> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+}
 
 type Tween = { from: Camera; to: Camera; start: number }
 type Glide = { velocity: Velocity; start: number; last: number }
@@ -256,9 +300,10 @@ const createViewport = (
     render(next, dirty, revision, frameView, reveal) {
       // The renderer only redraws the rect it is given, so a skipped revision needs a full redraw.
       const isNextRevision = lastRevision !== undefined && revision === lastRevision + 1
+      const steps = reveal?.from === lastRevision && !reduceMotion() ? reveal?.steps : undefined
       lastRevision = revision
       doc = next
-      if (isNextRevision && reveal) renderer.reveal(next, reveal, frameView)
+      if (steps) renderer.reveal(next, steps, frameView)
       else renderer.render(next, isNextRevision ? dirty : 'all', frameView)
       fitIfNeeded()
     },
@@ -286,6 +331,13 @@ const createViewport = (
       )
       if (next.zoom !== from.zoom) animateTo(next)
     },
+    setZoom(zoom) {
+      stopGlide()
+      const from = target()
+      const next = zoomTo(from, view.width / 2, view.height / 2, settleZoom(zoom))
+      if (next.zoom !== from.zoom) animateTo(next)
+    },
+    shownZoom: () => settleZoom(target().zoom),
     resetView() {
       stopGlide()
       const fit = fitCurrent()
@@ -315,6 +367,7 @@ const createViewport = (
       show(to)
     },
     toDoc: (sx, sy) => screenToDoc(camera, sx, sy),
+    setSelection: (overlay) => renderer.setSelection(overlay),
     camera: () => camera,
     size: () => view,
     dispose: stop,
@@ -339,9 +392,38 @@ const wheelDistance = (deltaX: number, deltaY: number): number =>
 const isPressTool = (tool: Tool): tool is PressTool =>
   tool === 'line' || tool === 'rect' || tool === 'fill' || tool === 'picker'
 
+const overlayOf = (selection: Selection): SelectionOverlay | null => {
+  switch (selection.kind) {
+    case 'none':
+      return null
+    case 'selected':
+      return { rect: selection.rect, by: ZERO, part: null }
+    case 'floating':
+      return { rect: selection.rect, by: selection.by, part: selection.part }
+  }
+}
+
+const CONTROL_SELECTOR = 'button, a, [role="button"], [role="menu"], [role="dialog"]'
+
+const isControlTarget = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest(CONTROL_SELECTOR) !== null
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value))
+
+const clampToDoc = (p: Point, doc: EditorDocument): Point => ({
+  x: clamp(p.x, 0, doc.width - 1),
+  y: clamp(p.y, 0, doc.height - 1),
+})
+
 // -- Component --
 
-export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps): JSX.Element {
+export function CanvasView({
+  onZoomChange,
+  onHover,
+  markers,
+  viewRef,
+}: CanvasViewProps): JSX.Element {
   const service = useEditorService()
   const {
     document: doc,
@@ -353,6 +435,7 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     activeColor,
     activeFrame,
     onionSkin,
+    playing,
     brushSize,
   } = useEditorState()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -373,6 +456,133 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
   const isTouchRef = useRef(false)
   const panSamplesRef = useRef<MotionSample[]>([])
   const isPinchGlidePendingRef = useRef(false)
+  const selectionRef = useRef<Selection>(NO_SELECTION)
+
+  // -- Select tool --
+
+  const placeCursor = useCallback((): void => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const screen = pointerRef.current
+    const point = screen && viewportRef.current?.toDoc(screen.x, screen.y)
+    const isOverSquare = point ? isInside(selectionRef.current, point) : false
+    const selectCursor = isOverSquare ? 'move' : 'crosshair'
+    canvas.style.cursor = service.getSnapshot().activeTool === 'select' ? selectCursor : ''
+  }, [service])
+
+  const updateSelection = useCallback(
+    (next: Selection): void => {
+      const wasFloating = selectionRef.current.kind === 'floating'
+      selectionRef.current = next
+      viewportRef.current?.setSelection(overlayOf(next))
+      placeCursor()
+      const isFloating = next.kind === 'floating'
+      if (isFloating === wasFloating) return
+      // Only a floating part needs undo, redo and a document replace to cancel it.
+      service.setMoveInterrupt(isFloating ? () => updateSelection(NO_SELECTION) : null)
+    },
+    [service, placeCursor],
+  )
+
+  const finishSelection = useCallback((): void => {
+    const selection = selectionRef.current
+    if (selection.kind === 'none') return
+    // Cleared before applyOps: its publish reaches the tool-switch listener, which finishes again.
+    updateSelection(NO_SELECTION)
+    if (selection.kind !== 'floating') return
+    const { document: current, activeFrame: frame } = service.getSnapshot()
+    // runBatch paints on the active frame, so a part lifted on another frame must not land here.
+    if (frame !== selection.frame) return
+    const ops = moveOps(selection, current)
+    if (ops.length > 0) service.applyOps(ops, 'user')
+  }, [service, updateSelection])
+
+  /** Sets the floating offset, lifting a selected square first; a zero offset does not lift. */
+  const moveSelectionTo = useCallback(
+    (by: Point): void => {
+      const selection = selectionRef.current
+      if (selection.kind === 'none') return
+      const isStill = selection.kind === 'selected' && by.x === 0 && by.y === 0
+      if (isStill) return
+      const { document: current, activeFrame: frame } = service.getSnapshot()
+      const floating =
+        selection.kind === 'floating' ? selection : liftSelection(selection.rect, current, frame)
+      // The move op rejects an offset of maxSide or more, and no side is longer than maxSide.
+      updateSelection({
+        ...floating,
+        by: {
+          x: clamp(by.x, 1 - current.width, current.width - 1),
+          y: clamp(by.y, 1 - current.height, current.height - 1),
+        },
+      })
+    },
+    [service, updateSelection],
+  )
+
+  // A frame, size or lifted cel change cancels: the square or the part no longer fits what is
+  // shown. So does a peer, AI or layer change on either square: the part is a snapshot and the
+  // drop reads the live cel. A tool switch finishes. A mark in progress stops on any of them.
+  useEffect(() => {
+    let last = service.getSnapshot()
+    const unsubscribe = service.subscribe(() => {
+      const prev = last
+      last = service.getSnapshot()
+      placeCursor()
+      const isSameCanvas =
+        last.activeFrame === prev.activeFrame &&
+        last.document.width === prev.document.width &&
+        last.document.height === prev.document.height
+      const isSelectTool = last.activeTool === 'select'
+      if (gestureRef.current.kind === 'mark' && !(isSameCanvas && isSelectTool)) {
+        gestureRef.current = IDLE
+        viewportRef.current?.setSelection(overlayOf(selectionRef.current))
+      }
+      const selection = selectionRef.current
+      if (selection.kind === 'none') return
+      // Every edit commits a new document object; a view change such as onion skin does not.
+      const isPartStale =
+        selection.kind === 'floating' &&
+        last.document !== prev.document &&
+        (isLiftedCelReplaced(selection, prev.document, last.document) ||
+          (last.dirtyFrames.includes(selection.frame) && isPartTouched(selection, last.dirty)))
+      if (!isSameCanvas || isPartStale) updateSelection(NO_SELECTION)
+      else if (!isSelectTool) finishSelection()
+    })
+    service.setMovePlace(() => {
+      if (selectionRef.current.kind === 'floating') finishSelection()
+    })
+    return () => {
+      unsubscribe()
+      service.setMoveInterrupt(null)
+      service.setMovePlace(null)
+    }
+  }, [service, placeCursor, updateSelection, finishSelection])
+
+  useEffect(() => {
+    const handleSelectKey = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || isTypingTarget(event.target) || isModalOpen()) return
+      const selection = selectionRef.current
+      if (selection.kind === 'none') return
+      const isConfirmKey = event.key === 'Enter' || event.key === 'Escape'
+      // A focused control or an open menu owns Enter and Esc; acting here too would act twice.
+      if (isConfirmKey && isControlTarget(event.target)) return
+      if (event.key === 'Escape') {
+        updateSelection(NO_SELECTION)
+        return
+      }
+      if (event.key === 'Enter') {
+        finishSelection()
+        return
+      }
+      const step = ARROW_STEP[event.key]
+      if (!step || event.ctrlKey || event.metaKey || event.altKey) return
+      event.preventDefault()
+      const by = selection.kind === 'floating' ? selection.by : ZERO
+      moveSelectionTo({ x: by.x + step.x, y: by.y + step.y })
+    }
+    window.addEventListener('keydown', handleSelectKey)
+    return () => window.removeEventListener('keydown', handleSelectKey)
+  }, [updateSelection, finishSelection, moveSelectionTo])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -392,16 +602,25 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
       () => motionQuery?.matches ?? false,
     )
     viewportRef.current = viewport
+    if (viewRef) {
+      viewRef.current = {
+        zoom: viewport.shownZoom,
+        setZoom: viewport.setZoom,
+        panBy: viewport.panBy,
+        reset: viewport.resetView,
+      }
+    }
     const {
       document: current,
       dirty: currentDirty,
       revision: currentRevision,
       activeFrame: currentFrame,
       onionSkin: currentOnion,
+      playing: currentPlaying,
     } = service.getSnapshot()
     viewport.render(current, currentDirty, currentRevision, {
       frame: currentFrame,
-      onion: currentOnion,
+      onion: currentOnion && !currentPlaying,
     })
 
     const observer = new ResizeObserver(([entry]) => {
@@ -465,19 +684,20 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
       stopAltKeyUp?.()
       viewport.dispose()
       viewportRef.current = null
+      if (viewRef) viewRef.current = null
       renderer.dispose()
     }
-  }, [service, onZoomChange])
+  }, [service, onZoomChange, viewRef])
 
   useEffect(() => {
     viewportRef.current?.render(
       doc,
       dirty,
       revision,
-      { frame: activeFrame, onion: onionSkin },
+      { frame: activeFrame, onion: onionSkin && !playing },
       reveal,
     )
-  }, [doc, dirty, revision, reveal, activeFrame, onionSkin])
+  }, [doc, dirty, revision, reveal, activeFrame, onionSkin, playing])
 
   // Markers move by direct style writes, so a pan or zoom never re-renders React.
   useLayoutEffect(() => {
@@ -569,6 +789,7 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
   // Only the pixel under the pointer matters, so a move inside one pixel is silent.
   const reportHover = (point: Point | null): void => {
     placeBrushRef.current()
+    placeCursor()
     const last = hoverRef.current
     if (last?.x === point?.x && last?.y === point?.y) return
     hoverRef.current = point
@@ -576,9 +797,9 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
   }
 
   const hoverPixel = (point: Point | undefined): void => {
-    const isInside =
+    const isOnCanvas =
       point && point.x >= 0 && point.y >= 0 && point.x < doc.width && point.y < doc.height
-    reportHover(isInside ? point : null)
+    reportHover(isOnCanvas ? point : null)
   }
 
   // Runs on every camera change, so a pan or zoom under a resting pointer updates the hover.
@@ -603,6 +824,47 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     service.applyOps([opByTool[tool]], 'user')
   }
 
+  /** A press on the square drags it; elsewhere it starts a mark, see `moveMarking`. */
+  const startSelectGesture = (point: Point, screen: Point): void => {
+    const selection = selectionRef.current
+    if (selection.kind !== 'none' && isInside(selection, point)) {
+      gestureRef.current = { kind: 'drag', from: point, before: selection }
+      return
+    }
+    const press = isTouchRef.current ? screen : null
+    gestureRef.current = { kind: 'mark', from: clampToDoc(point, doc), press }
+  }
+
+  /**
+   * The current square is finished only once the pointer reaches another pixel (or on release),
+   * so a touch that turns into a pinch keeps it.
+   */
+  const moveMarking = (
+    gesture: Extract<Gesture, { kind: 'mark' }>,
+    point: Point,
+    screen: Point,
+  ): void => {
+    const { from, press } = gesture
+    // Zoomed far out, finger jitter before a pinch crosses pixels, so touch must travel first.
+    if (press && distance(press, screen) < TOUCH_MARK_SLOP_PX) return
+    if (press) gestureRef.current = { ...gesture, press: null }
+    const to = clampToDoc(point, doc)
+    const hasLeftPress = to.x !== from.x || to.y !== from.y
+    if (hasLeftPress) finishSelection()
+    if (selectionRef.current.kind !== 'none') return
+    viewportRef.current?.setSelection({ rect: rectFromCorners(from, to), by: ZERO, part: null })
+  }
+
+  const endMarking = (from: Point, point: Point): void => {
+    finishSelection()
+    const { activeTool: tool, document: current } = service.getSnapshot()
+    const isFromInside = from.x < current.width && from.y < current.height
+    const to = clampToDoc(point, current)
+    const isOnePixel = to.x === from.x && to.y === from.y
+    const isKept = tool === 'select' && isFromInside && !isOnePixel
+    updateSelection(isKept ? { kind: 'selected', rect: rectFromCorners(from, to) } : NO_SELECTION)
+  }
+
   const sampleMotion = (point: Point): void => {
     const sample = { t: performance.now(), x: point.x, y: point.y }
     panSamplesRef.current = trackSample(panSamplesRef.current, sample)
@@ -616,7 +878,13 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     if (!a || !b || !viewport) return
     viewport.hold()
     // The first finger was the start of a pinch, not a stroke, so its pixels must not stay.
-    if (gestureRef.current.kind === 'stroke') service.cancelStroke()
+    const gesture = gestureRef.current
+    if (gesture.kind === 'stroke') service.cancelStroke()
+    // A pinch pans and zooms, which keeps the square and the part as they were at the press.
+    if (gesture.kind === 'drag' && selectionRef.current.kind !== 'none') {
+      updateSelection(gesture.before)
+    }
+    if (gesture.kind === 'mark') updateSelection(selectionRef.current)
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     activePointerRef.current = null
@@ -711,6 +979,10 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
       placeBrushRef.current()
       return
     }
+    if (activeTool === 'select') {
+      startSelectGesture(point, screen)
+      return
+    }
     if (isPressTool(activeTool)) {
       gestureRef.current = { kind: 'press', tool: activeTool, from: point }
       return
@@ -743,6 +1015,15 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     hoverPixel(point)
     if (owner === null) return
     if (gesture.kind === 'stroke' && point) service.strokeTo(point)
+    if (gesture.kind === 'mark' && point)
+      moveMarking(gesture, point, toScreen(event, event.currentTarget))
+    if (gesture.kind === 'drag' && point) {
+      const byAtPress = gesture.before.kind === 'floating' ? gesture.before.by : ZERO
+      moveSelectionTo({
+        x: byAtPress.x + point.x - gesture.from.x,
+        y: byAtPress.y + point.y - gesture.from.y,
+      })
+    }
   }
 
   const handlePointerUp = (event: PointerEvent<HTMLCanvasElement>): void => {
@@ -758,12 +1039,15 @@ export function CanvasView({ onZoomChange, onHover, markers }: CanvasViewProps):
     }
     if (gesture.kind === 'stroke') service.endStroke()
     if (gesture.kind === 'press' && point) runPressTool(gesture.tool, gesture.from, point)
+    if (gesture.kind === 'mark') endMarking(gesture.from, point ?? gesture.from)
   }
 
   const cancelGesture = (event: PointerEvent<HTMLCanvasElement>): void => {
     if (releaseTouch(event, false)) return
     if (event.pointerId !== activePointerRef.current) return
     if (gestureRef.current.kind === 'stroke') service.endStroke()
+    // Restores the square the mark would have replaced, or clears the mark outline.
+    if (gestureRef.current.kind === 'mark') updateSelection(selectionRef.current)
     gestureRef.current = IDLE
     activePointerRef.current = null
     placeBrushRef.current()

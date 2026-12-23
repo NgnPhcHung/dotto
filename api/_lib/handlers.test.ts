@@ -96,7 +96,7 @@ describe('handlePoll: a queued call reaches the tab only while the server still 
     fakeRedis.expire.mockReset()
   })
 
-  it('new_document with 20 s of server wait left: the tab gets the plain BridgeRequest', async () => {
+  it('new_document with 55 s of server wait left: the tab gets the plain BridgeRequest', async () => {
     const response = await pollWithQueued(NEW_DOCUMENT, 0)
 
     expect(response.status).toBe(200)
@@ -104,8 +104,8 @@ describe('handlePoll: a queued call reaches the tab only while the server still 
     expect(await response.json()).toStrictEqual(NEW_DOCUMENT)
   })
 
-  it('new_document with 15 s left, less than the 16 s its dialog needs: dropped, answers 204', async () => {
-    const response = await pollWithQueued(NEW_DOCUMENT, 5)
+  it('new_document with 49 s left, less than the 50 s its dialog needs: dropped, answers 204', async () => {
+    const response = await pollWithQueued(NEW_DOCUMENT, 6)
 
     expect(response.status).toBe(204)
   })

@@ -83,3 +83,43 @@ export const compositeLayers = (
   for (let i = 0; i < current.length; i += 4) blendPixel(stack, i, current, i)
   return current
 }
+
+/** The colors (0xRRGGBBAA) shown at `indices`; only the touched part of each tile is blended. */
+export const compositePixels = (
+  doc: EditorDocument,
+  view: FrameView,
+  indices: Uint32Array,
+): Uint32Array => {
+  const cols = Math.ceil(doc.width / TILE)
+  const tileOf = (x: number, y: number): number =>
+    Math.floor(y / TILE) * cols + Math.floor(x / TILE)
+  const bounds = new Map<number, { x0: number; y0: number; x1: number; y1: number }>()
+  for (const index of indices) {
+    const x = index % doc.width
+    const y = (index - x) / doc.width
+    const key = tileOf(x, y)
+    const b = bounds.get(key)
+    if (!b) bounds.set(key, { x0: x, y0: y, x1: x, y1: y })
+    else {
+      b.x0 = Math.min(b.x0, x)
+      b.y0 = Math.min(b.y0, y)
+      b.x1 = Math.max(b.x1, x)
+      b.y1 = Math.max(b.y1, y)
+    }
+  }
+  const tiles = new Map(
+    [...bounds].map(([key, { x0, y0, x1, y1 }]) => {
+      const rect = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+      return [key, { rect, data: compositeLayers(doc, view, rect) }]
+    }),
+  )
+  return Uint32Array.from(indices, (index) => {
+    const x = index % doc.width
+    const y = (index - x) / doc.width
+    const tile = tiles.get(tileOf(x, y))
+    if (!tile) return 0
+    const o = ((y - tile.rect.y) * tile.rect.w + x - tile.rect.x) * 4
+    const [r = 0, g = 0, b = 0, a = 0] = tile.data.subarray(o, o + 4)
+    return ((r << 24) | (g << 16) | (b << 8) | a) >>> 0
+  })
+}

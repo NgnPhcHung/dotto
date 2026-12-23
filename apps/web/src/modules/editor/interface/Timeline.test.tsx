@@ -114,6 +114,22 @@ describe('Timeline', () => {
     )
   })
 
+  it('holds the frame while the tab is hidden and resumes from it', () => {
+    vi.useFakeTimers()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const service = setup(2)
+    click('Frame 1')
+    const rate = 1000 / service.getSnapshot().document.fps
+    click('Play')
+    act(() => vi.advanceTimersByTime(rate))
+    hidden.mockReturnValue(true)
+    act(() => vi.advanceTimersByTime(rate * 4))
+    expect(service.getSnapshot().activeFrame).toBe(1)
+    hidden.mockReturnValue(false)
+    act(() => vi.advanceTimersByTime(rate))
+    expect(service.getSnapshot().activeFrame).toBe(2)
+  })
+
   it('plays, wraps, and stops on pause and on a frame op (F8)', () => {
     vi.useFakeTimers()
     const service = setup(2)

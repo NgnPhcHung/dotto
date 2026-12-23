@@ -2,6 +2,32 @@
 
 All notable changes to Dotto are listed here. Versions follow Semantic Versioning.
 
+## [1.3.0] - 2026-12-23
+
+### Added
+
+- Select tool (M): drag a rectangle on the canvas, then drag the selection to move those pixels on all visible layers. The arrow keys move it too. Press Enter, click outside it or switch tools to place it, or press Esc to cancel.
+- Alt + scroll on the canvas changes the brush size.
+- Drag to reorder frames in the timeline and layers in the layers panel.
+- Connect AI can now do everything the editor can, with 36 tools: drawing, layers, frames, palette, selection and moving, view and playback, files (new, open, save and export) and Draw together (host, join, end). It asks you first before it starts a new drawing, opens a drawing, clears the palette, starts sharing or joins a room.
+- A new toilet logo in the browser tab and on the start screen. A short lid animation of about 1 second plays each time the page loads, and a click or key press skips it.
+- A toilet lid opens and closes while you wait: exporting, Draw together and waiting for the AI. With reduced motion on, the toilet stays still.
+- When you leave the tab for 10 seconds, its title changes to a short fun line. It comes back when you return.
+
+### Changed
+
+- Realtime AI drawing now looks like a person drawing by hand. A pencil sketches first, then draws the outline, the flat colors, the shading and the details, stroke by stroke. Switch to Blast at any time to see the finished drawing. With reduced motion on, it shows at once.
+- The AI now learns how to draw step by step, like an artist, when it connects.
+- The AI confirm dialog now waits 45 seconds (was 15 seconds) before it closes by itself.
+- A more consistent design, and dialogs that work better with keyboards and screen readers.
+- The New drawing dialog groups size presets and a custom size. The Export PNG panel shows a preview and the output size.
+- Zooming is animated, and the view keeps gliding for a moment after you drag to move it and let go.
+- Faster: playback skips onion skin work, the timeline does not update while the tab is hidden, palette and FPS changes do not redraw the whole canvas, and your drawing is saved at once when you hide the tab.
+
+### Fixed
+
+- A guest who joins Draw together now sees a "Connecting" view instead of the raw connection code.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added

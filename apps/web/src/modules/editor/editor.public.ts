@@ -10,6 +10,7 @@ export {
   type EditorDeps,
   type EditorService,
   type EditorState,
+  LOCKED_MESSAGE,
   type PixelChange,
   type Tool,
 } from './application/editor.service.ts'

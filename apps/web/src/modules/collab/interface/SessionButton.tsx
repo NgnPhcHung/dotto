@@ -1,15 +1,18 @@
 import { LIMITS } from '@dotto/contract'
 import { type JSX, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Toilet } from '../../../shared/toilet/Toilet.tsx'
 import type { CollabState } from '../application/collab-session.ts'
 import type { RoomState } from '../application/room-controller.ts'
 import { useCollabSession, useRoomController } from './CollabContext.tsx'
 import { SessionDialog } from './SessionDialog.tsx'
 import './collab.css'
 
+const JOINING = 'Joining…'
+
 const labelOf = (state: CollabState, room: RoomState): string => {
-  if (room.phase === 'joining') return 'Joining…'
+  if (room.phase === 'joining') return JOINING
   if (state.phase === 'idle') return 'Share'
-  if (state.phase === 'waiting') return 'Joining…'
+  if (state.phase === 'waiting') return JOINING
   const count = `${state.peers.length}/${LIMITS.maxPeers}`
   return `${state.phase === 'hosting' ? 'Sharing' : 'Joined'} ${count}`
 }
@@ -44,6 +47,7 @@ export function SessionButton(): JSX.Element {
         aria-expanded={open}
         onClick={() => setOpen(true)}
       >
+        {label === JOINING && <Toilet />}
         {label}
       </button>
       {open && (

@@ -17,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('downloads a json blob named drawing.pixel.json', async () => {
+it('downloads a json blob named drawing.pixel.json and returns its name and size', async () => {
   const doc = {
     width: 1,
     height: 1,
@@ -26,9 +26,10 @@ it('downloads a json blob named drawing.pixel.json', async () => {
     fps: 8,
     modifiedAt: new Date(1).toISOString(),
   }
-  await exportDocumentFile(doc)
+  const saved = await exportDocumentFile(doc)
   expect(downloadBlob).toHaveBeenCalledOnce()
   const [blob, name] = vi.mocked(downloadBlob).mock.calls[0] ?? []
+  expect(saved).toEqual({ fileName: 'drawing.pixel.json', bytes: blob?.size })
   expect(blob?.type).toBe('application/json')
   expect(name).toBe('drawing.pixel.json')
   expect(JSON.parse((await blob?.text()) ?? '')).toEqual(await toDocumentV2(doc))

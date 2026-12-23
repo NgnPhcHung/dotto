@@ -170,6 +170,30 @@ describe('createBridge: connection lifecycle', () => {
     })
   })
 
+  it('given no timeoutMs, waits 50 s for a confirm tool so the 45 s dialog answers first', async () => {
+    const started = await startBridge()
+    await connectTab(started.port)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let response: BridgeResponse | undefined
+    void started.call('new_document', { width: 32, height: 32 }).then((r) => {
+      response = r
+    })
+
+    await vi.advanceTimersByTimeAsync(20_000)
+    const afterDefaultLimit = response
+    await vi.advanceTimersByTimeAsync(29_999)
+    const beforeLimit = response
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+
+    expect(afterDefaultLimit).toBeUndefined()
+    expect(beforeLimit).toBeUndefined()
+    expect(response).toMatchObject({
+      ok: false,
+      errors: [{ message: 'The editor tab did not answer within 50000 ms.' }],
+    })
+  })
+
   it('given a message larger than maxPayload, closes the tab with 1009', async () => {
     const started = await startBridge({ maxPayload: 1024 })
     const tab = await connectTab(started.port)

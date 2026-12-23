@@ -15,6 +15,12 @@ export const PointSchema = z.strictObject({
     .max(LIMITS.maxSide - 1),
 })
 
+// Any shift that can still land a pixel on the largest canvas.
+const OffsetSchema = z
+  .int()
+  .min(-(LIMITS.maxSide - 1))
+  .max(LIMITS.maxSide - 1)
+
 export const OpSchema = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('pixels'),
@@ -42,6 +48,13 @@ export const OpSchema = z.discriminatedUnion('op', [
     layer: LayerIdSchema,
     color: HexSchema,
     at: PointSchema,
+  }),
+  z.strictObject({
+    op: z.literal('move'),
+    layer: LayerIdSchema,
+    from: PointSchema,
+    to: PointSchema,
+    by: z.strictObject({ x: OffsetSchema, y: OffsetSchema }),
   }),
 ])
 

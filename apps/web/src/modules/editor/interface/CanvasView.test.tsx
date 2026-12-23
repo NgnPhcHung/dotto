@@ -1,11 +1,39 @@
 // @vitest-environment jsdom
 import 'vitest-canvas-mock'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { createRef, type RefObject } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEditorService } from '../application/editor.service.ts'
+import { createEditorService, type EditorService } from '../application/editor.service.ts'
+import { toHex } from '../domain/color.ts'
 import type { Point } from '../domain/geometry.ts'
-import { type CanvasMarker, CanvasView } from './CanvasView.tsx'
+import { celOf } from '../domain/layer.ts'
+import { readPixel } from '../domain/pixel-tiles.ts'
+import type { SelectionOverlay } from '../infrastructure/canvas-renderer.adapter.ts'
+import { type CanvasMarker, CanvasView, type ViewControls } from './CanvasView.tsx'
 import { EditorProvider } from './EditorContext.tsx'
+
+const sent = vi.hoisted(() => {
+  const overlays: (SelectionOverlay | null)[] = []
+  return { overlays }
+})
+
+// Records each selection overlay the canvas sends; the real renderer still draws it.
+vi.mock('../infrastructure/canvas-renderer.adapter.ts', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../infrastructure/canvas-renderer.adapter.ts')>()
+  return {
+    ...actual,
+    createCanvasRenderer: (canvas: HTMLCanvasElement) => {
+      const renderer = actual.createCanvasRenderer(canvas)
+      const setSelection = renderer.setSelection
+      renderer.setSelection = (overlay) => {
+        sent.overlays.push(overlay)
+        setSelection(overlay)
+      }
+      return renderer
+    },
+  }
+})
 
 // 256 CSS px for a 32 x 32 doc fits at zoom 8 with no pan, so screen px / 8 = doc px.
 let resizeTo: (width: number) => void = () => undefined
@@ -30,7 +58,11 @@ vi.stubGlobal(
 
 const setup = (
   onZoomChange: (zoom: number) => void = () => undefined,
-  extra: { onHover?: (point: Point | null) => void; markers?: readonly CanvasMarker[] } = {},
+  extra: {
+    onHover?: (point: Point | null) => void
+    markers?: readonly CanvasMarker[]
+    viewRef?: RefObject<ViewControls | null>
+  } = {},
 ) => {
   let nextId = 0
   const service = createEditorService({
@@ -47,7 +79,7 @@ const setup = (
   const canvas = view.container.querySelector('canvas')
   if (!canvas) throw new Error('no canvas')
   canvas.setPointerCapture = vi.fn()
-  return { service, canvas }
+  return { service, canvas, unmount: view.unmount }
 }
 
 /** Fakes rAF and performance.now so camera tweens and glides advance only on demand. */
@@ -112,6 +144,27 @@ describe('CanvasView frame view', () => {
     // onion ghost: round(255 * 0.3) = round(76.5) = 77
     expect(alphaAt33()).toBe(77)
   })
+
+  it('hides onion skin while playing and restores it on stop', () => {
+    const put = spyRender()
+    const { service } = setup()
+    const layer = service.getSnapshot().activeLayerId
+    const alphaAt33 = () => put.mock.calls.at(-1)?.[0].data[(3 * 32 + 3) * 4 + 3]
+    act(() => {
+      service.applyOps([{ ...paintAt(3, 3), layer }], 'user')
+      service.addFrame()
+      service.setOnionSkin(true)
+    })
+    act(() => {
+      service.setPlaying(true)
+    })
+    expect(alphaAt33()).toBe(0)
+    act(() => {
+      service.setPlaying(false)
+    })
+    expect(alphaAt33()).toBe(77)
+    expect(service.getSnapshot().onionSkin).toBe(true)
+  })
 })
 
 describe('CanvasView', () => {
@@ -165,7 +218,7 @@ describe('CanvasView', () => {
     putImageData.mockClear()
 
     act(() => {
-      service.applyOps([{ ...paintAt(3, 3), layer }], 'ai', { reveal: true })
+      service.animate(() => service.applyOps([{ ...paintAt(3, 3), layer }], 'ai'))
     })
 
     expect(putImageData).not.toHaveBeenCalled()
@@ -180,12 +233,32 @@ describe('CanvasView', () => {
     putImageData.mockClear()
 
     act(() => {
-      service.applyOps([{ ...paintAt(0, 0), layer }], 'ai', { reveal: true })
-      service.applyOps([{ ...paintAt(5, 5), layer }], 'ai', { reveal: true })
+      service.animate(() => service.applyOps([{ ...paintAt(0, 0), layer }], 'ai'))
+      service.animate(() => service.applyOps([{ ...paintAt(5, 5), layer }], 'ai'))
     })
     const image = putImageData.mock.calls.at(-1)?.[0]
 
     expect([image?.width, image?.height]).toEqual([32, 32])
+    expect(requestFrame).not.toHaveBeenCalled()
+  })
+
+  it('AI batch in realtime with reduced motion: shows at once', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn(() => ({ matches: true })),
+    })
+    const putImageData = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1)
+    const { service } = setup()
+    const layer = service.getSnapshot().activeLayerId
+    Reflect.deleteProperty(window, 'matchMedia')
+    putImageData.mockClear()
+
+    act(() => {
+      service.animate(() => service.applyOps([{ ...paintAt(3, 3), layer }], 'ai'))
+    })
+
+    expect(putImageData).toHaveBeenCalled()
     expect(requestFrame).not.toHaveBeenCalled()
   })
 
@@ -195,7 +268,7 @@ describe('CanvasView', () => {
     const { service } = setup()
     const layer = service.getSnapshot().activeLayerId
     act(() => {
-      service.applyOps([{ ...paintAt(3, 3), layer }], 'ai', { reveal: true })
+      service.animate(() => service.applyOps([{ ...paintAt(3, 3), layer }], 'ai'))
     })
 
     cleanup()
@@ -1084,6 +1157,68 @@ describe('CanvasView zoom controls', () => {
   })
 })
 
+describe('CanvasView view controls for the AI', () => {
+  const zooms = (onZoom: ReturnType<typeof vi.fn>) => onZoom.mock.calls.map(([zoom]) => zoom)
+
+  it('setZoom(4): reports zoom 4 like the wheel does and reads it back', () => {
+    const viewRef = createRef<ViewControls>()
+    const onZoom = vi.fn()
+    setup(onZoom, { viewRef })
+    onZoom.mockClear()
+
+    act(() => viewRef.current?.setZoom(4))
+
+    expect(zooms(onZoom)).toEqual([4])
+    expect(viewRef.current?.zoom()).toBe(4)
+  })
+
+  it('setZoom(2.4): rounds to the sharp step 2, as the status bar shows it', () => {
+    const viewRef = createRef<ViewControls>()
+    const onZoom = vi.fn()
+    setup(onZoom, { viewRef })
+    onZoom.mockClear()
+
+    act(() => viewRef.current?.setZoom(2.4))
+
+    expect(zooms(onZoom)).toEqual([2])
+    expect(viewRef.current?.zoom()).toBe(2)
+  })
+
+  it('reset(): returns to the fitted view like the 0 key', () => {
+    const viewRef = createRef<ViewControls>()
+    const onZoom = vi.fn()
+    setup(onZoom, { viewRef })
+    act(() => viewRef.current?.setZoom(4))
+    onZoom.mockClear()
+
+    act(() => viewRef.current?.reset())
+
+    expect(zooms(onZoom)).toEqual([8])
+    expect(viewRef.current?.zoom()).toBe(8)
+  })
+
+  it('panBy(16, 8): moves the drawing by screen pixels', () => {
+    const viewRef = createRef<ViewControls>()
+    const { service, canvas } = setup(undefined, { viewRef })
+    const beginStroke = vi.spyOn(service, 'beginStroke')
+
+    act(() => viewRef.current?.panBy(16, 8))
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 28, clientY: 20 })
+
+    expect(beginStroke).toHaveBeenCalledWith({ x: 1, y: 1 })
+  })
+
+  it('unmount: clears the ref, so the AI is told the canvas is gone', () => {
+    const viewRef = createRef<ViewControls>()
+    const { unmount } = setup(undefined, { viewRef })
+    expect(viewRef.current).not.toBeNull()
+
+    unmount()
+
+    expect(viewRef.current).toBeNull()
+  })
+})
+
 describe('CanvasView zoom and pan motion', () => {
   const zooms = (onZoom: ReturnType<typeof vi.fn>) => onZoom.mock.calls.map(([zoom]) => zoom)
   const wheel = (canvas: HTMLCanvasElement, init: WheelEventInit) =>
@@ -1447,5 +1582,701 @@ describe('CanvasView zoom and pan motion', () => {
     expect(vi.getTimerCount()).toBe(1)
     cleanup()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('CanvasView select tool', () => {
+  // Screen px / 8 = doc px, so this is the middle of doc pixel (x, y).
+  const at = (x: number, y: number) => ({
+    button: 0,
+    pointerId: 1,
+    clientX: x * 8 + 4,
+    clientY: y * 8 + 4,
+  })
+
+  const drag = (canvas: HTMLCanvasElement, from: Point, to: Point) => {
+    fireEvent.pointerDown(canvas, at(from.x, from.y))
+    fireEvent.pointerMove(canvas, at(to.x, to.y))
+    fireEvent.pointerUp(canvas, at(to.x, to.y))
+  }
+
+  const press = (key: string) => fireEvent.keyDown(window, { key })
+
+  const colorAt = (service: EditorService, layerId: string, x: number, y: number): string => {
+    const layer = service.getSnapshot().document.layers.find((l) => l.id === layerId)
+    if (!layer) throw new Error(`no layer ${layerId}`)
+    return toHex(readPixel(celOf(layer, service.getSnapshot().activeFrame).pixels, x, y))
+  }
+
+  /** Red at (2, 2) on layer1, blue at (3, 2) on layer2, select tool active. */
+  const setupTwoLayers = () => {
+    const ctx = setup()
+    const { service } = ctx
+    act(() => {
+      service.applyOps([{ ...paintAt(2, 2), layer: 'layer1' }], 'user')
+      service.addLayer()
+      service.applyOps([{ ...paintAt(3, 2), color: '#0000ffff', layer: 'layer2' }], 'user')
+      service.setActiveTool('select')
+    })
+    const applyOps = vi.spyOn(service, 'applyOps')
+    return { ...ctx, applyOps }
+  }
+
+  const moveOp = (layer: string, by: Point) => ({
+    op: 'move',
+    layer,
+    from: { x: 1, y: 1 },
+    to: { x: 4, y: 4 },
+    by,
+  })
+
+  it('drag marks a square, drag inside moves it, Enter sends one move op per visible layer', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    drag(canvas, { x: 2, y: 2 }, { x: 5, y: 3 })
+    expect(applyOps).not.toHaveBeenCalled()
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 3, y: 1 }), moveOp('layer2', { x: 3, y: 1 })],
+      'user',
+    )
+    expect(colorAt(service, 'layer1', 5, 3)).toBe('#ff0000ff')
+    expect(colorAt(service, 'layer2', 6, 3)).toBe('#0000ffff')
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#00000000')
+  })
+
+  it('a finished move is one undo step', () => {
+    const { service, canvas } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    drag(canvas, { x: 2, y: 2 }, { x: 5, y: 3 })
+    press('Enter')
+    act(() => service.undo())
+
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
+    expect(colorAt(service, 'layer2', 3, 2)).toBe('#0000ffff')
+    expect(colorAt(service, 'layer1', 5, 3)).toBe('#00000000')
+  })
+
+  it('arrow keys nudge by one pixel and Enter finishes', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    const isNotPrevented = press('ArrowRight')
+    press('ArrowRight')
+    press('ArrowDown')
+    press('ArrowDown')
+    press('ArrowUp')
+    press('ArrowLeft')
+    press('Enter')
+
+    expect(isNotPrevented).toBe(false)
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 1 }), moveOp('layer2', { x: 1, y: 1 })],
+      'user',
+    )
+  })
+
+  it('arrow keys with Ctrl, Cmd or Alt do not nudge', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    fireEvent.keyDown(window, { key: 'ArrowRight', ctrlKey: true })
+    fireEvent.keyDown(window, { key: 'ArrowRight', metaKey: true })
+    fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true })
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('switching tool finishes the move', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => service.setActiveTool('pencil'))
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('a press outside a floating part finishes it and starts a new square', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    drag(canvas, { x: 20, y: 20 }, { x: 22, y: 21 })
+    expect(applyOps).toHaveBeenCalledTimes(1)
+    press('ArrowLeft')
+    press('Enter')
+
+    expect(applyOps).toHaveBeenLastCalledWith(
+      [
+        {
+          op: 'move',
+          layer: 'layer1',
+          from: { x: 20, y: 20 },
+          to: { x: 22, y: 21 },
+          by: { x: -1, y: 0 },
+        },
+        {
+          op: 'move',
+          layer: 'layer2',
+          from: { x: 20, y: 20 },
+          to: { x: 22, y: 21 },
+          by: { x: -1, y: 0 },
+        },
+      ],
+      'user',
+    )
+  })
+
+  it('a press and release on one pixel selects nothing', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 2, y: 2 }, { x: 2, y: 2 })
+    press('ArrowRight')
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('a square marked past the canvas edge is clamped to the canvas', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    fireEvent.pointerDown(canvas, at(29, 29))
+    fireEvent.pointerMove(canvas, at(40, 40))
+    fireEvent.pointerUp(canvas, at(40, 40))
+    press('ArrowLeft')
+    press('Enter')
+
+    expect(applyOps.mock.calls[0]?.[0][0]).toEqual({
+      op: 'move',
+      layer: 'layer1',
+      from: { x: 29, y: 29 },
+      to: { x: 31, y: 31 },
+      by: { x: -1, y: 0 },
+    })
+  })
+
+  it('Esc cancels a floating part and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    drag(canvas, { x: 2, y: 2 }, { x: 5, y: 3 })
+    press('Escape')
+    press('Enter')
+    act(() => service.setActiveTool('pencil'))
+
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
+  })
+
+  it('placeMove (export and save) places a floating part once', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => service.placeMove())
+    act(() => service.placeMove())
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  /** A Draw together peer paints (x, y) on layer1 in `frame` (0-based). */
+  const peerPaints = (service: EditorService, x: number, y: number, frame = 0) => {
+    const { width } = service.getSnapshot().document
+    act(() => {
+      service.applyRemotePixels([
+        {
+          layerId: 'layer1',
+          frame,
+          indices: Uint32Array.of(y * width + x),
+          colors: Uint32Array.of(0xff00ff00),
+        },
+      ])
+    })
+  }
+
+  it('a peer change on the lifted square cancels a floating part and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    peerPaints(service, 2, 3)
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('a peer change on the drop square cancels a floating part and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    drag(canvas, { x: 2, y: 2 }, { x: 12, y: 2 })
+    peerPaints(service, 12, 2)
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('a peer change on the lifted square in another frame keeps the floating part', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+    act(() => {
+      service.addFrame()
+      service.setActiveFrame(0)
+    })
+    applyOps.mockClear()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    peerPaints(service, 2, 3, 1)
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('placeMove with a square only selected leaves the pixels and the square alone', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    act(() => service.placeMove())
+
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
+    press('ArrowRight')
+    press('Enter')
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('placeMove during a drag places the part where it shows; the rest of the drag does nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    fireEvent.pointerDown(canvas, at(2, 2))
+    fireEvent.pointerMove(canvas, at(3, 2))
+    act(() => service.placeMove())
+    fireEvent.pointerMove(canvas, at(6, 2))
+    fireEvent.pointerUp(canvas, at(6, 2))
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledOnce()
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('a peer change away from both squares keeps the floating part', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    peerPaints(service, 20, 20)
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+  })
+
+  it('undo (Ctrl+Z or the Undo button) cancels a floating part, sends nothing and keeps the history', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    let didUndo = true
+    act(() => {
+      didUndo = service.undo()
+    })
+    press('Enter')
+
+    expect(didUndo).toBe(false)
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(colorAt(service, 'layer2', 3, 2)).toBe('#0000ffff')
+    expect(service.getSnapshot().canUndo).toBe(true)
+  })
+
+  it('redo cancels a floating part and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => {
+      service.redo()
+    })
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('a frame change cancels a floating part and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+    act(() => {
+      service.addFrame()
+      service.setActiveFrame(0)
+    })
+    applyOps.mockClear()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => service.setActiveFrame(1))
+    act(() => service.setActiveFrame(0))
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
+  })
+
+  it('opening a document cancels a floating part and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+    const sameSize = service.getSnapshot().document
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => service.openDocument(sameSize))
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('Enter then a tool switch in one tick sends the ops once', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      service.setActiveTool('pencil')
+    })
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+  })
+
+  it('an arrow key already handled by a panel does nothing', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    const handled = new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true })
+    handled.preventDefault()
+    act(() => {
+      window.dispatchEvent(handled)
+    })
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('an arrow key typed in a text field does nothing', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+    const input = document.body.appendChild(document.createElement('input'))
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    fireEvent.keyDown(input, { key: 'ArrowRight' })
+    press('Enter')
+    input.remove()
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('a new smaller document clears the square', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 20, y: 20 }, { x: 25, y: 25 })
+    act(() => {
+      service.newDocument(8, 8)
+    })
+    press('ArrowRight')
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('undo with a square only selected undoes as normal and keeps the square', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    let didUndo = false
+    act(() => {
+      didUndo = service.undo()
+    })
+    press('ArrowRight')
+    press('Enter')
+
+    expect(didUndo).toBe(true)
+    expect(colorAt(service, 'layer2', 3, 2)).toBe('#00000000')
+    expect(applyOps).toHaveBeenCalledTimes(1)
+  })
+
+  it('hidden layers are not moved', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+    act(() => {
+      service.setLayerVisible('layer1', false)
+    })
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledWith([moveOp('layer2', { x: 1, y: 0 })], 'user')
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
+  })
+
+  it('a layer deleted while the part floats cancels it and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => {
+      service.deleteLayer('layer2')
+    })
+    press('Enter')
+
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(colorAt(service, 'layer1', 2, 2)).toBe('#ff0000ff')
+  })
+
+  it('unmount while a part floats clears the move interrupt and the place hook', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    cleanup()
+    service.placeMove()
+
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(service.undo()).toBe(true)
+  })
+
+  it('deleting the shown frame while a part floats cancels it and sends nothing', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+    act(() => {
+      service.addFrame()
+      service.setActiveFrame(0)
+    })
+    applyOps.mockClear()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    act(() => {
+      service.deleteFrame()
+    })
+    press('Enter')
+
+    expect(service.getSnapshot().activeFrame).toBe(0)
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  const finger = (id: number, x: number, y: number) => ({
+    ...at(x, y),
+    pointerId: id,
+    pointerType: 'touch',
+  })
+
+  const pinch = (canvas: HTMLCanvasElement, first: Point, moveTo: Point = first) => {
+    fireEvent.pointerDown(canvas, finger(5, first.x, first.y))
+    fireEvent.pointerMove(canvas, finger(5, moveTo.x, moveTo.y))
+    fireEvent.pointerDown(canvas, finger(6, 20, 20))
+    fireEvent.pointerMove(canvas, finger(6, 24, 24))
+    fireEvent.pointerUp(canvas, finger(6, 24, 24))
+    fireEvent.pointerUp(canvas, finger(5, moveTo.x, moveTo.y))
+  }
+
+  it('a pinch that starts outside a floating part keeps it and sends nothing', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    pinch(canvas, { x: 10, y: 10 })
+    expect(applyOps).not.toHaveBeenCalled()
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('a pinch that starts as a drag on the part puts the part back where the press found it', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    pinch(canvas, { x: 3, y: 2 }, { x: 4, y: 2 })
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  it('a selected square survives a pinch that starts outside it', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    pinch(canvas, { x: 10, y: 10 })
+    press('ArrowRight')
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledWith(
+      [moveOp('layer1', { x: 1, y: 0 }), moveOp('layer2', { x: 1, y: 0 })],
+      'user',
+    )
+  })
+
+  // Client x 87 -> 90 is 3 screen px that cross from doc pixel 10 to 11.
+  const nearEdge = (clientX: number) => ({ ...finger(5, 10, 10), clientX })
+
+  it('touch jitter across a pixel before a pinch keeps the floating part', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    fireEvent.pointerDown(canvas, nearEdge(87))
+    fireEvent.pointerMove(canvas, nearEdge(90))
+    fireEvent.pointerDown(canvas, finger(6, 20, 20))
+    fireEvent.pointerUp(canvas, finger(6, 20, 20))
+    fireEvent.pointerUp(canvas, nearEdge(90))
+
+    expect(applyOps).not.toHaveBeenCalled()
+    expect(sent.overlays.at(-1)?.by).toEqual({ x: 1, y: 0 })
+    expect(sent.overlays.at(-1)?.part).not.toBeNull()
+  })
+
+  it('a touch that travels past 8 screen px finishes the floating part', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    fireEvent.pointerDown(canvas, nearEdge(87))
+    fireEvent.pointerMove(canvas, nearEdge(95))
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+  })
+
+  it('a mouse move to another pixel finishes the floating part at once', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    fireEvent.pointerDown(canvas, { ...at(10, 10), clientX: 87 })
+    fireEvent.pointerMove(canvas, { ...at(10, 10), clientX: 90 })
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+  })
+
+  it('a mouse press and release outside a floating part finishes it', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    drag(canvas, { x: 10, y: 10 }, { x: 10, y: 10 })
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+  })
+
+  it('Enter or Esc on a focused button does not finish or cancel the part', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+    const button = document.body.appendChild(document.createElement('button'))
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    press('ArrowRight')
+    button.focus()
+    fireEvent.keyDown(button, { key: 'Enter' })
+    fireEvent.keyDown(button, { key: 'Escape' })
+    expect(applyOps).not.toHaveBeenCalled()
+    button.remove()
+    press('Enter')
+
+    expect(applyOps).toHaveBeenCalledTimes(1)
+  })
+
+  it('a tool switch during a mark keeps no square', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    fireEvent.pointerDown(canvas, at(1, 1))
+    fireEvent.pointerMove(canvas, at(4, 4))
+    act(() => service.setActiveTool('pencil'))
+    fireEvent.pointerUp(canvas, at(4, 4))
+    press('ArrowRight')
+    press('Enter')
+
+    expect(sent.overlays.at(-1)).toBeNull()
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('a new smaller document during a mark keeps no square', () => {
+    const { service, canvas, applyOps } = setupTwoLayers()
+
+    fireEvent.pointerDown(canvas, at(20, 20))
+    fireEvent.pointerMove(canvas, at(25, 25))
+    act(() => {
+      service.newDocument(8, 8)
+    })
+    fireEvent.pointerUp(canvas, at(25, 25))
+    press('ArrowRight')
+    press('Enter')
+
+    expect(sent.overlays.at(-1)).toBeNull()
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('sends the overlay: the square with no part, then the part and offset, then none on Esc', () => {
+    const { canvas } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    const selected = sent.overlays.at(-1)
+    press('ArrowRight')
+    const floating = sent.overlays.at(-1)
+    press('Escape')
+
+    expect(selected).toEqual({ rect: { x: 1, y: 1, w: 4, h: 4 }, by: { x: 0, y: 0 }, part: null })
+    expect(floating?.rect).toEqual({ x: 1, y: 1, w: 4, h: 4 })
+    expect(floating?.by).toEqual({ x: 1, y: 0 })
+    expect(floating?.part).toHaveLength(4 * 4 * 4)
+    expect(sent.overlays.at(-1)).toBeNull()
+  })
+
+  it('a pointer cancel during a mark clears the outline and keeps no square', () => {
+    const { canvas, applyOps } = setupTwoLayers()
+
+    fireEvent.pointerDown(canvas, at(1, 1))
+    fireEvent.pointerMove(canvas, at(4, 4))
+    const marking = sent.overlays.at(-1)
+    fireEvent.pointerCancel(canvas, at(4, 4))
+    press('ArrowRight')
+    press('Enter')
+
+    expect(marking).toEqual({ rect: { x: 1, y: 1, w: 4, h: 4 }, by: { x: 0, y: 0 }, part: null })
+    expect(sent.overlays.at(-1)).toBeNull()
+    expect(applyOps).not.toHaveBeenCalled()
+  })
+
+  it('the cursor is move over the square, crosshair elsewhere, and reset for other tools', () => {
+    const { service, canvas } = setupTwoLayers()
+
+    drag(canvas, { x: 1, y: 1 }, { x: 4, y: 4 })
+    fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 2 * 8 + 4, clientY: 2 * 8 + 4 })
+    const overSquare = canvas.style.cursor
+    fireEvent.pointerMove(canvas, { pointerId: 2, clientX: 10 * 8 + 4, clientY: 2 * 8 + 4 })
+    const outside = canvas.style.cursor
+    act(() => service.setActiveTool('pencil'))
+
+    expect([overSquare, outside, canvas.style.cursor]).toEqual(['move', 'crosshair', ''])
   })
 })

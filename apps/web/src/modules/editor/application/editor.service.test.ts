@@ -1,5 +1,5 @@
 import type { Op } from '@dotto/contract'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PALETTE } from '../domain/default-palette.ts'
 import { celOf } from '../domain/layer.ts'
 import { readPixel, TILE, tileBytes, toDense } from '../domain/pixel-tiles.ts'
@@ -247,140 +247,144 @@ describe('createEditorService', () => {
     expect(service.getSnapshot().canUndo).toBe(false)
   })
 
-  it('applyOps: an AI batch without the reveal option leaves reveal undefined', () => {
-    const service = makeService()
+  // -- animate --
 
-    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }], 'ai')
+  const px = (x: number, y: number, color = RED, layer = 'l1'): Op => ({
+    op: 'pixels',
+    layer,
+    color,
+    points: [{ x, y }],
+  })
+  const BLUE = '#0000ff'
+
+  it('applyOps outside animate leaves reveal undefined, also right after an animated batch', () => {
+    const service = makeService()
+    service.animate(() => service.applyOps([px(0, 0)], 'ai'))
+    expect(service.getSnapshot().reveal?.from).toBe(0)
+
+    service.applyOps([px(1, 0)], 'ai')
 
     expect(service.getSnapshot().reveal).toBeUndefined()
   })
 
-  it('applyOps: reveal lists pixels points in the given order without duplicates', () => {
-    const service = makeService()
-    const points = [
-      { x: 2, y: 0 },
-      { x: 0, y: 0 },
-      { x: 1, y: 0 },
-      { x: 0, y: 0 },
-    ]
-
-    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points }], 'ai', { reveal: true })
-
-    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([2, 0, 1])
-  })
-
-  it('applyOps: reveal grows past its initial capacity and keeps every index in order', () => {
-    const service = createEditorService(makeDeps(), { width: 64, height: 64 })
-
-    service.applyOps([{ op: 'fill', layer: 'l1', color: RED, at: { x: 0, y: 0 } }], 'ai', {
-      reveal: true,
-    })
-
-    const reveal = service.getSnapshot().reveal
-    expect(reveal?.length).toBe(4096)
-    expect(reveal?.every((j, i) => j === i)).toBe(true)
-  })
-
-  it('applyOps: reveal puts points first, then the rect indices ascending, dropping duplicates', () => {
-    const service = makeService()
-    const ops: Op[] = [
-      {
-        op: 'pixels',
-        layer: 'l1',
-        color: RED,
-        points: [
-          { x: 1, y: 1 },
-          { x: 0, y: 0 },
-        ],
-      },
-      {
-        op: 'rect',
-        layer: 'l1',
-        color: '#00ff00',
-        from: { x: 0, y: 0 },
-        to: { x: 1, y: 1 },
-        filled: true,
-      },
-    ]
-
-    service.applyOps(ops, 'ai', { reveal: true })
-
-    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([9, 0, 1, 8])
-  })
-
-  it('applyOps: reveal is cleared by undo and by a user batch', () => {
-    const service = makeService()
-    const ops: Op[] = [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }]
-
-    service.applyOps(ops, 'ai', { reveal: true })
-    service.undo()
-    expect(service.getSnapshot().reveal).toBeUndefined()
-
-    service.applyOps(ops, 'ai', { reveal: true })
-    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 3, y: 3 }] }], 'user')
-    expect(service.getSnapshot().reveal).toBeUndefined()
-  })
-
-  it('applyOps: a user batch cannot reveal even when asked to', () => {
+  it('animate: each op is one step with the colors shown right after it', () => {
     const service = makeService()
 
-    service.applyOps(
-      [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }],
-      'user',
-      {
-        reveal: true,
-      },
-    )
+    service.animate(() => service.applyOps([px(1, 0), px(1, 0, BLUE)], 'ai'))
 
-    expect(service.getSnapshot().reveal).toBeUndefined()
+    const steps = service.getSnapshot().reveal?.steps ?? []
+    expect(steps.map((s) => [[...s.indices], [...s.colors], s.isDrawn])).toEqual([
+      [[1], [0xff0000ff], true],
+      [[1], [0x0000ffff], true],
+    ])
+    expect(steps[0]?.delays[0]).toBeGreaterThan(steps[1]?.delays[0] ?? 0)
   })
 
-  it('applyOps: reveal lists a pixel changed on two layers once, in first-touch order', () => {
+  it('animate: a layer above hides the color of a step', () => {
     const service = makeService()
     const added = service.addLayer('Ink')
     if (!added.ok) throw new Error(added.error)
-    const ops: Op[] = [
-      {
-        op: 'pixels',
-        layer: 'l1',
-        color: RED,
-        points: [
-          { x: 3, y: 0 },
-          { x: 1, y: 0 },
-        ],
-      },
-      { op: 'pixels', layer: added.value, color: RED, points: [{ x: 3, y: 0 }] },
-    ]
+    service.applyOps([px(1, 0, BLUE, added.value)], 'user')
 
-    service.applyOps(ops, 'ai', { reveal: true })
+    service.animate(() => service.applyOps([px(1, 0)], 'ai'))
 
-    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([3, 1])
+    expect([...(service.getSnapshot().reveal?.steps[0]?.colors ?? [])]).toEqual([0x0000ffff])
   })
 
-  it('applyOps: an AI batch with reveal that changes nothing makes no commit', () => {
+  it('animate: a move and a deleted layer are one instant step each', () => {
     const service = makeService()
-    const ops: Op[] = [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }]
-    service.applyOps(ops, 'user')
-    const revision = service.getSnapshot().revision
+    const added = service.addLayer('Ink')
+    if (!added.ok) throw new Error(added.error)
+    service.applyOps([px(1, 0, BLUE, added.value)], 'user')
+    const corner = { x: 1, y: 0 }
 
-    service.applyOps(ops, 'ai', { reveal: true })
+    service.animate(() =>
+      service.applyOps(
+        [{ op: 'move', layer: added.value, from: corner, to: corner, by: { x: 1, y: 0 } }],
+        'ai',
+      ),
+    )
+    const moved = service.getSnapshot().reveal?.steps ?? []
+    service.animate(() => service.deleteLayer(added.value))
+    const deleted = service.getSnapshot().reveal?.steps ?? []
 
-    expect(service.getSnapshot().revision).toBe(revision)
-    expect(service.getSnapshot().reveal).toBeUndefined()
+    expect(moved.map((s) => [[...s.indices], [...s.colors], s.isDrawn])).toEqual([
+      [[1, 2], [0, 0x0000ffff], false],
+    ])
+    expect(deleted).toHaveLength(1)
+    expect(deleted[0]?.isDrawn).toBe(false)
+    expect(deleted[0]?.colors.every((c) => c === 0)).toBe(true)
   })
 
-  it('applyOps: an invalid batch with reveal returns errors and keeps the revision', () => {
+  it('animate: a frame switch and a batch in one call keep both steps and the first revision', () => {
     const service = makeService()
+    service.addFrame()
+    const { revision } = service.getSnapshot()
 
-    const result = service.applyOps(
-      [{ op: 'pixels', layer: 'nope', color: RED, points: [{ x: 0, y: 0 }] }],
-      'ai',
-      { reveal: true },
+    service.animate(() => {
+      service.setActiveFrame(0)
+      service.applyOps([px(0, 0)], 'ai')
+    })
+
+    const { reveal } = service.getSnapshot()
+    expect(reveal?.from).toBe(revision)
+    expect(reveal?.steps.map((s) => s.isDrawn)).toEqual([false, true])
+  })
+
+  it('animate: a batch over 1,000,000 pixels is one instant step', () => {
+    const service = createEditorService(makeDeps(), { width: 1001, height: 1000 })
+
+    service.animate(() =>
+      service.applyOps(
+        [px(0, 0, BLUE), { op: 'fill', layer: 'l1', color: RED, at: { x: 5, y: 5 } }],
+        'ai',
+      ),
     )
 
-    expect(result.ok).toBe(false)
-    expect(service.getSnapshot().revision).toBe(0)
+    const steps = service.getSnapshot().reveal?.steps ?? []
+    expect(steps.map((s) => [s.indices.length, s.isDrawn])).toEqual([[1_001_000, false]])
+  })
+
+  it('animate: a batch that changes nothing or fails makes no commit', () => {
+    const service = makeService()
+    service.applyOps([px(0, 0)], 'user')
+    const before = service.getSnapshot().revision
+
+    const same = service.animate(() => service.applyOps([px(0, 0)], 'ai'))
+    const bad = service.animate(() => service.applyOps([px(0, 0, RED, 'nope')], 'ai'))
+
+    expect([same.ok, bad.ok]).toEqual([true, false])
+    expect(service.getSnapshot().revision).toBe(before)
     expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it('animate: a throw inside stops the recording', () => {
+    const service = makeService()
+    expect(() =>
+      service.animate(() => {
+        throw new Error('boom')
+      }),
+    ).toThrow('boom')
+
+    service.applyOps([px(0, 0)], 'ai')
+
+    expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it('redraw: asks for a full redraw and keeps the drawing and its date', () => {
+    const service = makeService()
+    service.animate(() => service.applyOps([px(0, 0)], 'ai'))
+    const before = service.getSnapshot()
+
+    service.redraw()
+
+    const after = service.getSnapshot()
+    expect([after.revision, after.dirty, after.reveal]).toEqual([
+      before.revision + 1,
+      'all',
+      undefined,
+    ])
+    expect(after.document).toBe(before.document)
   })
 
   it('applyOps: bumps revision and sets dirty to the patch bounds and modifiedAt to now', () => {
@@ -548,6 +552,77 @@ describe('createEditorService', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    [
+      'addPaletteColor',
+      (service: ReturnType<typeof makeService>) => service.addPaletteColor('#123456'),
+    ],
+    [
+      'removePaletteColor',
+      (service: ReturnType<typeof makeService>) => service.removePaletteColor('#000000ff'),
+    ],
+    ['clearPalette', (service: ReturnType<typeof makeService>) => service.clearPalette()],
+    ['setFps', (service: ReturnType<typeof makeService>) => service.setFps(12)],
+  ])('%s: bumps the revision but reports no dirty pixels and no dirty frames', (_, commit) => {
+    const service = makeService()
+    const before = service.getSnapshot().revision
+
+    commit(service)
+
+    expect(service.getSnapshot()).toMatchObject({
+      revision: before + 1,
+      dirty: { x: 0, y: 0, w: 0, h: 0 },
+      dirtyFrames: [],
+    })
+  })
+
+  it('a pixel commit after a palette commit still reports its own rect and frame', () => {
+    const service = makeService()
+    service.addPaletteColor('#123456')
+
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 3, y: 5 }] }], 'user')
+
+    expect(service.getSnapshot()).toMatchObject({
+      dirty: { x: 3, y: 5, w: 1, h: 1 },
+      dirtyFrames: [0],
+    })
+  })
+
+  // -- Autosave flush --
+
+  it('flushSave: after a stroke and before the 1 s debounce, saves once; a second flush with nothing pending does not save', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const save = vi.fn(async () => {})
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const service = createEditorService(
+      {
+        ...makeDeps(),
+        store: { save, load: async () => ({ status: 'empty' }) },
+        setTimer: (fn, ms) => {
+          timer = setTimeout(fn, ms)
+          return timer
+        },
+        clearTimer: () => clearTimeout(timer),
+      },
+      { width: 8, height: 8 },
+    )
+    service.beginStroke({ x: 1, y: 1 })
+    service.strokeTo({ x: 4, y: 1 })
+    service.endStroke()
+    await vi.advanceTimersByTimeAsync(500)
+
+    service.flushSave()
+    service.flushSave()
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith(service.getSnapshot().document)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
   // -- Documents --
 
   it('newDocument: validates the size and resets the history', () => {
@@ -641,6 +716,50 @@ describe('createEditorService', () => {
       fps: 8,
       onionSkin: false,
       playing: false,
+      activeLayerId: 'l1',
+      activeColor: '#000000ff',
+      activeTool: 'pencil',
+      brushSize: 1,
+      canUndo: false,
+      canRedo: false,
+      recentColors: [],
+      sessionLocked: false,
+    })
+  })
+
+  it('getDocumentInfo: reports the tool, brush, history and lock state the UI shows', () => {
+    const service = makeService()
+    service.addLayer()
+    service.setBrushSize(4)
+    service.setActiveColor('#00ff00')
+    service.beginStroke({ x: 1, y: 1 })
+    service.endStroke()
+    service.undo()
+    service.setActiveTool('fill')
+
+    expect(service.getDocumentInfo()).toMatchObject({
+      activeLayerId: service.getSnapshot().activeLayerId,
+      activeColor: '#00ff00ff',
+      activeTool: 'fill',
+      brushSize: 4,
+      canUndo: true,
+      canRedo: true,
+      sessionLocked: false,
+    })
+    expect(service.getDocumentInfo().activeLayerId).toBe('l2')
+  })
+
+  it('getDocumentInfo: reports recent colors and the session lock', () => {
+    const service = makeService()
+    service.setActiveColor('#ff0000')
+    service.beginStroke({ x: 1, y: 1 })
+    service.endStroke()
+    service.setSessionLock(true)
+
+    expect(service.getDocumentInfo()).toMatchObject({
+      recentColors: [RED],
+      canUndo: false,
+      sessionLocked: true,
     })
   })
 
@@ -724,5 +843,140 @@ describe('createEditorService', () => {
     expect(toDense(celOf(firstLayer(service), 0).pixels)).toEqual(pixelsBefore)
     expect(service.undo()).toBe(true)
     expect(service.getSnapshot().canUndo).toBe(false)
+  })
+
+  // -- Move op --
+
+  it('applyOps: move ops on 2 layers in one batch are one undo step, undo restores both', () => {
+    const service = makeService()
+    const added = service.addLayer()
+    if (!added.ok) throw new Error(added.error)
+    const ids = ['l1', added.value]
+    service.applyOps(
+      ids.map((layer) => ({ op: 'pixels', layer, color: RED, points: [{ x: 0, y: 0 }] })),
+      'user',
+    )
+    const layerPixels = (x: number): number[] =>
+      service.getSnapshot().document.layers.map((l) => readPixel(celOf(l, 0).pixels, x, 0))
+
+    service.applyOps(
+      ids.map((layer) => ({
+        op: 'move',
+        layer,
+        from: { x: 0, y: 0 },
+        to: { x: 1, y: 0 },
+        by: { x: 2, y: 0 },
+      })),
+      'user',
+    )
+
+    expect([layerPixels(0), layerPixels(2)]).toEqual([
+      [0, 0],
+      [0xff0000ff, 0xff0000ff],
+    ])
+    expect(service.undo()).toBe(true)
+    expect([layerPixels(0), layerPixels(2)]).toEqual([
+      [0xff0000ff, 0xff0000ff],
+      [0, 0],
+    ])
+  })
+
+  it('applyOps: a move op gives no color error and adds no recent color', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    const before = service.getSnapshot().recentColors
+    const move: Op = {
+      op: 'move',
+      layer: 'l1',
+      from: { x: 1, y: 1 },
+      to: { x: 1, y: 1 },
+      by: { x: 0, y: 1 },
+    }
+
+    expect(service.applyOps([move], 'user')).toEqual({ ok: true, applied: 1 })
+    expect(service.getSnapshot().recentColors).toEqual(before)
+    expect(pixelAt(service, 1, 2)).toBe(0xff0000ff)
+  })
+
+  it('applyOps: a move op with a corner outside the canvas fails for the user and the AI', () => {
+    const service = makeService()
+    const move = { op: 'move', layer: 'l1', by: { x: 1, y: 0 } } as const
+    const fromOutside: Op = { ...move, from: { x: 8, y: 0 }, to: { x: 0, y: 0 } }
+    const toOutside: Op = { ...move, from: { x: 0, y: 0 }, to: { x: 0, y: 8 } }
+
+    for (const source of ['user', 'ai'] as const) {
+      expect(service.applyOps([fromOutside, toOutside], source)).toEqual({
+        ok: false,
+        errors: [
+          { path: 'ops[0].from', message: 'point (8, 0) is outside the 8x8 canvas' },
+          { path: 'ops[1].to', message: 'point (0, 8) is outside the 8x8 canvas' },
+        ],
+      })
+    }
+  })
+
+  it('undo with a move interrupt: calls it once, returns false and keeps the history', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+
+    expect(service.undo()).toBe(false)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(service.getSnapshot().canUndo).toBe(true)
+    expect(pixelAt(service, 1, 1)).toBe(0xff0000ff)
+    expect(service.undo()).toBe(true)
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('redo with a move interrupt: calls it once, returns false and keeps the history', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    service.undo()
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+
+    expect(service.redo()).toBe(false)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(service.getSnapshot().canRedo).toBe(true)
+    expect(pixelAt(service, 1, 1)).toBe(0)
+    expect(service.redo()).toBe(true)
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('undo after the move interrupt is set back to null: undoes as normal', () => {
+    const service = makeService()
+    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 1, y: 1 }] }], 'user')
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+    service.setMoveInterrupt(null)
+
+    expect(service.undo()).toBe(true)
+    expect(cancel).not.toHaveBeenCalled()
+    expect(pixelAt(service, 1, 1)).toBe(0)
+  })
+
+  it('newDocument with a move interrupt: calls it once and still replaces the document', () => {
+    const service = makeService()
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+
+    expect(service.newDocument(4, 3).ok).toBe(true)
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(service.getSnapshot().document).toMatchObject({ width: 4, height: 3 })
+    service.newDocument(5, 5)
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('openDocument with a move interrupt: calls it once and still replaces the document', () => {
+    const service = makeService()
+    const next = createEditorService(makeDeps(), { width: 3, height: 2 }).getSnapshot().document
+    const cancel = vi.fn()
+    service.setMoveInterrupt(cancel)
+
+    service.openDocument(next)
+
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(service.getSnapshot().document).toBe(next)
   })
 })

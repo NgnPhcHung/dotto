@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { LIMITS } from './limits.ts'
 import { ApplyOpsArgsSchema, OpSchema, RegionArgsSchema } from './op.schema.ts'
 
 const fill = { op: 'fill', layer: 'a', color: '#ff0000', at: { x: 0, y: 0 } }
@@ -30,6 +31,30 @@ describe('OpSchema', () => {
     const r = OpSchema.safeParse({ ...fill, extra: 1 })
     expect(r.success).toBe(false)
     expect(r.error?.issues[0]?.path).toEqual([])
+  })
+  it('accepts a move with an offset at either end of the range', () => {
+    const move = { op: 'move', layer: 'a', from: { x: 0, y: 0 }, to: { x: 3, y: 2 } }
+    const max = LIMITS.maxSide - 1
+    expect(OpSchema.safeParse({ ...move, by: { x: -1, y: 5 } }).success).toBe(true)
+    expect(OpSchema.safeParse({ ...move, by: { x: max, y: -max } }).success).toBe(true)
+  })
+  it('rejects a move whose offset is out of range or not an integer', () => {
+    const move = { op: 'move', layer: 'a', from: { x: 0, y: 0 }, to: { x: 1, y: 1 } }
+    for (const by of [
+      { x: LIMITS.maxSide, y: 0 },
+      { x: 0, y: -LIMITS.maxSide },
+      { x: 0.5, y: 0 },
+    ]) {
+      const r = OpSchema.safeParse({ ...move, by })
+      expect(r.success).toBe(false)
+      expect(r.error?.issues[0]?.path[0]).toBe('by')
+    }
+  })
+  it('rejects a move whose corner is off the canvas', () => {
+    const move = { op: 'move', layer: 'a', to: { x: 1, y: 1 }, by: { x: 1, y: 0 } }
+    const r = OpSchema.safeParse({ ...move, from: { x: -1, y: 0 } })
+    expect(r.success).toBe(false)
+    expect(r.error?.issues[0]?.path).toEqual(['from', 'x'])
   })
 })
 

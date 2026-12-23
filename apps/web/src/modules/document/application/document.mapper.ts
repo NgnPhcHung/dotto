@@ -6,6 +6,7 @@ import {
   LIMITS,
   VERSION,
 } from '@dotto/contract'
+import { toBase64 } from '../../../shared/base64.ts'
 import { err, ok, type Result } from '../../../shared/result.ts'
 import {
   clonePixelTiles,
@@ -19,16 +20,7 @@ import {
   toHex,
 } from '../../editor/editor.public.ts'
 
-const CHUNK = 0x8000
 const BAND_ROWS = 64
-
-const toBase64 = (bytes: Uint8Array): string => {
-  let s = ''
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    s += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
-  }
-  return btoa(s)
-}
 
 const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => {
   const bin = atob(text)

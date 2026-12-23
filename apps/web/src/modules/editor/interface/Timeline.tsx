@@ -90,6 +90,7 @@ export function Timeline(): JSX.Element {
   useEffect(() => {
     if (!playing) return
     const id = setInterval(() => {
+      if (document.hidden) return
       const s = service.getSnapshot()
       service.setActiveFrame((s.activeFrame + 1) % frameCount(s.document))
     }, 1000 / fps)

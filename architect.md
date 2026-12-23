@@ -70,7 +70,7 @@ Dependencies point inward. Not every module has all four folders.
 | `apps/web/src/App.tsx` | Page layout: toolbar, canvas, palette and layers panels, status bar. |
 | `apps/web/src/env.ts` | Reads `VITE_MCP_URL` (local helper URL, `ws://127.0.0.1` or `ws://localhost` only). |
 | `apps/web/src/modules/` | The four business modules (section 4). |
-| `apps/web/src/shared/` | `result.ts` (Result type), `download.ts` (file download), `app-menu.ts` (focus helper that falls back to the phone menu button), `keyboard.ts` (`isTypingTarget` and `isModalOpen` checks for shortcuts), `color-picker/` (HSV color picker), `copy/` (`useCopy` hook for copy to clipboard), `dialog/` (shared native modal dialog), `tabs/` (arrow-key tab navigation and styles), `tooltip/` (tooltip with placement logic). |
+| `apps/web/src/shared/` | `result.ts` (Result type), `download.ts` (file download), `app-menu.ts` (focus helper that falls back to the phone menu button), `keyboard.ts` (`isTypingTarget` and `isModalOpen` checks for shortcuts), `start-animation.ts` (holds the app back until the start screen lid has moved once, or until a press), `color-picker/` (HSV color picker), `copy/` (`useCopy` hook for copy to clipboard), `dialog/` (shared native modal dialog), `tabs/` (arrow-key tab navigation and styles), `toilet/` (toilet icon with a moving lid for loading and waiting states), `tooltip/` (tooltip with placement logic). |
 | `packages/contract/` | zod schemas, `LIMITS`, tool names, bridge messages. |
 | `packages/mcp-server/` | Local helper: stdio MCP server plus WebSocket bridge. |
 | `api/_lib/` | Hosted relay code: handlers, Redis helpers, relay bridge, token check. |
@@ -137,6 +137,8 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 **Rendering.** `compositeLayers` (`domain/composite.ts`) merges visible layers bottom to top with source-over alpha, for a given rectangle or the whole document. `canvas-renderer.adapter.ts` draws it with `imageSmoothingEnabled = false` and handles `devicePixelRatio`. `camera.ts` holds `{ zoom, panX, panY }`. Zoom is clamped to `MIN_ZOOM = 1` and `MAX_ZOOM = 64`. It offers `fitCamera`, `zoomAt` (zoom around the cursor), `panBy` and `screenToDoc`.
 
+**Drawn by hand (Realtime).** In Realtime the MCP handlers run a tool inside `EditorService.animate`. The document changes at once, and the service also records `HandStep`s (`domain/hand.ts`): the pixels of each op in the order a hand would paint them, the color the canvas shows there right after the op, and the time the hand needs. They go to the canvas in `EditorState.reveal`. The renderer plays them from a queue with a pencil at the tip, speeds up when more than 30 s is left, and ends with a full redraw of the document. A user change on the canvas is never covered by older steps. A full redraw (a user undo, a switch to Blast with `redraw`) ends the playback at once.
+
 **Persistence.**
 
 - Autosave: `indexeddb-store.adapter.ts` writes the document as JSON text under key `autosave` in the `documents` store of database `dotto`. `AUTOSAVE_MS = 1000` in `editor.service.ts`. Writes run one after another in a chain.
@@ -149,11 +151,13 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 **Three tools** (`packages/contract/src/bridge.schema.ts`): `get_document_info`, `get_region`, `apply_ops`.
 
-- `get_document_info`: width, height, `modifiedAt`, palette, and layers (id, name, visible).
+- `get_document_info`: width, height, `modifiedAt`, palette, layers (id, name, visible) and `drawMode` (`blast` or `realtime`).
 - `get_region`: reads a rectangle (`layer, x, y, w, h`, with `w` and `h` at most 64). Result is `{ rows }` of `#rrggbbaa` strings.
 - `apply_ops`: a batch of ops. Result is `{ applied: n }` or a list of errors with a `path` and `message`.
 
 **How a call is handled in the tab.** `handleBridgeRequest` (`modules/mcp/application/mcp-handlers.ts`) parses the raw message with `BridgeRequestSchema`, then runs the tool on `EditorService` (`getDocumentInfo`, `getRegion`, or `applyOps(ops, 'ai')`). It never throws. Every failure becomes `{ id, ok: false, errors }`. It keeps at most 50 errors (`MAX_ERRORS`) so a reply stays under the 2 MiB cap. An unexpected exception gives the generic message "The editor could not run this tool."
+
+**Drawing method.** `DRAW_METHOD` in `packages/mcp-server/src/tools.ts` tells the AI how to draw in each mode. It goes out as the server `instructions` and in the `draw` prompt; the `apply_ops` description repeats the main rule for clients that ignore instructions.
 
 Both transports use the same server code, `createMcpServer` in `packages/mcp-server/src/tools.ts`. It validates tool arguments with the contract schemas, then calls `bridge.call(tool, args)`. Tool errors are returned as `isError` results.
 
@@ -184,10 +188,11 @@ Timeouts and TTLs (`relay-bridge.ts`, `handlers.ts`):
 | Value | Seconds | Where |
 |---|---|---|
 | Wait for the tab's reply | 20 | `REPLY_WAIT_SECONDS` |
+| Wait for the reply of a tool that asks the user | 55 | `CONFIRM_REPLY_WAIT_SECONDS` |
 | Request queue expiry | 60 | `QUEUE_TTL_SECONDS` |
 | Reply slot expiry | 60 | `REPLY_TTL_SECONDS` |
 | Poll wait | 25 | `POLL_WAIT_SECONDS` |
-| Function max duration | 60 | `vercel.json` |
+| Function max duration | 90 | `vercel.json` |
 | Redis connect timeout | 5 (5,000 ms) | `redis.ts` |
 
 Token: 32 lowercase hex characters (128 random bits), made in the tab with `crypto.getRandomValues` and kept in `localStorage` under `dotto.relay-token` (`relay-bridge.adapter.ts`). The server checks the format with `isRelayToken` (`api/_lib/relay-token.ts`) and answers 404 for any other value. The server does not store the token; it is only part of the Redis keys.
@@ -278,7 +283,7 @@ Other caps in code: reply and WebSocket payload 2 MiB; one cel (v1 layer `data`)
 - Vercel (`vercel.json`):
   - Build: `pnpm --filter web build && pnpm build:api`. Output: `apps/web/dist`.
   - Rewrite: every path except `api/` and `.well-known/` goes to `/index.html` (single-page app).
-  - Functions: `api/**/*.js` get `maxDuration` 60.
+  - Functions: `api/**/*.js` get `maxDuration` 90.
   - `pnpm build:api` bundles `api/_lib/handlers.ts` with esbuild into `api/_lib/dist/handlers.js` (ESM, node24; `ioredis` and `@modelcontextprotocol/sdk` stay external). The function files `api/mcp/[token].js`, `api/relay/poll.js` and `api/relay/reply.js` re-export from that bundle. The comment in `api/mcp/[token].js` gives the reason: Vercel's own TypeScript compile cannot load the workspace `.ts` packages.
   - Redis env var names: `REDIS_URL`, or `KV_URL`, or `DRAW_PIXEL_REDIS_URL` (checked in this order). The URL must start with `redis://` or `rediss://`.
 
@@ -287,7 +292,7 @@ Other caps in code: reply and WebSocket payload 2 MiB; one cel (v1 layer `data`)
 | Decision | Why | Cost or trade-off |
 |---|---|---|
 | Relay over Redis, not a WebSocket on Vercel | Functions are short-lived, so a function cannot hold a socket to a tab (this is an inference from the design; the code comments say only that each call opens its own connection). The queue lets two separate requests meet. | Adds Redis. Each call uses several Redis commands and one connection per call (the code notes that Upstash bills every command). |
-| Long poll for the tab link | The tab only makes outbound requests; one poll waits up to 25 s on `BLPOP`. | Constant polling while connected. Function max duration is set to 60 s. |
+| Long poll for the tab link | The tab only makes outbound requests; one poll waits up to 25 s on `BLPOP`. | Constant polling while connected. Function max duration is set to 90 s. |
 | Token in the URL, no OAuth | The user adds one connector link once. Token is stored in `localStorage` so the link stays the same. (README steps cover the user side.) | The link is a bearer secret. Anyone with it can draw in the tab. |
 | Stateless MCP | A new server and transport per request, no session (`sessionIdGenerator: undefined`). Fits serverless functions. | No server-to-client stream. GET and DELETE return 405. |
 | Client-only storage | The tab owns the document; IndexedDB autosave plus a JSON file. Matches the non-goals (no accounts, no cloud save). | Data lives in one browser. Nothing is shared or synced. |

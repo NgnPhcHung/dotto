@@ -489,6 +489,45 @@ describe('room code: guest', () => {
     expect(screen.getByText('Connecting to the host…')).toBeTruthy()
     expect(screen.queryByDisplayValue('REPLY-CODE')).toBeNull()
   })
+
+  const expectConnectingOnly = (room: { cancel: () => void }): void => {
+    expect(screen.getByText('Connecting to the host…')).toBeTruthy()
+    expect(screen.queryByLabelText(/Reply code/)).toBeNull()
+    expect(screen.queryByText(/paste your reply code/)).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(room.cancel).toHaveBeenCalledTimes(1)
+  }
+
+  it('answering while still joining: one connecting view, no reply code', () => {
+    const { set, room, setRoom } = setup(IDLE)
+    setRoom({ phase: 'joining', code: 'K7Q4PX' })
+    open()
+    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+
+    expectConnectingOnly(room)
+  })
+
+  it('joining to connecting keeps the same status line', () => {
+    const { set, room, setRoom } = setup(IDLE)
+    setRoom({ phase: 'joining', code: 'K7Q4PX' })
+    open()
+    const status = screen.getByText(/Joining room K7Q-4PX/)
+    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+    setRoom({ phase: 'connecting' })
+
+    expect(screen.getByText('Connecting to the host…')).toBe(status)
+    expectConnectingOnly(room)
+  })
+
+  it('joining by hand still shows the reply code', () => {
+    const { set } = setup(IDLE)
+    open()
+    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+
+    expect(screen.getByLabelText(/Reply code/)).toBeTruthy()
+    expect(screen.getByText(/paste your reply code/)).toBeTruthy()
+  })
 })
 
 describe('paste form', () => {
@@ -585,6 +624,71 @@ describe('paste form', () => {
     fireEvent.click(busy)
     expect(session.acceptAnswer).toHaveBeenCalledTimes(1)
     await act(async () => finish(ok(undefined)))
+  })
+})
+
+describe('waiting toilet', () => {
+  const toiletBy = (text: string): boolean =>
+    screen.getByText(text).querySelector('.toilet') !== null
+  const MAKING = 'Making your reply code…'
+  const WAITING = 'Waiting for the host to paste your reply code…'
+
+  const submitCode = (): void => {
+    fireEvent.change(screen.getByLabelText(/Room code from the host/), {
+      target: { value: 'K7Q4PX' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+  }
+
+  it('moves from making the reply code to waiting for the host', () => {
+    const { set } = setup(IDLE)
+    open()
+    set({ phase: 'waiting', answerCode: null })
+    const header = screen.getByRole('button', { name: 'Joining…' })
+    expect(header.querySelector('.toilet')).not.toBeNull()
+    expect(toiletBy(MAKING)).toBe(true)
+    expect(toiletBy(WAITING)).toBe(false)
+
+    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+    expect(screen.queryByText(MAKING)).toBeNull()
+    expect(toiletBy(WAITING)).toBe(true)
+  })
+
+  it('after Cancel the form says Join at once, while the old request is still pending', () => {
+    const { room, setRoom } = setup(IDLE)
+    room.join.mockImplementationOnce(() => new Promise(() => {}))
+    open()
+    submitCode()
+    setRoom({ phase: 'joining', code: 'K7Q4PX' })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    setRoom({ phase: 'off' })
+
+    const join = screen.getByRole('button', { name: 'Join' })
+    expect(join.getAttribute('aria-busy')).toBe('false')
+    expect(document.querySelector('.toilet')).toBeNull()
+  })
+
+  it('a late result from an older join does not show on the newer one', async () => {
+    const { room, setRoom } = setup(IDLE)
+    let finishFirst: (value: Awaited<ReturnType<typeof room.join>>) => void = () => {}
+    room.join.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishFirst = resolve
+        }),
+    )
+    room.join.mockImplementationOnce(() => new Promise(() => {}))
+    open()
+    submitCode()
+    setRoom({ phase: 'joining', code: 'K7Q4PX' })
+    setRoom({ phase: 'off' })
+    submitCode()
+    await act(async () => finishFirst(err('Joining was cancelled')))
+
+    expect(screen.queryByText('Joining was cancelled')).toBeNull()
+    const pending = screen.getByRole('button', { name: 'Joining…' })
+    expect(pending.getAttribute('aria-busy')).toBe('true')
+    expect(pending.querySelector('.toilet')).not.toBeNull()
   })
 })
 

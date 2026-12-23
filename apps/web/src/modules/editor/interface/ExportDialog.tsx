@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { parseRgbHex, toRgbHex } from '../../../shared/color-picker/hsv.ts'
 import { Dialog } from '../../../shared/dialog/Dialog.tsx'
+import { Toilet } from '../../../shared/toilet/Toilet.tsx'
 import {
   DEFAULT_EXPORT_BACKGROUND,
   type ExportBackground,
@@ -293,6 +294,7 @@ export function ExportDialog({
             aria-describedby={scale === null ? scaleNoteId : undefined}
             onClick={() => void onExport()}
           >
+            {busy && <Toilet />}
             {busy ? 'Exporting...' : 'Export'}
           </button>
         </>

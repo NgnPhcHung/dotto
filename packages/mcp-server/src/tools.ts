@@ -1,14 +1,29 @@
 import {
+  AddLayerArgsSchema,
   ApplyOpsArgsSchema,
+  ColorArgsSchema,
   EmptyArgsSchema,
+  ExportPngArgsSchema,
+  ExportPngResultSchema,
+  JoinSessionArgsSchema,
+  LayerArgsSchema,
   MoveFrameArgsSchema,
+  MoveFrameToArgsSchema,
+  MoveLayerArgsSchema,
   NewDocumentArgsSchema,
   type OpError,
+  OpenDocumentArgsSchema,
+  PanViewArgsSchema,
   RegionArgsSchema,
+  RenameLayerArgsSchema,
   SetActiveFrameArgsSchema,
+  SetBrushSizeArgsSchema,
   SetFpsArgsSchema,
+  SetLayerVisibleArgsSchema,
   SetOnionSkinArgsSchema,
   SetPlayingArgsSchema,
+  SetToolArgsSchema,
+  SetZoomArgsSchema,
   TOOL_NAMES,
   type ToolName,
   toolDefinitions,
@@ -28,7 +43,7 @@ import type { Bridge } from './bridge.ts'
 
 type ToolBridge = Pick<Bridge, 'call'>
 
-// Frame actions take no input: {} or nothing is accepted, any key is an error, nothing is relayed.
+// Actions without input take none: {} or nothing is accepted, any key is an error, nothing is relayed.
 const NO_ARGS = EmptyArgsSchema.optional().transform(() => undefined)
 
 // get_document_info takes no input: whatever the client sends is dropped, not relayed.
@@ -45,6 +60,32 @@ const ARGS_SCHEMA_BY_TOOL = {
   set_fps: SetFpsArgsSchema,
   set_onion_skin: SetOnionSkinArgsSchema,
   set_playing: SetPlayingArgsSchema,
+  // A client may send no arguments at all when it leaves out the optional name.
+  add_layer: AddLayerArgsSchema.optional(),
+  delete_layer: LayerArgsSchema,
+  rename_layer: RenameLayerArgsSchema,
+  move_layer: MoveLayerArgsSchema,
+  set_layer_visible: SetLayerVisibleArgsSchema,
+  set_active_layer: LayerArgsSchema,
+  undo: NO_ARGS,
+  redo: NO_ARGS,
+  add_palette_color: ColorArgsSchema,
+  remove_palette_color: ColorArgsSchema,
+  clear_palette: NO_ARGS,
+  set_tool: SetToolArgsSchema,
+  set_color: ColorArgsSchema,
+  set_brush_size: SetBrushSizeArgsSchema,
+  move_frame_to: MoveFrameToArgsSchema,
+  set_zoom: SetZoomArgsSchema,
+  pan_view: PanViewArgsSchema,
+  reset_view: NO_ARGS,
+  // Every export_png arg is optional, so a client may send none.
+  export_png: ExportPngArgsSchema.optional(),
+  save_document: NO_ARGS,
+  open_document: OpenDocumentArgsSchema,
+  start_session: NO_ARGS,
+  join_session: JoinSessionArgsSchema,
+  end_session: NO_ARGS,
 } as const satisfies Record<ToolName, z.ZodType>
 
 const isToolName = (name: string): name is ToolName => TOOL_NAMES.some((tool) => tool === name)
@@ -64,6 +105,22 @@ const textResult = (value: unknown, isError: boolean): CallToolResult => {
   return isError ? { isError: true, content } : { content }
 }
 
+// The AI sees the PNG itself; the other fields stay JSON text. A malformed reply falls back to text.
+const exportResult = (value: unknown): CallToolResult => {
+  const parsed = ExportPngResultSchema.safeParse(value)
+
+  if (!parsed.success) return textResult(value, false)
+
+  const { image, ...rest } = parsed.data
+
+  return {
+    content: [
+      { type: 'image', data: image, mimeType: rest.mimeType },
+      { type: 'text', text: JSON.stringify(rest) },
+    ],
+  }
+}
+
 export async function handleCallTool(
   bridge: ToolBridge,
   name: string,
@@ -79,18 +136,42 @@ export async function handleCallTool(
 
   const response = await bridge.call(name, parsed.data)
 
-  return response.ok ? textResult(response.result, false) : textResult(response.errors, true)
+  if (!response.ok) return textResult(response.errors, true)
+
+  return name === 'export_png' ? exportResult(response.result) : textResult(response.result, false)
 }
 
 const DRAW_PROMPT = { name: 'draw', description: 'Draw something in Dotto' }
 
-const DRAW_PROMPT_TEXT =
-  'For this drawing request, use only the dotto tools. Call get_document_info first. If I have not said what to draw yet, ask me.'
+/** How to draw in each mode. Sent to every client; some cut `instructions` at 2,048 characters. */
+export const DRAW_METHOD = `Before you draw, call get_document_info and read drawMode.
+- blast: draw the finished picture in as few calls as you can.
+- realtime: the user watches the picture being drawn by hand. Work like a human pixel artist, in stages, big to small, one or more apply_ops calls per stage. Never send the whole picture at once.
+
+REALTIME
+Plan first: subject, pose, light direction (default top-left), 8 to 16 colors with 2 or 3 tones per material. Shift shadows toward blue and lights toward yellow.
+1. Sketch: a few light lines for the main shapes, on a new layer. If sessionLocked is true, skip the sketch and draw on a layer that exists.
+2. Silhouette: one solid color, on another new layer above the sketch. The shape alone must be recognizable.
+3. Outline: 1 pixel wide, with even steps (3-2-1, not 3-1-4). Then delete the sketch layer, like erasing it.
+4. Flat colors: one color per area, large areas first.
+5. Shading: only on the side away from the light.
+6. Details last: face, texture, a few highlights.
+
+Draw like a hand:
+- One op is one stroke. Use line for straight strokes, rect and fill for areas, and pixels for curves, with the points in order along the stroke, not row by row.
+- Go top to bottom and left to right. Finish one part, then go to the nearest one.
+- Draw a main shape before the parts attached to it.
+
+After stages 2, 4 and 6, call export_png with a scale of 8 or more, look, and fix what is wrong. Avoid jagged lines, shading all around the edge and too many similar colors.`
+
+const DRAW_PROMPT_TEXT = `For this drawing request, use only the dotto tools. If I have not said what to draw yet, ask me.
+
+${DRAW_METHOD}`
 
 export function createMcpServer(bridge: ToolBridge): Server {
   const server = new Server(
     { name: 'dotto', version: '0.1.0' },
-    { capabilities: { tools: {}, prompts: {} } },
+    { capabilities: { tools: {}, prompts: {} }, instructions: DRAW_METHOD },
   )
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolDefinitions() }))

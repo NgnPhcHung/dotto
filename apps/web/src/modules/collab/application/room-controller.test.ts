@@ -129,7 +129,7 @@ const fakeSignaling = () => {
   }
 }
 
-const setup = () => {
+const setup = (sleep = async (_ms: number): Promise<void> => {}) => {
   const { session, setPhase } = fakeSession()
   const mailbox = fakeSignaling()
   let clock = 0
@@ -137,7 +137,7 @@ const setup = () => {
     session,
     signaling: mailbox.signaling,
     now: () => clock,
-    sleep: async () => {},
+    sleep,
   })
 
   return {
@@ -362,6 +362,28 @@ describe('room controller: guest', () => {
     expect((await joining).ok).toBe(false)
     expect(t.room.getSnapshot()).toEqual({ phase: 'off' })
     expect(t.session.join).not.toHaveBeenCalled()
+  })
+
+  it('a cancelled join that runs out of time leaves the newer join waiting', async () => {
+    let wake = (): void => {}
+    const t = setup(
+      () =>
+        new Promise((resolve) => {
+          wake = resolve
+        }),
+    )
+    t.signaling.pollGuest.mockResolvedValueOnce({ ok: false, error: 'offline' })
+    const first = t.room.join('K7Q4PX')
+    await flush()
+    t.room.cancel()
+    void t.room.join('K7Q4PX')
+    await flush()
+
+    t.advance(90_000)
+    wake()
+
+    expect((await first).ok).toBe(false)
+    expect(t.room.getSnapshot()).toEqual({ phase: 'joining', code: 'K7Q4PX' })
   })
 
   it('a host cannot join another room', async () => {

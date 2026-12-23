@@ -48,6 +48,11 @@ export const PickerIcon = (): JSX.Element => (
     <path d="M14 5l5 5M4 20l1-4 9-9 3 3-9 9zM15 4l5 5" />
   </Icon>
 )
+export const SelectIcon = (): JSX.Element => (
+  <Icon>
+    <rect x="4" y="4" width="16" height="16" strokeDasharray="3 3" />
+  </Icon>
+)
 export const UndoIcon = (): JSX.Element => (
   <Icon>
     <path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" />

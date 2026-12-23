@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
 import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
 import { exportDocumentFile } from '../../document/document.public.ts'
-import { createEditorService } from '../application/editor.service.ts'
+import { exportPngFile } from '../../export/export.public.ts'
+import { createEditorService, type EditorService } from '../application/editor.service.ts'
 import { EditorProvider } from './EditorContext.tsx'
 import { Toolbar } from './Toolbar.tsx'
 import { ToolRail } from './ToolRail.tsx'
@@ -42,6 +43,16 @@ const setup = (width = 32, height = 32) => {
   return service
 }
 
+/** Stands in for the canvas: placing its floating move commits a new document. */
+const floatToPlace = (service: EditorService): void => {
+  service.setMovePlace(() =>
+    service.applyOps(
+      [{ op: 'pixels', layer: 'layer1', color: '#ff0000ff', points: [{ x: 1, y: 1 }] }],
+      'user',
+    ),
+  )
+}
+
 let restoreDialog: () => void
 
 beforeEach(() => {
@@ -76,6 +87,13 @@ describe('Toolbar', () => {
     expect(screen.getByRole('button', { name: /rectangle/i }).getAttribute('aria-pressed')).toBe(
       'true',
     )
+  })
+
+  it('sets the select tool on M', () => {
+    const service = setup()
+    fireEvent.keyDown(window, { key: 'm' })
+    expect(service.getSnapshot().activeTool).toBe('select')
+    expect(screen.getByRole('button', { name: 'Select' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('ignores shortcuts pressed inside an open modal', () => {
@@ -235,6 +253,16 @@ describe('Toolbar', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 
+  it('places a floating move before Save reads the document', async () => {
+    const service = setup()
+    floatToPlace(service)
+    const before = service.getSnapshot().document
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(exportDocumentFile).toHaveBeenCalled())
+    expect(exportDocumentFile).toHaveBeenLastCalledWith(service.getSnapshot().document)
+    expect(service.getSnapshot().document).not.toBe(before)
+  })
+
   it('steps frames with . and , and wraps both ways', () => {
     const service = setup()
     act(() => {
@@ -279,6 +307,19 @@ describe('Toolbar', () => {
     expect(screen.queryByLabelText('Scale')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Export' }))
     expect(screen.getByRole('dialog', { name: 'Export PNG' })).toBeTruthy()
+  })
+
+  it('places a floating move before the Export dialog reads the document', async () => {
+    const service = setup()
+    floatToPlace(service)
+    const before = service.getSnapshot().document
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    const dialog = screen.getByRole('dialog', { name: 'Export PNG' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }))
+    await waitFor(() => expect(exportPngFile).toHaveBeenCalled())
+    const [exported] = vi.mocked(exportPngFile).mock.lastCall ?? []
+    expect(exported).toBe(service.getSnapshot().document)
+    expect(exported).not.toBe(before)
   })
 
   it('returns focus to Export after Cancel', () => {
