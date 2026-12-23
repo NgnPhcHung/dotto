@@ -721,7 +721,7 @@ describe('collab session: guest', () => {
 
     expect(answer).toEqual({ ok: true, value: 'answer-2' })
     expect(first.guest.getStatus()).toBe('closed')
-    expect(guest.session.getSnapshot()).toEqual({ phase: 'waiting', answerCode: 'answer-2' })
+    expect(guest.session.getSnapshot()).toEqual({ phase: 'waiting' })
   })
 
   it('end while waiting: closes the link', async () => {

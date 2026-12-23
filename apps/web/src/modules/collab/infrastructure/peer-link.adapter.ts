@@ -309,7 +309,7 @@ const createLink = (connection: LinkPeerConnection, channel: LinkChannel): LinkC
 
   return {
     link,
-    // Host only: armed once the answer is pasted. The guest has no timer, it waits for the host's paste.
+    // Host only: armed once the answer arrives. The guest has no timer, it waits for the host.
     startConnectTimer() {
       if (status !== 'connecting') return
       connectTimer = setTimeout(() => end('failed'), CONNECT_TIMEOUT_MS)
@@ -320,7 +320,7 @@ const createLink = (connection: LinkPeerConnection, channel: LinkChannel): LinkC
 
 // -- Code exchange --
 
-// Non-trickle: the code carries every candidate gathered, so one paste each way is enough.
+// Non-trickle: the code carries every candidate gathered, so one message each way is enough.
 const waitForIceGathering = (connection: LinkPeerConnection): Promise<void> =>
   new Promise((resolve) => {
     if (connection.iceGatheringState === 'complete') {

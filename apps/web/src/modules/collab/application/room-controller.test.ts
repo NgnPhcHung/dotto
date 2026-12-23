@@ -471,6 +471,7 @@ describe('room controller: guest', () => {
     const t = setup()
 
     expect(await t.room.join('hello')).toEqual(err(INVALID_ROOM_CODE_MESSAGE))
+    expect(await t.room.join(`pd1.${'A'.repeat(4000)}`)).toEqual(err(INVALID_ROOM_CODE_MESSAGE))
     expect(t.signaling.knock).not.toHaveBeenCalled()
   })
 

@@ -15,15 +15,15 @@ export type CollabCursor = { readonly slot: number; readonly x: number; readonly
 
 export type CollabState =
   | { readonly phase: 'idle'; readonly message: string | null }
-  /** Guest: answerCode is null until the reply code is ready. */
-  | { readonly phase: 'waiting'; readonly answerCode: string | null }
+  /** Guest: joining, until the host's drawing is loaded. */
+  | { readonly phase: 'waiting' }
   | {
       readonly phase: 'hosting' | 'joined'
       /** Own slot; a guest knows it once the host's roster arrives. */
       readonly you: number | null
       /** Everyone with an open link, self included. */
       readonly peers: readonly CollabPeer[]
-      /** Host: guests whose reply code was accepted but whose link is not open yet; guest: always []. */
+      /** Host: guests whose answer was accepted but whose link is not open yet; guest: always []. */
       readonly connecting: readonly CollabPeer[]
       /** Other people's cursors. */
       readonly cursors: readonly CollabCursor[]
@@ -35,11 +35,11 @@ export type CollabSession = {
   getSnapshot(): CollabState
   /** Host: starts a session and locks the editor. */
   start(): Result<void>
-  /** Host: a new invite code. An invite with no reply pasted yet is closed first. */
+  /** Host: a new invite code. An invite with no answer yet is closed first. */
   invite(): Promise<Result<string>>
-  /** Host: the reply code for the open invite. */
+  /** Host: the guest's answer to the open invite. */
   acceptAnswer(code: string): Promise<Result<void>>
-  /** Guest: returns the reply code for the host. Leaves any earlier guest session first. */
+  /** Guest: returns the answer code for the host. Leaves any earlier guest session first. */
   join(code: string): Promise<Result<string>>
   /** Guest: stops waiting for the host. */
   cancel(): void
@@ -110,7 +110,6 @@ type HostSession = Shared & { role: 'host'; guests: Map<number, Guest>; isInviti
 type GuestSession = Shared & {
   role: 'guest'
   link: PeerLink
-  answerCode: string
   stage: 'waiting' | 'loading' | 'joined'
   hasOpened: boolean
   /** Messages that arrive before the snapshot is loaded. */
@@ -241,9 +240,8 @@ export const createCollabSession = (deps: CollabDeps): CollabSession => {
 
   const buildState = (): CollabState => {
     if (!session) return { phase: 'idle', message: notice }
-    if (session.role === 'joining') return { phase: 'waiting', answerCode: null }
-    if (session.role === 'guest' && session.stage !== 'joined') {
-      return { phase: 'waiting', answerCode: session.answerCode }
+    if (session.role === 'joining' || (session.role === 'guest' && session.stage !== 'joined')) {
+      return { phase: 'waiting' }
     }
 
     const cursors = [...session.cursors].map(([slot, { x, y }]) => ({ slot, x, y }))
@@ -648,12 +646,11 @@ export const createCollabSession = (deps: CollabDeps): CollabSession => {
     else closeSession(guest.hasOpened ? LINK_ENDED_MESSAGE : DIRECT_LINK_FAILED_MESSAGE)
   }
 
-  const createGuestSession = ({ link, answerCode }: GuestAnswer): GuestSession => {
+  const createGuestSession = ({ link }: GuestAnswer): GuestSession => {
     const guest: GuestSession = {
       ...createShared(),
       role: 'guest',
       link,
-      answerCode,
       stage: 'waiting',
       hasOpened: false,
       inbox: [],

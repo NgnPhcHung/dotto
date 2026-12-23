@@ -27,7 +27,7 @@ export type HostOffer = {
 
 export type GuestAnswer = { link: PeerLink; answerCode: string }
 
-// The host calls createOffer once per guest; the guest calls acceptOffer with the pasted code.
+// The host calls createOffer once per guest; the guest calls acceptOffer with the host's code.
 export type PeerConnector = {
   createOffer(): Promise<Result<HostOffer>>
   acceptOffer(offerCode: string): Promise<Result<GuestAnswer>>

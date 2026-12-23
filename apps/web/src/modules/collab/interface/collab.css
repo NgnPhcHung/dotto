@@ -49,14 +49,13 @@
   margin-bottom: calc(var(--space-2) * -1);
 }
 
-/* Keeps "Joining…" and its toilet inside the 96px below. Two classes beat `.btn`, loaded later. */
+/* Keeps "Joining…" or "Opening…" and its toilet inside the 96px below. Two classes beat `.btn`, loaded later. */
 .btn.collab-session-button:has(.toilet) {
   gap: var(--space-1);
   padding-inline: var(--space-2);
 }
 
-.collab-lock,
-.collab-hint {
+.collab-lock {
   color: var(--color-text-muted);
 }
 
@@ -75,12 +74,6 @@
   width: 100%;
 }
 
-.collab-field textarea {
-  overflow-wrap: anywhere;
-  resize: vertical;
-}
-
-.collab-field textarea,
 .collab-field input {
   width: 100%;
   box-sizing: border-box;

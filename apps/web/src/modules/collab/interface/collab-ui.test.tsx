@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { Profiler, StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
@@ -11,7 +11,12 @@ import {
   DIRECT_LINK_FAILED_MESSAGE,
   HOST_LEFT_MESSAGE,
 } from '../application/collab-session.ts'
-import type { RoomController, RoomState } from '../application/room-controller.ts'
+import {
+  INVALID_ROOM_CODE_MESSAGE,
+  type RoomController,
+  type RoomState,
+  SHARING_UNAVAILABLE_MESSAGE,
+} from '../application/room-controller.ts'
 import { CollabProvider } from './CollabContext.tsx'
 import { SessionButton } from './SessionButton.tsx'
 import { useCursorMarkers } from './use-cursor-markers.ts'
@@ -96,7 +101,9 @@ const setup = (initial: CollabState) => {
 }
 
 const open = (): void => {
-  fireEvent.click(screen.getByRole('button', { name: /Share|Sharing|Joined|Joining|Connecting/ }))
+  fireEvent.click(
+    screen.getByRole('button', { name: /Share|Sharing|Joined|Joining|Connecting|Opening/ }),
+  )
 }
 
 let restore: () => void
@@ -181,28 +188,13 @@ describe('SessionButton', () => {
 })
 
 describe('host flow', () => {
-  it('start, invite, copy, accept the reply, end', async () => {
-    const writeText = vi.fn(() => Promise.resolve())
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  it('start, then end', () => {
     const { session, set } = setup(IDLE)
     open()
 
     fireEvent.click(screen.getByRole('button', { name: 'Start sharing' }))
     expect(session.start).toHaveBeenCalledTimes(1)
     set(hosting())
-
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    const invite = await screen.findByLabelText(/Invite code/)
-    expect(invite instanceof HTMLTextAreaElement && invite.readOnly).toBe(true)
-    expect(invite instanceof HTMLTextAreaElement && invite.value).toBe('INVITE-CODE')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
-    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
-    expect(writeText).toHaveBeenCalledWith('INVITE-CODE')
-
-    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: ' REPLY ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    await vi.waitFor(() => expect(session.acceptAnswer).toHaveBeenCalledWith('REPLY'))
 
     fireEvent.click(screen.getByRole('button', { name: 'End session' }))
     expect(session.end).not.toHaveBeenCalled()
@@ -218,24 +210,12 @@ describe('host flow', () => {
     expect(list.textContent).toContain('Bob')
   })
 
-  it('a failed copy selects the code for a hand copy', async () => {
-    const writeText = vi.fn(() => Promise.reject(new Error('denied')))
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    setup(hosting())
-    open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
-    expect(await screen.findByText(/Copy failed/)).toBeTruthy()
-  })
-
   it('keeps the copy status mounted and empty until a copy fails', async () => {
     const writeText = vi.fn(() => Promise.reject(new Error('denied')))
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
-    setup(hosting())
+    const { setRoom } = setup(hosting())
+    setRoom({ phase: 'hosting', code: 'K7Q4PX', message: null })
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
     const status = document.querySelector('.collab-copy-status')
     expect(status?.textContent).toBe('')
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
@@ -244,88 +224,105 @@ describe('host flow', () => {
   })
 })
 
-describe('invite across close', () => {
-  it('keeps the invite code and the reply field after close and reopen', async () => {
-    setup(hosting())
-    open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
-    cancelDialog()
-    expect(screen.queryByRole('dialog')).toBeNull()
-    open()
-    const invite = screen.getByLabelText(/Invite code/)
-    expect(invite instanceof HTMLTextAreaElement && invite.value).toBe('INVITE-CODE')
-    expect(screen.getByLabelText(/Reply code/)).toBeTruthy()
+describe('no codes on screen', () => {
+  const expectNoCodes = (): void => {
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/pd1\.|invite code|reply code|Invite a person/i)
+  }
+
+  it('shows none in any phase, host or guest, also after reopening the dialog', () => {
+    const { set, setRoom } = setup(IDLE)
+    const joined: CollabState = {
+      phase: 'joined',
+      you: 1,
+      peers: [ALICE, BOB],
+      connecting: [],
+      cursors: [],
+      message: null,
+    }
+    const code = 'K7Q4PX'
+    const phases: [CollabState, RoomState][] = [
+      [IDLE, { phase: 'off' }],
+      [IDLE, { phase: 'opening' }],
+      [IDLE, { phase: 'failed', message: SHARING_UNAVAILABLE_MESSAGE }],
+      [hosting(), { phase: 'hosting', code, message: null }],
+      [hosting({ connecting: [BOB2] }), { phase: 'hosting', code, message: null }],
+      [hosting(), { phase: 'hosting', code: null, message: SHARING_UNAVAILABLE_MESSAGE }],
+      [hosting(), { phase: 'hosting', code: null, message: null }],
+      [IDLE, { phase: 'joining', code }],
+      [{ phase: 'waiting' }, { phase: 'connecting' }],
+      [joined, { phase: 'off' }],
+      [{ phase: 'idle', message: DIRECT_LINK_FAILED_MESSAGE }, { phase: 'off' }],
+    ]
+    for (const [state, room] of phases) {
+      set(state)
+      setRoom(room)
+      open()
+      expectNoCodes()
+      cancelDialog()
+      open()
+      expectNoCodes()
+      cancelDialog()
+    }
   })
 })
 
-describe('invite reset', () => {
-  it('drops the invite when the session leaves hosting, even with the dialog closed', async () => {
-    const { set } = setup(hosting())
-    open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
-    cancelDialog()
-    set(IDLE)
-    set(hosting())
-    open()
-    expect(screen.queryByLabelText(/Invite code/)).toBeNull()
-  })
+describe('room cannot open', () => {
+  const failed: RoomState = { phase: 'failed', message: SHARING_UNAVAILABLE_MESSAGE }
 
-  it('drops the invite when Connect succeeds', async () => {
-    const { session } = setup(hosting())
+  it('shows the message, Retry and a usable Join box, without the lock line', async () => {
+    const { room, setRoom } = setup(IDLE)
+    setRoom(failed)
     open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
-    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: 'R' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    await vi.waitFor(() => expect(session.acceptAnswer).toHaveBeenCalled())
-    await vi.waitFor(() => expect(screen.queryByLabelText(/Invite code/)).toBeNull())
-  })
-})
 
-describe('guest flow', () => {
-  it('shows the warning before join, then the reply code, and Cancel calls cancel()', async () => {
-    const { session, set } = setup(IDLE)
-    open()
-    expect(
-      screen.getByText('Joining replaces your current drawing. Save it first to keep it.'),
-    ).toBeTruthy()
+    expect(screen.getByText(SHARING_UNAVAILABLE_MESSAGE).getAttribute('role')).toBe('status')
+    expect(screen.queryByText(/are locked/)).toBeNull()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Retry' }))
+    expect(room.host).toHaveBeenCalledTimes(1)
 
     fireEvent.change(screen.getByLabelText(/Room code from the host/), {
-      target: { value: 'pd1.abc' },
+      target: { value: 'K7Q4PX' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Join' }))
-    await vi.waitFor(() => expect(session.join).toHaveBeenCalledWith('pd1.abc'))
-    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
-
-    const reply = screen.getByLabelText(/Reply code/)
-    expect(reply instanceof HTMLTextAreaElement && reply.value).toBe('REPLY-CODE')
-    expect(screen.getByText(/Waiting for the host/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(session.cancel).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(room.join).toHaveBeenCalledWith('K7Q4PX'))
   })
-})
 
-describe('stale reply code', () => {
-  it('shows no old code while the new one is being made', async () => {
-    const { session, set } = setup(IDLE)
+  it('opening: one status line stays mounted, Cancel stops it, focus goes to Start sharing', () => {
+    const { room, setRoom } = setup(IDLE)
+    setRoom(failed)
     open()
-    const join = async (): Promise<void> => {
-      fireEvent.change(screen.getByLabelText(/Room code from the host/), {
-        target: { value: 'pd1.abc' },
-      })
-      fireEvent.click(screen.getByRole('button', { name: 'Join' }))
-      await vi.waitFor(() => expect(session.join).toHaveBeenCalled())
-    }
-    await join()
-    set({ phase: 'waiting', answerCode: 'OLD-CODE' })
+    const status = screen.getByText(SHARING_UNAVAILABLE_MESSAGE)
+
+    setRoom({ phase: 'opening' })
+    expect(screen.getByText('Opening a room…')).toBe(status)
+    expect(screen.queryByRole('button', { name: 'Start sharing' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Opening…' })).toBeTruthy()
+
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    set(IDLE)
-    await join()
-    set({ phase: 'waiting', answerCode: null })
-    expect(screen.queryByDisplayValue('OLD-CODE')).toBeNull()
-    expect(screen.getByText('Making your reply code…')).toBeTruthy()
+    expect(room.cancel).toHaveBeenCalledTimes(1)
+    setRoom({ phase: 'off' })
+    expect(status.textContent).toBe('')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start sharing' }))
+  })
+
+  it('room lost: Retry keeps people and End session, and shows the new code', () => {
+    const { room, setRoom } = setup(hosting())
+    setRoom({ phase: 'hosting', code: null, message: SHARING_UNAVAILABLE_MESSAGE })
+    open()
+
+    expect(screen.getByText(SHARING_UNAVAILABLE_MESSAGE)).toBeTruthy()
+    expect(screen.getByRole('list', { name: 'People' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'End session' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(room.host).toHaveBeenCalledTimes(1)
+
+    setRoom({ phase: 'hosting', code: null, message: null })
+    expect(screen.getByText('Opening a room…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+
+    setRoom({ phase: 'hosting', code: 'M2N3P4', message: null })
+    expect(screen.getByText('M2N-3P4')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 })
 
@@ -336,24 +333,9 @@ describe('messages', () => {
     expect(screen.getByText(HOST_LEFT_MESSAGE).getAttribute('role')).toBe('status')
   })
 
-  it('shows an acceptAnswer error by the reply field', async () => {
-    const { session } = setup(hosting())
-    session.acceptAnswer.mockResolvedValueOnce(err('This code is not valid'))
-    open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
-    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: 'bad' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    const error = await screen.findByText('This code is not valid')
-    const field = screen.getByLabelText(/Reply code/)
-    expect(field.parentElement?.contains(error)).toBe(true)
-    expect(field.getAttribute('aria-describedby')).toBe(error.id)
-    expect(field.getAttribute('aria-invalid')).toBe('true')
-  })
-
   it('shows a join error', async () => {
-    const { session } = setup(IDLE)
-    session.join.mockResolvedValueOnce(err('This code is not valid'))
+    const { room } = setup(IDLE)
+    room.join.mockResolvedValueOnce(err('This code is not valid'))
     open()
     fireEvent.change(screen.getByLabelText(/Room code from the host/), {
       target: { value: 'bad' },
@@ -374,7 +356,7 @@ describe('lock line', () => {
     const { set } = setup(IDLE)
     open()
     expect(screen.queryByText(LINE)).toBeNull()
-    set({ phase: 'waiting', answerCode: 'x' })
+    set({ phase: 'waiting' })
     expect(screen.queryByText(LINE)).toBeNull()
     set(hosting())
     expect(screen.getByText(LINE)).toBeTruthy()
@@ -426,7 +408,7 @@ describe('room code: host', () => {
     expect(room.host).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the room code with a dash, copies it, and hides the invite by hand', async () => {
+  it('shows the room code with a dash, copies it, and has no invite button', async () => {
     const writeText = vi.fn(() => Promise.resolve())
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     const { setRoom } = setup(hosting())
@@ -439,27 +421,23 @@ describe('room code: host', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('K7Q-4PX'))
   })
-
-  it('while the room opens: no invite button yet', () => {
-    const { setRoom } = setup(hosting())
-    setRoom({ phase: 'hosting', code: null, message: null })
-    open()
-
-    expect(screen.getByText('Opening a room…')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Invite a person' })).toBeNull()
-  })
-
-  it('when room codes are not available: the message and the invite by hand', () => {
-    const { setRoom } = setup(hosting())
-    setRoom({ phase: 'hosting', code: null, message: 'Room codes are not available right now.' })
-    open()
-
-    expect(screen.getByText('Room codes are not available right now.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Invite a person' })).toBeTruthy()
-  })
 })
 
 describe('room code: guest', () => {
+  it('a long code goes to the room check, never to a direct join', async () => {
+    const { session, room } = setup(IDLE)
+    room.join.mockResolvedValueOnce(err(INVALID_ROOM_CODE_MESSAGE))
+    open()
+    expect(screen.queryByText(/long invite code/)).toBeNull()
+    fireEvent.change(screen.getByLabelText(/Room code from the host/), {
+      target: { value: 'pd1.abc' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }))
+
+    expect(await screen.findByText(INVALID_ROOM_CODE_MESSAGE)).toBeTruthy()
+    expect(session.join).not.toHaveBeenCalled()
+  })
+
   it('a short code joins through the room, not by hand', async () => {
     const { session, room } = setup(IDLE)
     open()
@@ -494,32 +472,31 @@ describe('room code: guest', () => {
     expect(screen.queryByLabelText(/Room code from the host/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(room.cancel).toHaveBeenCalledTimes(1)
+    setRoom({ phase: 'off' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start sharing' }))
   })
 
-  it('connecting through the room: no reply code to copy', () => {
+  it('connecting through the room', () => {
     const { set, setRoom } = setup(IDLE)
     setRoom({ phase: 'connecting' })
-    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+    set({ phase: 'waiting' })
     open()
 
     expect(screen.getByText('Connecting to the host…')).toBeTruthy()
-    expect(screen.queryByDisplayValue('REPLY-CODE')).toBeNull()
   })
 
   const expectConnectingOnly = (room: { cancel: () => void }): void => {
     expect(screen.getByText('Connecting to the host…')).toBeTruthy()
-    expect(screen.queryByLabelText(/Reply code/)).toBeNull()
-    expect(screen.queryByText(/paste your reply code/)).toBeNull()
     expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(room.cancel).toHaveBeenCalledTimes(1)
   }
 
-  it('answering while still joining: one connecting view, no reply code', () => {
+  it('answering while still joining: one connecting view', () => {
     const { set, room, setRoom } = setup(IDLE)
     setRoom({ phase: 'joining', code: 'K7Q4PX' })
     open()
-    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+    set({ phase: 'waiting' })
 
     expectConnectingOnly(room)
   })
@@ -529,20 +506,11 @@ describe('room code: guest', () => {
     setRoom({ phase: 'joining', code: 'K7Q4PX' })
     open()
     const status = screen.getByText(/Joining room K7Q-4PX/)
-    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
+    set({ phase: 'waiting' })
     setRoom({ phase: 'connecting' })
 
     expect(screen.getByText('Connecting to the host…')).toBe(status)
     expectConnectingOnly(room)
-  })
-
-  it('joining by hand still shows the reply code', () => {
-    const { set } = setup(IDLE)
-    open()
-    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
-
-    expect(screen.getByLabelText(/Reply code/)).toBeTruthy()
-    expect(screen.getByText(/paste your reply code/)).toBeTruthy()
   })
 })
 
@@ -621,54 +589,15 @@ describe('paste form', () => {
     expect(join.getAttribute('aria-busy')).toBe('false')
     expect(join.nextElementSibling?.textContent).toBe('')
   })
-
-  it('shows Connecting… while the reply code is accepted', async () => {
-    const { session } = setup(hosting())
-    let finish: (value: ReturnType<typeof ok<undefined>>) => void = () => {}
-    session.acceptAnswer.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve
-        }),
-    )
-    open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
-    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: 'R' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    const busy = await screen.findByRole('button', { name: 'Connecting…' })
-    fireEvent.click(busy)
-    expect(session.acceptAnswer).toHaveBeenCalledTimes(1)
-    await act(async () => finish(ok(undefined)))
-  })
 })
 
 describe('waiting toilet', () => {
-  const toiletBy = (text: string): boolean =>
-    screen.getByText(text).querySelector('.toilet') !== null
-  const MAKING = 'Making your reply code…'
-  const WAITING = 'Waiting for the host to paste your reply code…'
-
   const submitCode = (): void => {
     fireEvent.change(screen.getByLabelText(/Room code from the host/), {
       target: { value: 'K7Q4PX' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Join' }))
   }
-
-  it('moves from making the reply code to waiting for the host', () => {
-    const { set } = setup(IDLE)
-    open()
-    set({ phase: 'waiting', answerCode: null })
-    const header = screen.getByRole('button', { name: 'Joining…' })
-    expect(header.querySelector('.toilet')).not.toBeNull()
-    expect(toiletBy(MAKING)).toBe(true)
-    expect(toiletBy(WAITING)).toBe(false)
-
-    set({ phase: 'waiting', answerCode: 'REPLY-CODE' })
-    expect(screen.queryByText(MAKING)).toBeNull()
-    expect(toiletBy(WAITING)).toBe(true)
-  })
 
   it('after Cancel the form says Join at once, while the old request is still pending', () => {
     const { room, setRoom } = setup(IDLE)
@@ -859,14 +788,13 @@ describe('copy reset', () => {
 describe('host connecting', () => {
   const GUEST = { slot: 1, name: 'Guest 1', color: '#4363d8' }
 
-  it('shows the connecting line, hides the invite controls, keeps End session', () => {
+  it('shows the connecting line, keeps End session', () => {
     setup(hosting({ peers: [ALICE], connecting: [GUEST] }))
     expect(screen.getByRole('button', { name: 'Connecting…' })).toBeTruthy()
     open()
     const line = screen.getByText('Connecting Guest 1…')
     expect(line.getAttribute('role')).toBe('status')
     expect(line.querySelector('.toilet')).not.toBeNull()
-    expect(screen.queryByRole('button', { name: 'Invite a person' })).toBeNull()
     expect(screen.getByRole('button', { name: 'End session' })).toBeTruthy()
   })
 
@@ -877,7 +805,6 @@ describe('host connecting', () => {
 
     set(hosting())
 
-    expect(screen.getByRole('button', { name: 'Invite a person' })).toBeTruthy()
     expect(screen.queryByText(/Connecting/)).toBeNull()
     expect(screen.getAllByRole('status')).toContain(line)
     expect(line.textContent).toBe('')
@@ -894,41 +821,5 @@ describe('host connecting', () => {
     expect(screen.getByText('K7Q-4PX')).toBeTruthy()
     expect(screen.getByText('Connecting Guest 1…')).toBeTruthy()
     expect(screen.queryByText('Waiting for guests…')).toBeNull()
-  })
-
-  it('hides invite and reply fields while connecting, then restores them on failure', async () => {
-    const { session, set } = setup(hosting())
-    open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
-    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: 'REPLY' } })
-    session.acceptAnswer.mockImplementationOnce(async () => {
-      set(hosting({ connecting: [GUEST] }))
-      return ok(undefined)
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-
-    expect(await screen.findByText('Connecting Guest 1…')).toBeTruthy()
-    expect(screen.queryByLabelText(/Invite code/)).toBeNull()
-    expect(screen.queryByLabelText(/Reply code/)).toBeNull()
-
-    set(hosting({ message: DIRECT_LINK_FAILED_MESSAGE }))
-    expect(screen.getByRole('button', { name: 'Invite a person' })).toBeTruthy()
-    expect(screen.getByText(DIRECT_LINK_FAILED_MESSAGE)).toBeTruthy()
-  })
-
-  it('keeps code fields hidden while a guest is connecting and the reply is still pending', async () => {
-    const { session, set } = setup(hosting())
-    open()
-    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
-    await screen.findByLabelText(/Invite code/)
-    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: 'REPLY' } })
-    session.acceptAnswer.mockImplementationOnce(() => new Promise(() => {}))
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    set(hosting({ connecting: [GUEST] }))
-
-    expect(await screen.findByText('Connecting Guest 1…')).toBeTruthy()
-    expect(screen.queryByLabelText(/Invite code/)).toBeNull()
-    expect(screen.queryByLabelText(/Reply code/)).toBeNull()
   })
 })
