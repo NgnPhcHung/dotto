@@ -1,7 +1,14 @@
-import { type BridgeResponse, LIMITS, type ToolName, toolDefinitions } from '@dotto/contract'
+import {
+  type BridgeResponse,
+  LIMITS,
+  TOOL_NAMES,
+  type ToolName,
+  toolDefinitions,
+} from '@dotto/contract'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { describe, expect, it, vi } from 'vitest'
+import { DRAWING_GUIDE } from './drawing-guide.ts'
 import { createMcpServer, DRAW_METHOD, handleCallTool } from './tools.ts'
 
 const VALID_OP = {
@@ -197,6 +204,30 @@ describe('handleCallTool', () => {
     expect(result).toEqual({ content: [{ type: 'text', text: '{"image":42}' }] })
   })
 
+  it.each([
+    ['no arguments', undefined],
+    ['empty arguments', {}],
+  ])(
+    'given get_drawing_guide with %s, returns the guide without calling the tab',
+    async (_, args) => {
+      const bridge = stubBridge({ id: 'a', ok: true, result: null })
+
+      const result = await handleCallTool(bridge, 'get_drawing_guide', args)
+
+      expect(result).toEqual({ content: [{ type: 'text', text: DRAWING_GUIDE }] })
+      expect(bridge.call).not.toHaveBeenCalled()
+    },
+  )
+
+  it('given get_drawing_guide with an extra key, returns isError without calling the tab', async () => {
+    const bridge = stubBridge({ id: 'a', ok: true, result: null })
+
+    const result = await handleCallTool(bridge, 'get_drawing_guide', { topic: 'shading' })
+
+    expect(result).toMatchObject({ isError: true })
+    expect(bridge.call).not.toHaveBeenCalled()
+  })
+
   it('given the tab rejects the batch, returns isError with its errors as JSON text', async () => {
     const errors = [{ path: 'ops[0].layer', message: 'Unknown layer id' }]
     const bridge = stubBridge({ id: 'a', ok: false, errors })
@@ -210,8 +241,18 @@ describe('handleCallTool', () => {
   })
 })
 
+describe('drawing texts', () => {
+  it('given the guide and the method, names only tools the server has', () => {
+    const knownNames: ReadonlyArray<string> = [...TOOL_NAMES, 'get_drawing_guide']
+    const snakeCaseWords = `${DRAWING_GUIDE}\n${DRAW_METHOD}`.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? []
+
+    expect(DRAWING_GUIDE.trim()).not.toBe('')
+    expect(snakeCaseWords.filter((word) => !knownNames.includes(word))).toEqual([])
+  })
+})
+
 describe('createMcpServer', () => {
-  it('lists the contract tool definitions to an MCP client', async () => {
+  it('lists the contract tool definitions plus get_drawing_guide to an MCP client', async () => {
     const server = createMcpServer(stubBridge({ id: 'a', ok: true, result: null }))
     const client = new Client({ name: 'test-client', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -220,8 +261,12 @@ describe('createMcpServer', () => {
 
     const { tools } = await client.listTools()
 
-    expect(tools).toHaveLength(36)
-    expect(tools).toEqual(toolDefinitions())
+    expect(tools).toHaveLength(37)
+    expect(tools.slice(0, 36)).toEqual(toolDefinitions())
+    expect(tools[36]).toMatchObject({
+      name: 'get_drawing_guide',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    })
     await client.close()
   })
 
@@ -234,6 +279,9 @@ describe('createMcpServer', () => {
 
     expect(client.getInstructions()).toBe(DRAW_METHOD)
     expect(DRAW_METHOD).toContain('drawMode')
+    expect(DRAW_METHOD).toContain('get_drawing_guide')
+    expect(DRAW_METHOD).toContain('Before the first apply_ops, plan everything')
+    expect(DRAW_METHOD).toContain('Export at most one more time')
     expect(DRAW_METHOD.length).toBeLessThan(2048)
     await client.close()
   })

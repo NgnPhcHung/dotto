@@ -128,7 +128,7 @@ flowchart LR
   B --> A
 ```
 
-The 36 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 45 seconds, nothing changes.
+The 37 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 45 seconds, nothing changes.
 
 - `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, play state, active layer, color, tool, brush size, undo and redo state, recent colors, the session lock, the AI drawing mode, the zoom (when the canvas is on screen), and the Draw together state (off, hosting, joining, or joined, with the room code).
 - `get_region`: reads a rectangle of pixels (up to 64 x 64) from one layer. You can pass a frame number (starting at 1).
@@ -166,6 +166,7 @@ The 36 MCP tools. Five of them ask you first: you must click OK in the editor ta
 - `start_session` (**asks for OK**): starts a Draw together room and returns the room code. Anyone with the code can see and change the drawing.
 - `join_session` (**asks for OK**): joins a Draw together room with a room code. The host's drawing replaces yours.
 - `end_session`: ends the Draw together session, or stops joining a room.
+- `get_drawing_guide`: returns the pixel-art method (palette, shading, outlines, animation and checks). The AI calls it once before its first drawing. It works even when the editor tab is closed.
 
 The view tools need the editor tab open with the canvas on screen. If it is not, they return an error.
 

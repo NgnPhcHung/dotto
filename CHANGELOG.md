@@ -2,7 +2,15 @@
 
 All notable changes to Dotto are listed here. Versions follow Semantic Versioning.
 
-## [1.3.1] - 2026-12-23
+## [1.4.0] - 2026-12-23
+
+### Added
+
+- A new MCP tool, `get_drawing_guide`, gives every AI the full pixel-art method: palette, shading, outlines, animation and checks. The AI is told to call it once before it draws, so you do not need to add a skill by hand. It works even when the editor tab is closed.
+
+### Changed
+
+- Realtime AI drawing now plans the whole picture first, then draws the stages without stopping, and checks the result at the end.
 
 ### Fixed
 

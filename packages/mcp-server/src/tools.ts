@@ -40,6 +40,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { Bridge } from './bridge.ts'
+import { DRAWING_GUIDE } from './drawing-guide.ts'
 
 type ToolBridge = Pick<Bridge, 'call'>
 
@@ -88,6 +89,14 @@ const ARGS_SCHEMA_BY_TOOL = {
   end_session: NO_ARGS,
 } as const satisfies Record<ToolName, z.ZodType>
 
+// Served by this server, not relayed, so it works while the editor tab is closed.
+const DRAWING_GUIDE_TOOL = {
+  name: 'get_drawing_guide',
+  description:
+    'Returns the pixel-art method: palette, shading, outlines, animation and checks. Call it once before your first drawing.',
+  inputSchema: { type: 'object' as const, properties: {}, additionalProperties: false },
+}
+
 const isToolName = (name: string): name is ToolName => TOOL_NAMES.some((tool) => tool === name)
 
 const formatPath = (path: ReadonlyArray<PropertyKey>): string =>
@@ -121,11 +130,21 @@ const exportResult = (value: unknown): CallToolResult => {
   }
 }
 
+const drawingGuideResult = (args: unknown): CallToolResult => {
+  const parsed = NO_ARGS.safeParse(args)
+
+  if (!parsed.success) return textResult(toOpErrors(parsed.error), true)
+
+  return { content: [{ type: 'text', text: DRAWING_GUIDE }] }
+}
+
 export async function handleCallTool(
   bridge: ToolBridge,
   name: string,
   args: unknown,
 ): Promise<CallToolResult> {
+  if (name === DRAWING_GUIDE_TOOL.name) return drawingGuideResult(args)
+
   if (!isToolName(name)) {
     return textResult([{ path: '', message: `Unknown tool: ${name}` }], true)
   }
@@ -144,13 +163,16 @@ export async function handleCallTool(
 const DRAW_PROMPT = { name: 'draw', description: 'Draw something in Dotto' }
 
 /** How to draw in each mode. Sent to every client; some cut `instructions` at 2,048 characters. */
-export const DRAW_METHOD = `Before you draw, call get_document_info and read drawMode.
+export const DRAW_METHOD = `Call get_drawing_guide once before your first drawing: it has the full pixel-art method.
+Before you draw, call get_document_info and read drawMode.
 - blast: draw the finished picture in as few calls as you can.
 - realtime: the user watches the picture being drawn by hand. Work like a human pixel artist, in stages, big to small, one or more apply_ops calls per stage. Never send the whole picture at once.
 
 REALTIME
-Plan first: subject, pose, light direction (default top-left), 8 to 16 colors with 2 or 3 tones per material. Shift shadows toward blue and lights toward yellow.
-1. Sketch: a few light lines for the main shapes, on a new layer. If sessionLocked is true, skip the sketch and draw on a layer that exists.
+Think before you draw, not while you draw. Before the first apply_ops, plan everything: subject, pose, light direction (default top-left), 8 to 16 colors with 2 or 3 tones per material, and the shapes and coordinates for every stage. Shift shadows toward blue and lights toward yellow.
+Then send the stages one after another. Between stages, do not re-plan, export or check: send the next apply_ops right away.
+If sessionLocked is true, skip the sketch and add no layers: draw every stage on a layer that exists.
+1. Sketch: a few light lines for the main shapes, on a new layer.
 2. Silhouette: one solid color, on another new layer above the sketch. The shape alone must be recognizable.
 3. Outline: 1 pixel wide, with even steps (3-2-1, not 3-1-4). Then delete the sketch layer, like erasing it.
 4. Flat colors: one color per area, large areas first.
@@ -162,7 +184,7 @@ Draw like a hand:
 - Go top to bottom and left to right. Finish one part, then go to the nearest one.
 - Draw a main shape before the parts attached to it.
 
-After stages 2, 4 and 6, call export_png with a scale of 8 or more, look, and fix what is wrong. Avoid jagged lines, shading all around the edge and too many similar colors.`
+After the last stage, call export_png with a scale of 8 or more, look, and fix what you see with apply_ops. Export at most one more time, only to confirm the fixes. Avoid jagged lines, shading all around the edge and too many similar colors.`
 
 const DRAW_PROMPT_TEXT = `For this drawing request, use only the dotto tools. If I have not said what to draw yet, ask me.
 
@@ -174,7 +196,9 @@ export function createMcpServer(bridge: ToolBridge): Server {
     { capabilities: { tools: {}, prompts: {} }, instructions: DRAW_METHOD },
   )
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolDefinitions() }))
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: [...toolDefinitions(), DRAWING_GUIDE_TOOL],
+  }))
   server.setRequestHandler(CallToolRequestSchema, (request) =>
     handleCallTool(bridge, request.params.name, request.params.arguments),
   )
