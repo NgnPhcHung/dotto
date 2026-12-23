@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4" shape-rendering="crispEdges">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
   <title>Dotto</title>
-  <rect width="4" height="4" fill="#0f172a"/>
-  <rect x="0" y="0" width="2" height="2" fill="#22c55e"/>
-  <rect x="2" y="2" width="2" height="2" fill="#f59e0b"/>
-  <rect x="2" y="0" width="2" height="2" fill="#ef4444"/>
-  <rect x="0" y="2" width="2" height="2" fill="#f8fafc"/>
+  <path fill="#343f5e" d="M0 2h6v1h-6zM0 3h1v1h-1zM6 3h1v1h-1zM0 4h6v1h-6zM1 5h2v1h-2zM6 5h1v3h-1zM1 6h1v2h-1zM1 8h14v1h-14zM1 9h1v2h-1zM15 9h1v1h-1zM14 10h1v1h-1zM2 11h1v3h-1zM12 11h2v1h-2zM9 12h2v1h-2zM9 13h1v1h-1zM1 14h1v1h-1zM10 14h1v1h-1zM1 15h11v1h-11z" />
+  <path fill="#f8fafc" d="M1 3h5v1h-5zM3 5h2v1h-2zM2 6h3v2h-3zM2 9h13v1h-13zM2 10h11v1h-11zM3 11h7v1h-7zM3 12h5v2h-5zM2 14h7v1h-7z" />
+  <path fill="#ccd5e6" d="M5 5h1v3h-1zM13 10h1v1h-1zM10 11h2v1h-2zM8 12h1v2h-1zM9 14h1v1h-1z" />
+  <path fill="#343f5e" d="M7 5h7v1h-7zM6 6h1v2h-1zM15 6h1v2h-1z" />
+  <path fill="#aebbd6" d="M7 6h8v2h-8z" />
 </svg>
