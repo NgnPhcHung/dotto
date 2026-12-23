@@ -862,10 +862,22 @@ describe('ConnectAiButton: AI Draw together', () => {
       { phase: 'hosting', roomCode: 'K7Q4PX', message: null },
     ],
     [
-      'a hosted room with no codes',
-      { phase: 'hosting', code: null, message: 'Room codes are not available right now.' },
+      'a hosted room that was lost',
+      { phase: 'hosting', code: null, message: 'Sharing is not available, try again' },
       HOSTING,
-      { phase: 'hosting', roomCode: null, message: 'Room codes are not available right now.' },
+      { phase: 'hosting', roomCode: null, message: 'Sharing is not available, try again' },
+    ],
+    [
+      'a room that opens',
+      { phase: 'opening' },
+      COLLAB_IDLE,
+      { phase: 'hosting', roomCode: null, message: null },
+    ],
+    [
+      'a room that could not open',
+      { phase: 'failed', message: 'Sharing is not available, try again' },
+      COLLAB_IDLE,
+      { phase: 'off', roomCode: null, message: null },
     ],
     [
       'a room that is joining',
@@ -895,6 +907,17 @@ describe('ConnectAiButton: AI Draw together', () => {
 
   it('end_session while joining a room: cancels the join, not the session', async () => {
     const collab = fakeCollab({ phase: 'joining', code: 'K7Q4PX' })
+    setup(undefined, collab)
+    const socket = connectLocalHelper()
+
+    await askTool(socket, 'end_session')
+
+    expect(collab.room.cancel).toHaveBeenCalledOnce()
+    expect(collab.session.end).not.toHaveBeenCalled()
+  })
+
+  it('end_session while the room opens: cancels the opening', async () => {
+    const collab = fakeCollab({ phase: 'opening' })
     setup(undefined, collab)
     const socket = connectLocalHelper()
 

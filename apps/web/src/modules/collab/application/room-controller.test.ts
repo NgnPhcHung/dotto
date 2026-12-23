@@ -12,10 +12,9 @@ import {
   createRoomController,
   HOST_NO_ANSWER_MESSAGE,
   INVALID_ROOM_CODE_MESSAGE,
-  ROOM_CLOSED_MESSAGE,
   ROOM_FULL_MESSAGE,
   ROOM_NOT_FOUND_MESSAGE,
-  ROOM_UNAVAILABLE_MESSAGE,
+  SHARING_UNAVAILABLE_MESSAGE,
 } from './room-controller.ts'
 import type { RoomSignaling, SignalResult } from './room-signaling.port.ts'
 
@@ -231,31 +230,171 @@ describe('room controller: host', () => {
     expect(t.sentToGuests).toEqual([{ guestId: GUEST_A, message: { type: 'full' } }])
   })
 
-  it('the room cannot open: the session still runs and the host is told to invite by hand', async () => {
+  it('host(): the room opens before the session starts', async () => {
+    const t = setup()
+    let resolveOpen = (_opened: SignalResult<RoomOpened>): void => {}
+    t.signaling.open.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve
+        }),
+    )
+
+    const hosting = t.room.host()
+    await flush()
+    expect(t.room.getSnapshot()).toEqual({ phase: 'opening' })
+    expect(t.session.start).not.toHaveBeenCalled()
+    resolveOpen({ ok: true, value: ROOM })
+
+    expect(await hosting).toEqual(ok(undefined))
+    expect(t.session.start).toHaveBeenCalledOnce()
+    expect(t.room.getSnapshot()).toEqual({ phase: 'hosting', code: 'K7Q4PX', message: null })
+  })
+
+  it('the room cannot open: no session starts and the host is told to try again', async () => {
     const t = setup()
     t.signaling.open.mockResolvedValueOnce({ ok: false, error: 'offline' })
 
-    expect(await t.room.host()).toEqual(ok(undefined))
+    expect(await t.room.host()).toEqual(err(SHARING_UNAVAILABLE_MESSAGE))
 
-    expect(t.session.getSnapshot().phase).toBe('hosting')
-    expect(t.room.getSnapshot()).toEqual({
-      phase: 'hosting',
-      code: null,
-      message: ROOM_UNAVAILABLE_MESSAGE,
-    })
+    expect(t.session.start).not.toHaveBeenCalled()
+    expect(t.session.getSnapshot().phase).toBe('idle')
+    expect(t.room.getSnapshot()).toEqual({ phase: 'failed', message: SHARING_UNAVAILABLE_MESSAGE })
   })
 
-  it('the room expires on the server: the code goes away with a message', async () => {
+  it('retry after a failed open: hosts with the room code', async () => {
+    const t = setup()
+    t.signaling.open.mockResolvedValueOnce({ ok: false, error: 'offline' })
+    await t.room.host()
+
+    expect(await t.room.host()).toEqual(ok(undefined))
+
+    expect(t.signaling.open).toHaveBeenCalledTimes(2)
+    expect(t.session.start).toHaveBeenCalledOnce()
+    expect(t.room.getSnapshot()).toEqual({ phase: 'hosting', code: 'K7Q4PX', message: null })
+  })
+
+  it('retry that fails again: the same message stays', async () => {
+    const t = setup()
+    t.signaling.open.mockResolvedValue({ ok: false, error: 'busy' })
+    await t.room.host()
+
+    expect(await t.room.host()).toEqual(err(SHARING_UNAVAILABLE_MESSAGE))
+
+    expect(t.session.start).not.toHaveBeenCalled()
+    expect(t.room.getSnapshot()).toEqual({ phase: 'failed', message: SHARING_UNAVAILABLE_MESSAGE })
+  })
+
+  it('after a failed open, joining a room still works', async () => {
+    const t = setup()
+    t.signaling.open.mockResolvedValueOnce({ ok: false, error: 'offline' })
+    await t.room.host()
+
+    void t.room.join('K7Q4PX')
+    await flush()
+
+    expect(t.signaling.knock).toHaveBeenCalledWith('K7Q4PX')
+    expect(t.room.getSnapshot()).toEqual({ phase: 'joining', code: 'K7Q4PX' })
+  })
+
+  it('the session cannot start after the room opened: the room is closed', async () => {
+    const t = setup()
+    t.session.start.mockReturnValueOnce(err('A session is already running'))
+
+    expect(await t.room.host()).toEqual(err('A session is already running'))
+
+    expect(t.signaling.close).toHaveBeenCalledWith(ROOM)
+    expect(t.room.getSnapshot()).toEqual({ phase: 'off' })
+  })
+
+  it('cancel while the room opens: off, and the room that opens later is closed', async () => {
+    const t = setup()
+    let resolveOpen = (_opened: SignalResult<RoomOpened>): void => {}
+    t.signaling.open.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve
+        }),
+    )
+    const hosting = t.room.host()
+    await flush()
+
+    t.room.cancel()
+    expect(t.room.getSnapshot()).toEqual({ phase: 'off' })
+    resolveOpen({ ok: true, value: ROOM })
+
+    expect((await hosting).ok).toBe(false)
+    expect(t.signaling.close).toHaveBeenCalledWith(ROOM)
+    expect(t.session.start).not.toHaveBeenCalled()
+    expect(t.room.getSnapshot()).toEqual({ phase: 'off' })
+  })
+
+  it('two clicks while the room opens: only one room opens', async () => {
+    const t = setup()
+    t.signaling.open.mockResolvedValueOnce({ ok: false, error: 'offline' })
+    await t.room.host()
+
+    const first = t.room.host()
+    const second = t.room.host()
+
+    expect((await second).ok).toBe(false)
+    expect(await first).toEqual(ok(undefined))
+    expect(t.signaling.open).toHaveBeenCalledTimes(2)
+  })
+
+  it('the room is lost during a session: guests stay and the host is told to try again', async () => {
     const t = setup()
     t.signaling.pollHost.mockResolvedValueOnce({ ok: false, error: 'gone' })
 
     await t.room.host()
     await flush()
 
+    expect(t.session.end).not.toHaveBeenCalled()
+    expect(t.session.getSnapshot().phase).toBe('hosting')
     expect(t.room.getSnapshot()).toEqual({
       phase: 'hosting',
       code: null,
-      message: ROOM_CLOSED_MESSAGE,
+      message: SHARING_UNAVAILABLE_MESSAGE,
+    })
+  })
+
+  it('retry after the room is lost: a new room code, the same session', async () => {
+    const t = setup()
+    t.signaling.pollHost.mockResolvedValueOnce({ ok: false, error: 'gone' })
+    await t.room.host()
+    await flush()
+    const sessionBefore = t.session.getSnapshot()
+    t.signaling.open.mockResolvedValueOnce({
+      ok: true,
+      value: { room: 'M3N8RT', hostKey: HOST_KEY },
+    })
+
+    expect(await t.room.host()).toEqual(ok(undefined))
+    await flush()
+
+    expect(t.session.start).toHaveBeenCalledOnce()
+    expect(t.session.getSnapshot()).toBe(sessionBefore)
+    expect(t.room.getSnapshot()).toEqual({ phase: 'hosting', code: 'M3N8RT', message: null })
+    expect(t.signaling.pollHost).toHaveBeenLastCalledWith(
+      { room: 'M3N8RT', hostKey: HOST_KEY },
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('retry after the room is lost that fails again: the message stays, the session runs', async () => {
+    const t = setup()
+    t.signaling.pollHost.mockResolvedValueOnce({ ok: false, error: 'gone' })
+    await t.room.host()
+    await flush()
+    t.signaling.open.mockResolvedValueOnce({ ok: false, error: 'offline' })
+
+    expect(await t.room.host()).toEqual(err(SHARING_UNAVAILABLE_MESSAGE))
+
+    expect(t.session.getSnapshot().phase).toBe('hosting')
+    expect(t.room.getSnapshot()).toEqual({
+      phase: 'hosting',
+      code: null,
+      message: SHARING_UNAVAILABLE_MESSAGE,
     })
   })
 

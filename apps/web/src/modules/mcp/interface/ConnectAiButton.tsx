@@ -99,6 +99,8 @@ const createSessionControls = (room: RoomController, session: CollabSession): Se
 
     return phase === 'joining' || phase === 'connecting'
   }
+  // The session starts only once the room is open, so the AI is told it is hosting already.
+  const isOpeningRoom = (): boolean => room.getSnapshot().phase === 'opening'
 
   return {
     info: () => {
@@ -111,13 +113,14 @@ const createSessionControls = (room: RoomController, session: CollabSession): Se
           : { ...NO_SESSION, phase }
       }
       if (phase === 'joined') return { ...NO_SESSION, phase }
+      if (isOpeningRoom()) return { ...NO_SESSION, phase: 'hosting' }
       if (phase === 'waiting' || isJoiningRoom()) return { ...NO_SESSION, phase: 'joining' }
 
       return NO_SESSION
     },
     host: () => room.host(),
     join: (code) => room.join(code),
-    end: () => (isJoiningRoom() ? room.cancel() : session.end()),
+    end: () => (isJoiningRoom() || isOpeningRoom() ? room.cancel() : session.end()),
   }
 }
 

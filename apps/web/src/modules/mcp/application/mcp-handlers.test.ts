@@ -1484,7 +1484,7 @@ const makeSession = (start: SessionInfo = SESSION_OFF, codeDelayMs: number | nul
     end: vi.fn(),
   } satisfies SessionControls
 
-  return { session, resolveAfter }
+  return { session }
 }
 
 describe('handleBridgeRequest: start_session', () => {
@@ -1587,11 +1587,14 @@ describe('handleBridgeRequest: start_session', () => {
     })
   })
 
-  it('the room has no codes: answers once the room message comes, without the note', async () => {
+  it('the room cannot open within 3 s: refused with the message, and the session is off', async () => {
     vi.useFakeTimers()
-    const { session, resolveAfter } = makeSession(SESSION_OFF, null)
-    session.host.mockImplementationOnce(() =>
-      resolveAfter(10, { phase: 'hosting', message: 'Room codes are not available right now.' }),
+    const { session } = makeSession(SESSION_OFF, null)
+    session.host.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve(err('Sharing is not available, try again')), 2_000)
+        }),
     )
     let response: Awaited<ReturnType<typeof call>> | undefined
 
@@ -1601,17 +1604,14 @@ describe('handleBridgeRequest: start_session', () => {
     }).then((reply) => {
       response = reply
     })
-    await vi.advanceTimersByTimeAsync(10)
+    await vi.advanceTimersByTimeAsync(2_000)
 
     expect(response).toEqual({
       id: 't1',
-      ok: true,
-      result: {
-        phase: 'hosting',
-        roomCode: null,
-        message: 'Room codes are not available right now.',
-      },
+      ok: false,
+      errors: [{ path: '', message: 'Sharing is not available, try again' }],
     })
+    expect(session.info().phase).toBe('off')
   })
 
   it('host fails: returns its error', async () => {
