@@ -32,7 +32,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 
 ## What's new
 
-The current version is 1.3.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
+The current version is 1.4.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
 
 ## How to use
 
@@ -46,7 +46,9 @@ Open the live site (its link is in the repo's About box on GitHub). Pick a tool 
 2. The host sends the code to a guest.
 3. The guest clicks Share, types the code under Join a drawing, and clicks Join.
 
-The browsers then connect directly. Up to 4 people can join, the host included. If room codes are not available, the host gets a long invite code to send instead, and the guest sends back a reply code.
+The browsers then connect directly. Up to 4 people can join, the host included. If room codes are not available, the host sees "Sharing is not available, try again" with a Retry button.
+
+To run locally, use `pnpm dev`: room codes work with no setup. Redis is optional: `REDIS_URL=redis://localhost:6379 pnpm dev`.
 
 ### Let Claude draw (hosted, no install)
 

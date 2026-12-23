@@ -11,11 +11,16 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 ### Changed
 
 - Realtime AI drawing now plans the whole picture first, then draws the stages without stopping, and checks the result at the end.
+- The share dialog no longer shows long invite or reply codes, only loading and the room code. When sharing is not available, you see "Sharing is not available, try again" with a Retry button.
+- A stronger pixel-art guide for the AI: it plans small pictures on a letter grid, checks real pixels, and never invents sizes or layer ids.
 
 ### Fixed
 
-- After the host pastes a guest's reply code, or a guest joins with the room code, the host now sees "Connecting" and the guest's name until the guest is in or the link fails. Before, the host saw nothing and could think Connect did not work.
+- After a guest joins with the room code, the host now sees "Connecting" and the guest's name until the guest is in or the link fails. Before, the host saw nothing and could think Connect did not work.
 - The host now waits 45 seconds (was 20 seconds) for a guest's link to open before it shows the failure message.
+- Room codes now work in local development with `pnpm dev`, with no setup.
+- The AI link now reconnects by itself after a drop, if it has worked before, and after a reload in the same tab.
+- While you are away, the tab title now says "The AI needs your OK" at once. If you do not answer in time, the AI is told that the tab was in the background and nothing changed.
 
 ## [1.3.0] - 2026-12-23
 
