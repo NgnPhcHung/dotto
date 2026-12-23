@@ -2,7 +2,7 @@
 
 A free pixel art editor in your browser, where your AI can draw with you.
 
-![Dotto: drawing a night scene and playing a bouncing slime animation](.github/assets/dotto-demo.gif)
+![Dotto: a pencil draws a toilet stroke by stroke, then its lid opens and closes](.github/assets/dotto-demo.gif)
 
 ## The idea
 
@@ -10,7 +10,7 @@ Dotto is a pixel editor that runs in the browser. You draw by hand, and your AI 
 
 There is nothing to install. Click Connect AI, paste one link into Claude, and ask it to draw.
 
-![The Dotto editor with layers, palette and timeline](.github/assets/dotto-editor.png)
+![The Dotto editor with a toilet drawing, its layers, palette and timeline](.github/assets/dotto-editor.png)
 
 ## Features
 
