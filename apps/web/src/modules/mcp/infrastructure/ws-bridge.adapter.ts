@@ -30,8 +30,11 @@ export type WsBridge = {
 // Same cap as the companion server's maxPayload. Counted in UTF-16 units, so it is a loose upper bound.
 const MAX_MESSAGE_LENGTH = 2 * 1024 * 1024
 const NORMAL_CLOSE = 1000
-const FIRST_RETRY_MS = 1000
+export const FIRST_RETRY_MS = 1000
 const MAX_RETRY_MS = 30_000
+
+/** Backoff shared by both bridges: doubles each time, up to 30 s. */
+export const nextRetryMs = (ms: number): number => Math.min(ms * 2, MAX_RETRY_MS)
 
 const parseJson = (text: string): unknown => {
   try {
@@ -92,7 +95,7 @@ export const createWsBridge = ({
       retryTimer = null
       if (!attachSocket()) scheduleRetry()
     }, retryMs)
-    retryMs = Math.min(retryMs * 2, MAX_RETRY_MS)
+    retryMs = nextRetryMs(retryMs)
   }
 
   const handleClose = (event: CloseEvent): void => {

@@ -525,11 +525,14 @@ describe('ConnectAiButton', () => {
     expect(isChecked('Realtime')).toBe(true)
   })
 
-  it('AI drawing: storage that throws shows Blast and switching still works', () => {
+  it('AI drawing: storage that throws shows Blast, and switching, Connect and Disconnect still work', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('storage blocked')
     })
     const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    const removeItem = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new Error('storage blocked')
     })
     setup()
@@ -537,10 +540,21 @@ describe('ConnectAiButton', () => {
     const isBlastFirst = isChecked('Blast')
 
     fireEvent.click(screen.getByRole('radio', { name: 'Realtime' }))
+    const isRealtimeChecked = isChecked('Realtime')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    const toggleLink = (): void => {
+      act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      act(() => screen.getByRole('button', { name: 'Disconnect AI' }).click())
+    }
 
+    expect(toggleLink).not.toThrow()
     expect(isBlastFirst).toBe(true)
-    expect(isChecked('Realtime')).toBe(true)
+    expect(isRealtimeChecked).toBe(true)
     expect(setItem).toHaveBeenCalledWith('dotto.ai-draw-mode', 'realtime')
+    expect(setItem).toHaveBeenCalledWith('dotto.ai-link', 'relay')
+    expect(removeItem).toHaveBeenCalledWith('dotto.ai-link')
+    expect(screen.getByRole('button', { name: 'Connect AI' })).toBeTruthy()
   })
 
   it('AI drawing: switching the mode does not reconnect the bridge', () => {

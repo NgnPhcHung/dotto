@@ -1,5 +1,10 @@
 import type { BridgeResponse } from '@dotto/contract'
-import type { BridgeStatus, WsBridge } from './ws-bridge.adapter.ts'
+import {
+  type BridgeStatus,
+  FIRST_RETRY_MS,
+  nextRetryMs,
+  type WsBridge,
+} from './ws-bridge.adapter.ts'
 
 export type RelayFetch = (input: string, init: RequestInit) => Promise<Response>
 
@@ -13,9 +18,8 @@ const TOKEN_STORAGE_KEY = 'dotto.relay-token'
 const TOKEN_PATTERN = /^[0-9a-f]{32}$/
 const TOKEN_BYTES = 16
 const NO_CONTENT = 204
-const FIRST_RETRY_MS = 1000
-const MAX_RETRY_MS = 30_000
 const REPLY_RETRIES = 3
+const SERVER_ERROR = 500
 
 // -- Token --
 
@@ -43,8 +47,6 @@ export const loadRelayToken = (): string => {
 
 // -- Retry --
 
-const nextRetryMs = (ms: number): number => Math.min(ms * 2, MAX_RETRY_MS)
-
 // Resolves after `ms`, or at once when the session is aborted, so a disconnect leaves no timer.
 const waitOrAbort = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
@@ -60,12 +62,6 @@ const waitOrAbort = (ms: number, signal: AbortSignal): Promise<void> =>
     const timer = setTimeout(done, ms)
     signal.addEventListener('abort', done)
   })
-
-const tryPost = (post: () => Promise<Response>): Promise<boolean> =>
-  post().then(
-    (response) => response.ok,
-    () => false,
-  )
 
 // -- Bridge --
 
@@ -93,7 +89,8 @@ export const createRelayBridge = ({
     setStatus('error')
   }
 
-  // A lost reply is dropped after the retries: the server times the call out and tells the AI.
+  // A lost reply is dropped after the retries, a refused one (4xx) at once: the server times the
+  // call out and tells the AI.
   const postReply = async (current: AbortController, body: string): Promise<void> => {
     const post = (): Promise<Response> =>
       fetchImpl(`/api/relay/reply?token=${token}`, {
@@ -111,10 +108,15 @@ export const createRelayBridge = ({
       }
       if (session !== current) return
 
-      if (await tryPost(post)) {
+      const reply = await post().catch(() => null)
+
+      if (reply?.ok) {
         if (session === current) setStatus('connected')
         return
       }
+
+      const canSucceedLater = reply === null || reply.status >= SERVER_ERROR
+      if (!canSucceedLater) return
     }
   }
 

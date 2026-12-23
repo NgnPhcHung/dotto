@@ -32,10 +32,15 @@ const SECOND_RESPONSE: BridgeResponse = { id: 'r2', ok: true, result: { width: 3
 
 /**
  * Polls get the queued answers (an Error is a network failure), then wait for abort. The first
- * `failedReplies` replies get a 502; the bodies of the others are kept, so the order of polls and
- * replies does not matter. The times of each poll and reply are kept for the backoff checks.
+ * `failedReplies` replies get `failedReplyStatus`; the bodies of the others are kept, so the order
+ * of polls and replies does not matter. The times of each poll and reply are kept for the backoff
+ * checks.
  */
-const routedFetch = (polls: Array<Response | Error>, failedReplies = 0) => {
+const routedFetch = (
+  polls: Array<Response | Error>,
+  failedReplies = 0,
+  failedReplyStatus = 502,
+) => {
   const replies: Array<unknown> = []
   const pollTimes: Array<number> = []
   const replyTimes: Array<number> = []
@@ -50,7 +55,7 @@ const routedFetch = (polls: Array<Response | Error>, failedReplies = 0) => {
       if (replyFailuresLeft > 0) {
         replyFailuresLeft -= 1
 
-        return Promise.resolve(new Response(null, { status: 502 }))
+        return Promise.resolve(new Response(null, { status: failedReplyStatus }))
       }
       replies.push(JSON.parse(String(init.body)))
 
@@ -340,6 +345,27 @@ describe('createRelayBridge', () => {
     expect(statuses).toEqual(['connecting'])
     expect(relay.openPolls()).toBe(1)
     expect(vi.getTimerCount()).toBe(0)
+    bridge.disconnect()
+  })
+
+  it('a reply post refused with 400: is posted once, dropped, and polling goes on', async () => {
+    vi.useFakeTimers()
+    const relay = routedFetch([Response.json(REQUEST)], 1, 400)
+    const bridge = createRelayBridge({
+      token: TOKEN,
+      onMessage: () => RESPONSE,
+      fetchImpl: relay.fetchImpl,
+    })
+    const statuses: Array<string> = []
+    bridge.subscribe((status) => statuses.push(status))
+
+    bridge.connect()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(relay.replyTimes).toHaveLength(1)
+    expect(relay.replies).toEqual([])
+    expect(statuses).toEqual(['connecting'])
+    expect(relay.openPolls()).toBe(1)
     bridge.disconnect()
   })
 
