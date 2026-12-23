@@ -686,7 +686,9 @@ describe('waiting toilet', () => {
     await act(async () => finishFirst(err('Joining was cancelled')))
 
     expect(screen.queryByText('Joining was cancelled')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Joining…' }).getAttribute('aria-busy')).toBe('true')
+    const pending = screen.getByRole('button', { name: 'Joining…' })
+    expect(pending.getAttribute('aria-busy')).toBe('true')
+    expect(pending.querySelector('.toilet')).not.toBeNull()
   })
 })
 
