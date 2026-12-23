@@ -11,7 +11,7 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 - Drag to reorder frames in the timeline and layers in the layers panel.
 - Connect AI can now do everything the editor can, with 36 tools: drawing, layers, frames, palette, selection and moving, view and playback, files (new, open, save and export) and Draw together (host, join, end). It asks you first before it starts a new drawing, opens a drawing, clears the palette, starts sharing or joins a room.
 - A short start screen with the Dotto logo while the app loads.
-- When you leave the tab, its title changes to a short fun line. It comes back when you return.
+- When you leave the tab for 10 seconds, its title changes to a short fun line. It comes back when you return.
 
 ### Changed
 
