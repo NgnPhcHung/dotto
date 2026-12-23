@@ -147,6 +147,28 @@ describe('ConnectAiButton', () => {
     expect(screen.getByText(text).getAttribute('title')).toBe(text)
   })
 
+  it.each([
+    { text: 'Waiting for AI', chooseBridge: () => undefined },
+    { text: 'Connecting…', chooseBridge: useLocalHelper },
+  ])('$text shows the toilet in place of the dot', ({ text, chooseBridge }) => {
+    setup()
+    const badge = screen.getByText('Not connected')
+    const shown = () => [badge.querySelector('.toilet'), badge.querySelector('.connect-ai__dot')]
+    expect(shown()).toEqual([null, expect.anything()])
+    chooseBridge()
+
+    act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+
+    expect(badge.textContent).toBe(text)
+    expect(badge.getAttribute('title')).toBe(text)
+    expect(shown()).toEqual([expect.anything(), null])
+    expect(badge.querySelector('.toilet')?.getAttribute('aria-hidden')).toBe('true')
+
+    act(() => screen.getByRole('button', { name: 'Disconnect AI' }).click())
+
+    expect(shown()).toEqual([null, expect.anything()])
+  })
+
   it('disconnects on unmount', () => {
     const view = setup()
     useLocalHelper()

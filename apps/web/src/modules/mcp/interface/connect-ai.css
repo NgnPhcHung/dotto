@@ -8,12 +8,17 @@
   min-width: var(--size-control);
 }
 
-/* Only the dot shows. The clipped label is still read out, and `aria-live` still fires; `title` shows it to the pointer. */
+/**
+ * Only the dot or the toilet shows. The clipped label is still read out, and `aria-live` still
+ * fires; `title` shows it to the pointer. The negative margin keeps the 16px box 8px in the layout,
+ * so the header never shifts.
+ */
 .connect-ai__badge {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  width: 8px;
+  width: 16px;
+  margin-inline: calc(var(--space-1) * -1);
   overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--font-size-label);
@@ -24,21 +29,16 @@
   color: var(--color-text);
 }
 
-/* Shape per state (not colour alone, WCAG 1.4.1); always 8x8 so the header never shifts. */
+/* Shape per state (not colour alone, WCAG 1.4.1). */
 .connect-ai__dot {
   flex-shrink: 0;
   box-sizing: border-box;
   width: 8px;
   height: 8px;
+  margin-inline: var(--space-1);
   border: 2px solid var(--color-border-strong);
   border-radius: 50%;
   background: transparent;
-}
-
-.connect-ai__badge--connecting .connect-ai__dot {
-  border-color: var(--color-warning);
-  background: linear-gradient(90deg, var(--color-warning) 50%, transparent 50%);
-  animation: connect-ai-pulse 1.6s ease-in-out infinite;
 }
 
 .connect-ai__badge--connected .connect-ai__dot {
@@ -55,18 +55,6 @@
 .connect-ai__badge--replaced .connect-ai__dot {
   border-color: var(--color-danger);
   border-radius: 0;
-}
-
-@keyframes connect-ai-pulse {
-  50% {
-    opacity: 0.3;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .connect-ai__badge--connecting .connect-ai__dot {
-    animation: none;
-  }
 }
 
 /** Help content inside the shared Dialog body. */

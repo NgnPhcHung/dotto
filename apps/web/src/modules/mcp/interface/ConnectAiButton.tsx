@@ -14,6 +14,7 @@ import { env } from '../../../env.ts'
 import { type CopyState, useCopy } from '../../../shared/copy/use-copy.ts'
 import { Dialog } from '../../../shared/dialog/Dialog.tsx'
 import { nextTab } from '../../../shared/tabs/next-tab.ts'
+import { Toilet } from '../../../shared/toilet/Toilet.tsx'
 import {
   type CollabSession,
   type RoomController,
@@ -367,7 +368,11 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
         title={label}
         className={`connect-ai__badge connect-ai__badge--${status}`}
       >
-        <span className="connect-ai__dot" aria-hidden="true" />
+        {status === 'connecting' ? (
+          <Toilet />
+        ) : (
+          <span className="connect-ai__dot" aria-hidden="true" />
+        )}
         {label}
       </span>
       <button
