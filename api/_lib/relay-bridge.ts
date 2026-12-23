@@ -18,7 +18,7 @@ const CONFIRM_MIN_LEFT_MS = LIMITS.confirmTimeoutMs + 5_000
 // 55 s: CONFIRM_MIN_LEFT_MS plus 5 s, so the tab may pick a confirm call up to 5 s late.
 export const CONFIRM_REPLY_WAIT_SECONDS = (CONFIRM_MIN_LEFT_MS + 5_000) / 1_000
 // Longer than the longest reply wait, so a call never expires while its caller still waits.
-const QUEUE_TTL_SECONDS = CONFIRM_REPLY_WAIT_SECONDS + 5
+export const QUEUE_TTL_SECONDS = CONFIRM_REPLY_WAIT_SECONDS + 5
 const NOT_CONNECTED_MESSAGE =
   'The editor tab is not connected. Open Dotto, click "Connect AI" and keep the tab open.'
 const LATE_REPLY_MESSAGE =

@@ -7,6 +7,9 @@ import { readRedisUrl } from './redis.ts'
 const fakeRedis = vi.hoisted(() => ({
   blpop: vi.fn<(key: string, timeout: number) => Promise<[string, string] | null>>(),
   rpush: vi.fn(),
+  lpush: vi.fn<(key: string, value: string) => Promise<number>>(),
+  set: vi.fn<(key: string, value: string, ex: 'EX', seconds: number) => Promise<'OK'>>(),
+  get: vi.fn<(key: string) => Promise<string | null>>(),
   expire: vi.fn(),
   disconnect: vi.fn(),
 }))
@@ -94,6 +97,15 @@ describe('handlePoll: a queued call reaches the tab only while the server still 
     fakeRedis.blpop.mockReset()
     fakeRedis.rpush.mockReset()
     fakeRedis.expire.mockReset()
+    fakeRedis.lpush.mockReset()
+    // GET returns the id of the last poll that started, so a lone poll is always the newest.
+    let newestPollId: string | null = null
+    fakeRedis.set.mockReset().mockImplementation(async (_key, pollId) => {
+      newestPollId = pollId
+
+      return 'OK'
+    })
+    fakeRedis.get.mockReset().mockImplementation(async () => newestPollId)
   })
 
   it('new_document with 55 s of server wait left: the tab gets the plain BridgeRequest', async () => {
@@ -148,5 +160,29 @@ describe('handlePoll: a queued call reaches the tab only while the server still 
 
     expect(response.status).toBe(204)
     expect(fakeRedis.rpush).not.toHaveBeenCalled()
+  })
+
+  it('a call taken by an ended poll (reload, StrictMode): goes back to the queue head and the newer poll answers it', async () => {
+    // Redis wakes the longest waiting BLPOP first, also for an item pushed back to the head.
+    const waiting: Array<(popped: [string, string]) => void> = []
+    fakeRedis.blpop.mockImplementation(() => new Promise((resolve) => waiting.push(resolve)))
+    fakeRedis.lpush.mockImplementation(async (key, value) => {
+      waiting.shift()?.([key, value])
+
+      return 1
+    })
+    const pollUrl = `${ORIGIN}/api/relay/poll?token=${TOKEN}`
+    const endedPoll = handlePoll(new Request(pollUrl))
+    await vi.waitFor(() => expect(waiting).toHaveLength(1))
+    const livePoll = handlePoll(new Request(pollUrl))
+    await vi.waitFor(() => expect(waiting).toHaveLength(2))
+    const payload = JSON.stringify({ queuedAt: Date.now(), request: SET_FPS })
+
+    waiting.shift()?.([`req:${TOKEN}`, payload])
+    const [endedResponse, liveResponse] = await Promise.all([endedPoll, livePoll])
+
+    expect(endedResponse.status).toBe(204)
+    expect(fakeRedis.lpush).toHaveBeenCalledWith(`req:${TOKEN}`, payload)
+    expect(await liveResponse.json()).toStrictEqual(SET_FPS)
   })
 })
