@@ -48,6 +48,7 @@ afterEach(async () => {
   await vi.runAllTimersAsync()
   root.replaceChildren()
   press('a')
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
   root.remove()
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -126,13 +127,36 @@ it('ends the wait when the last finger lifts, with every touch cancelled', async
   }
   expect(touch('touchstart', 1).defaultPrevented).toBe(true)
   expect(touch('touchstart', 2).defaultPrevented).toBe(true)
-  touch('touchend', 1)
+  expect(touch('touchend', 1).defaultPrevented).toBe(true)
   await tick()
   expect(shown()).toBe(false)
-  touch('touchend', 0)
+  expect(touch('touchend', 0).defaultPrevented).toBe(true)
   await tick()
   expect(shown()).toBe(true)
   expect(touch('touchstart', 1).defaultPrevented).toBe(false)
+})
+
+it('stops a touch click that no press on the app started', async () => {
+  watch()
+  await tick(2000)
+  root.innerHTML = '<button></button>'
+  const button = root.querySelector('button') as HTMLButtonElement
+  const heard = vi.fn()
+  button.addEventListener('click', heard)
+  const click = (pointerType: string): void => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    button.dispatchEvent(Object.assign(event, { pointerType }))
+  }
+
+  click('touch')
+  expect(heard).not.toHaveBeenCalled()
+  click('')
+  click('mouse')
+  expect(heard).toHaveBeenCalledTimes(2)
+
+  button.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  click('touch')
+  expect(heard).toHaveBeenCalledTimes(3)
 })
 
 it('shows the app only after the press has been handled, so it cannot reach the app', async () => {

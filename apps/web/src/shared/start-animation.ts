@@ -12,7 +12,13 @@ const firstLoopLeftMs = (root: HTMLElement): number => {
  *
  * The press does not reach the app. A touch ends the wait only when the last finger lifts and
  * sends no click. A key that was already down does not repeat into the app until it is pressed
- * again, also after a slow script load, so the key listener is added even when there is no wait.
+ * again.
+ *
+ * A finger that went down before this script ran sends no touch events, only a click on whatever
+ * is under it when it lifts, which can be a button of the app. So a touch click is stopped until a
+ * press has started on the app. Keyboard and script clicks have no `touch` pointer type.
+ *
+ * Both also hold after a slow script load, so these listeners are added even when there is no wait.
  *
  * A key repeat and a modifier alone do not end the wait: both can be left over from a reload
  * shortcut, and the second key of another shortcut would reach the app.
@@ -36,6 +42,19 @@ export const playStartAnimation = (root: HTMLElement): Promise<void> =>
     }
     window.addEventListener('keydown', onKeyDown, true)
 
+    const onStrayClick = (e: PointerEvent): void => {
+      if (e.pointerType !== 'touch') return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    const onPointerDown = (): void => {
+      if (root.querySelector('.splash')) return
+      window.removeEventListener('click', onStrayClick, true)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+    }
+    window.addEventListener('click', onStrayClick, true)
+    window.addEventListener('pointerdown', onPointerDown, true)
+
     const leftMs = firstLoopLeftMs(root)
     if (!(leftMs > 0)) {
       end()
@@ -48,6 +67,7 @@ export const playStartAnimation = (root: HTMLElement): Promise<void> =>
       end()
     }
     const onTouchEnd = (e: TouchEvent): void => {
+      cancel(e)
       if (e.touches.length === 0) end()
     }
     window.addEventListener('mousedown', onMouseDown, { signal })
