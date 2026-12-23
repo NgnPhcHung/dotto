@@ -205,7 +205,7 @@ function PeerList({
   )
 }
 
-function Host({ room, peers, connecting, you, onRetry, onEnd }: HostProps): JSX.Element {
+function Host({ room, peers, connecting, you, onRetry, retryRef, onEnd }: HostProps): JSX.Element {
   const roomCode = room.phase === 'hosting' ? room.code : null
   const isRoomLost = room.phase === 'hosting' && room.message !== null
   const isFull = peers.length >= LIMITS.maxPeers
@@ -214,7 +214,7 @@ function Host({ room, peers, connecting, you, onRetry, onEnd }: HostProps): JSX.
   return (
     <>
       {isRoomLost && (
-        <button type="button" className="btn btn--primary" onClick={onRetry}>
+        <button ref={retryRef} type="button" className="btn btn--primary" onClick={onRetry}>
           Retry
         </button>
       )}
@@ -256,6 +256,7 @@ type HostProps = {
   connecting: readonly CollabPeer[]
   you: number | null
   onRetry: () => void
+  retryRef: RefObject<HTMLButtonElement | null>
   onEnd: () => void
 }
 
@@ -277,12 +278,13 @@ export function SessionDialog({
   const content = useRef<HTMLDivElement>(null)
   const startButton = useRef<HTMLButtonElement>(null)
   const returning = useRef(false)
+  const retryButton = useRef<HTMLButtonElement>(null)
   const lastJoin = useRef(0)
 
   /**
    * The clicked button unmounts at once, so focus first moves to the content wrapper, which stays
-   * mounted in every phase. Once the idle view is back, the effect below moves it on to
-   * `Start sharing`.
+   * mounted in every phase. The effect below then moves it on to `Start sharing` once the idle
+   * view is back, or to `Retry` once a lost room's message is back.
    */
   const holdFocus = (): void => {
     returning.current = true
@@ -294,13 +296,23 @@ export function SessionDialog({
     session.end()
   }
 
+  const roomCode = roomState.phase === 'hosting' ? roomState.code : null
+  const roomMessage =
+    roomState.phase === 'failed' || roomState.phase === 'hosting' ? roomState.message : null
+
   useEffect(() => {
     if (!returning.current) return
     if (state.phase === 'idle' && (roomState.phase === 'off' || roomState.phase === 'failed')) {
       returning.current = false
       startButton.current?.focus()
+    } else if (roomState.phase === 'hosting' && roomMessage !== null) {
+      returning.current = false
+      retryButton.current?.focus()
+    } else if (roomCode !== null) {
+      // The room opened: nothing is left to return to, and a later loss must not take focus.
+      returning.current = false
     }
-  }, [state.phase, roomState.phase])
+  }, [state.phase, roomState.phase, roomCode, roomMessage])
 
   const join = async (code: string): Promise<void> => {
     lastJoin.current += 1
@@ -322,8 +334,6 @@ export function SessionDialog({
     room.cancel()
   }
 
-  const roomMessage =
-    roomState.phase === 'failed' || roomState.phase === 'hosting' ? roomState.message : null
   const message = roomMessage ?? (state.phase === 'waiting' ? null : state.message)
   const isOpening =
     roomState.phase === 'opening' ||
@@ -343,7 +353,7 @@ export function SessionDialog({
             message
           )}
         </p>
-        {roomState.phase === 'opening' && (
+        {isOpening && (
           <button type="button" className="btn" onClick={cancelRoom}>
             Cancel
           </button>
@@ -394,6 +404,7 @@ export function SessionDialog({
             connecting={state.connecting}
             you={state.you}
             onRetry={start}
+            retryRef={retryButton}
             onEnd={end}
           />
         )}

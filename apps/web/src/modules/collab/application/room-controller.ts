@@ -28,7 +28,7 @@ export type RoomController = {
   host(): Promise<Result<void>>
   /** Joins the room with this code; resolves once the answer is with the host. */
   join(text: string): Promise<Result<void>>
-  /** Guest: stops joining. Host: stops opening the room. */
+  /** Guest: stops joining. Host: stops opening the room, also a lost one. */
   cancel(): void
 }
 
@@ -274,6 +274,12 @@ export const createRoomController = ({
   }
 
   const cancel = (): void => {
+    // A lost room opening again: the session and its guests stay, only the open stops.
+    if (state.phase === 'hosting' && state.code === null && state.message === null) {
+      stopRun()
+      hostingMessage(null, SHARING_UNAVAILABLE_MESSAGE)
+      return
+    }
     const isOpening = state.phase === 'opening'
     if (!isOpening && state.phase !== 'joining' && state.phase !== 'connecting') return
     stopRun()

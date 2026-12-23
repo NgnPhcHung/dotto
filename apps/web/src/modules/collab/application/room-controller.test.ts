@@ -422,6 +422,35 @@ describe('room controller: host', () => {
     })
   })
 
+  it('cancel while a lost room opens again: the message is back, guests stay, the late room is closed', async () => {
+    const t = setup()
+    t.signaling.pollHost.mockResolvedValueOnce({ ok: false, error: 'gone' })
+    await t.room.host()
+    await flush()
+    t.setPhase('hosting', [GUEST_PEER])
+    let resolveOpen = (_opened: SignalResult<RoomOpened>): void => {}
+    t.signaling.open.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve
+        }),
+    )
+    const retry = t.room.host()
+    await flush()
+
+    t.room.cancel()
+    const lost = { phase: 'hosting', code: null, message: SHARING_UNAVAILABLE_MESSAGE }
+    expect(t.room.getSnapshot()).toEqual(lost)
+    const late = { room: 'M3N8RT', hostKey: HOST_KEY }
+    resolveOpen({ ok: true, value: late })
+
+    expect(await retry).toEqual(err('Sharing was cancelled'))
+    expect(t.signaling.close).toHaveBeenCalledWith(late)
+    expect(t.room.getSnapshot()).toEqual(lost)
+    expect(t.session.end).not.toHaveBeenCalled()
+    expect(t.session.getSnapshot()).toMatchObject({ phase: 'hosting', peers: [GUEST_PEER] })
+  })
+
   it('the session ends: the room is closed on the server and polling stops', async () => {
     const t = setup()
     await t.room.host()

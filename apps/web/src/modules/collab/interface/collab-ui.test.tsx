@@ -318,8 +318,14 @@ describe('room cannot open', () => {
 
     setRoom({ phase: 'hosting', code: null, message: null })
     expect(screen.getByText('Opening a room…')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(room.cancel).toHaveBeenCalledTimes(1)
+    setRoom({ phase: 'hosting', code: null, message: SHARING_UNAVAILABLE_MESSAGE })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Retry' }))
 
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(room.host).toHaveBeenCalledTimes(2)
+    setRoom({ phase: 'hosting', code: null, message: null })
     setRoom({ phase: 'hosting', code: 'M2N3P4', message: null })
     expect(screen.getByText('M2N-3P4')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
