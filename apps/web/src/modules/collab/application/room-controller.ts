@@ -230,6 +230,7 @@ export const createRoomController = ({
       if (polled.value?.type === 'offer') return answerOffer(guest, current, polled.value.code)
     }
 
+    if (!isLive(current)) return err(CANCELLED_MESSAGE)
     return failJoin(current, HOST_NO_ANSWER_MESSAGE)
   }
 
