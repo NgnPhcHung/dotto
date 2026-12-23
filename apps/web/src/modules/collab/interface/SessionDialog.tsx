@@ -13,6 +13,7 @@ import {
 import { useCopy } from '../../../shared/copy/use-copy.ts'
 import { Dialog } from '../../../shared/dialog/Dialog.tsx'
 import type { Result } from '../../../shared/result.ts'
+import { Toilet } from '../../../shared/toilet/Toilet.tsx'
 import type { CollabPeer, CollabSession } from '../application/collab-session.ts'
 import type { RoomState } from '../application/room-controller.ts'
 import { useCollabSession, useRoomController } from './CollabContext.tsx'
@@ -142,7 +143,6 @@ function PasteBox({
   label,
   action,
   busyAction,
-  busy,
   error,
   onSubmit,
   onEdit,
@@ -153,9 +153,8 @@ function PasteBox({
   label: string
   action: string
   busyAction: string
-  busy: boolean
   error: string | null
-  onSubmit: (text: string) => void
+  onSubmit: (text: string) => Promise<void>
   /** Called when the user edits the field, so the parent can clear its server error. */
   onEdit: () => void
   placeholder?: string
@@ -168,6 +167,8 @@ function PasteBox({
   const area = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
   const [emptyError, setEmptyError] = useState(false)
+  // Kept in the form, so a form mounted again after Cancel is not busy with the old request.
+  const [busy, setBusy] = useState(false)
   const shown = emptyError ? 'Enter a code first.' : error
   const field = {
     id,
@@ -183,7 +184,7 @@ function PasteBox({
     onEdit()
   }
 
-  const submit = (e: FormEvent): void => {
+  const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     if (busy) return
     const value = text.trim()
@@ -193,7 +194,9 @@ function PasteBox({
       return
     }
     setEmptyError(false)
-    onSubmit(value)
+    setBusy(true)
+    await onSubmit(value)
+    setBusy(false)
   }
 
   return (
@@ -216,6 +219,7 @@ function PasteBox({
       </p>
       {children}
       <button type="submit" className="btn btn--primary" aria-disabled={busy} aria-busy={busy}>
+        {busy && <Toilet />}
         {busy ? busyAction : action}
       </button>
       <span className="sr-only" aria-live="polite">
@@ -248,7 +252,6 @@ function PeerList({
 function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [making, setMaking] = useState(false)
-  const [connecting, setConnecting] = useState(false)
   const [inviteError, setInviteError] = useState<string | null>(null)
   const [answerError, setAnswerError] = useState<string | null>(null)
 
@@ -290,11 +293,21 @@ function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps
           {room.message}
         </p>
       )}
-      {isOpening && <p>Opening a room…</p>}
+      {isOpening && (
+        <p className="collab-wait">
+          <Toilet />
+          Opening a room…
+        </p>
+      )}
       {roomCode !== null && (
         <>
           <RoomCodeBox code={roomCode} />
-          {!isFull && <p>Waiting for guests…</p>}
+          {!isFull && (
+            <p className="collab-wait">
+              <Toilet />
+              Waiting for guests…
+            </p>
+          )}
         </>
       )}
       {isFull && <p>The session is full ({LIMITS.maxPeers} people).</p>}
@@ -304,8 +317,10 @@ function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps
             type="button"
             className="btn btn--primary"
             disabled={busy || isFull}
+            aria-busy={making}
             onClick={makeInvite}
           >
+            {making && <Toilet />}
             {making ? 'Making code…' : invite === null ? 'Invite a person' : 'New invite code'}
           </button>
           <p role="status" className="collab-message">
@@ -321,14 +336,11 @@ function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps
             label="Reply code: paste what your guest sends back"
             action="Connect"
             busyAction="Connecting…"
-            busy={connecting}
             error={answerError}
             onEdit={() => setAnswerError(null)}
-            onSubmit={async (code) => {
-              setConnecting(true)
-              await run(session.acceptAnswer(code), () => setInvite(null), setAnswerError)
-              setConnecting(false)
-            }}
+            onSubmit={(code) =>
+              run(session.acceptAnswer(code), () => setInvite(null), setAnswerError)
+            }
           />
         </>
       )}
@@ -374,10 +386,10 @@ export function SessionDialog({
   const roomState = useSyncExternalStore(room.subscribe, room.getSnapshot)
   const titleId = useId()
   const [joinError, setJoinError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   const content = useRef<HTMLDivElement>(null)
   const startButton = useRef<HTMLButtonElement>(null)
   const ended = useRef(false)
+  const lastJoin = useRef(0)
 
   /**
    * Ends the session. The confirm button unmounts at once, so focus first moves to the content
@@ -400,12 +412,13 @@ export function SessionDialog({
 
   // A short room code goes through the server; a long pd1. invite code is joined by hand.
   const join = async (code: string): Promise<void> => {
+    lastJoin.current += 1
+    const current = lastJoin.current
     setJoinError(null)
-    setBusy(true)
     const result =
       normalizeRoomCode(code) === null ? await session.join(code) : await room.join(code)
-    setBusy(false)
-    if (!result.ok) setJoinError(result.error)
+    // A cancelled join can end after a newer one started; its error belongs to nobody.
+    if (!result.ok && current === lastJoin.current) setJoinError(result.error)
   }
 
   const start = (): void => {
@@ -426,7 +439,8 @@ export function SessionDialog({
         {(roomState.phase === 'joining' ||
           (roomState.phase === 'connecting' && state.phase === 'waiting')) && (
           <>
-            <p role="status">
+            <p role="status" className="collab-wait">
+              <Toilet />
               {roomState.phase === 'joining' && state.phase !== 'waiting'
                 ? `Joining room ${formatRoomCode(roomState.code)}. Waiting for the host to let you in…`
                 : 'Connecting to the host…'}
@@ -451,7 +465,6 @@ export function SessionDialog({
                 label="Room code from the host"
                 action="Join"
                 busyAction="Joining…"
-                busy={busy}
                 error={joinError}
                 onSubmit={join}
                 onEdit={() => setJoinError(null)}
@@ -467,11 +480,17 @@ export function SessionDialog({
         {state.phase === 'waiting' && roomState.phase === 'off' && (
           <>
             {state.answerCode === null ? (
-              <p>Making your reply code…</p>
+              <p className="collab-wait">
+                <Toilet />
+                Making your reply code…
+              </p>
             ) : (
               <CodeBox label="Reply code: send it to the host" value={state.answerCode} />
             )}
-            <p role="status">Waiting for the host to paste your reply code…</p>
+            <p role="status" className="collab-wait">
+              {state.answerCode !== null && <Toilet />}
+              Waiting for the host to paste your reply code…
+            </p>
             <button type="button" className="btn" onClick={() => session.cancel()}>
               Cancel
             </button>
