@@ -249,6 +249,13 @@ describe('drawing texts', () => {
     expect(DRAWING_GUIDE.trim()).not.toBe('')
     expect(snakeCaseWords.filter((word) => !knownNames.includes(word))).toEqual([])
   })
+
+  it('given the guide and the method, ask for a 256 px export, not a fixed scale', () => {
+    for (const text of [DRAWING_GUIDE, DRAW_METHOD]) {
+      expect(text).toContain('256 px')
+      expect(text).not.toContain('scale of 8')
+    }
+  })
 })
 
 describe('createMcpServer', () => {
@@ -263,6 +270,7 @@ describe('createMcpServer', () => {
 
     expect(tools).toHaveLength(37)
     expect(tools.slice(0, 36)).toEqual(toolDefinitions())
+    expect(tools[36]?.description).toContain('once per conversation')
     expect(tools[36]).toMatchObject({
       name: 'get_drawing_guide',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -282,6 +290,7 @@ describe('createMcpServer', () => {
     expect(DRAW_METHOD).toContain('get_drawing_guide')
     expect(DRAW_METHOD).toContain('Before the first apply_ops, plan everything')
     expect(DRAW_METHOD).toContain('Export at most one more time')
+    expect(DRAW_METHOD).toContain('once per conversation')
     expect(DRAW_METHOD.length).toBeLessThan(2048)
     await client.close()
   })

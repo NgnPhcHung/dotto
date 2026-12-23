@@ -93,7 +93,7 @@ const ARGS_SCHEMA_BY_TOOL = {
 const DRAWING_GUIDE_TOOL = {
   name: 'get_drawing_guide',
   description:
-    'Returns the pixel-art method: palette, shading, outlines, animation and checks. Call it once before your first drawing.',
+    'Returns the pixel-art method: palette, shading, outlines, animation and checks. Call it once per conversation, before your first drawing; do not call it again if the guide is already above.',
   inputSchema: { type: 'object' as const, properties: {}, additionalProperties: false },
 }
 
@@ -163,7 +163,7 @@ export async function handleCallTool(
 const DRAW_PROMPT = { name: 'draw', description: 'Draw something in Dotto' }
 
 /** How to draw in each mode. Sent to every client; some cut `instructions` at 2,048 characters. */
-export const DRAW_METHOD = `Call get_drawing_guide once before your first drawing: it has the full pixel-art method.
+export const DRAW_METHOD = `Call get_drawing_guide once per conversation, before your first drawing (not again if the guide is already above): it has the full pixel-art method.
 Before you draw, call get_document_info and read drawMode.
 - blast: draw the finished picture in as few calls as you can.
 - realtime: the user watches the picture being drawn by hand. Work like a human pixel artist, in stages, big to small, one or more apply_ops calls per stage. Never send the whole picture at once.
@@ -184,7 +184,7 @@ Draw like a hand:
 - Go top to bottom and left to right. Finish one part, then go to the nearest one.
 - Draw a main shape before the parts attached to it.
 
-After the last stage, call export_png with a scale of 8 or more, look, and fix what you see with apply_ops. Export at most one more time, only to confirm the fixes. Avoid jagged lines, shading all around the edge and too many similar colors.`
+After the last stage, call export_png with a scale that makes the short side 256 px or more, look, and fix what you see with apply_ops. Export at most one more time, only to confirm the fixes. Avoid jagged lines, shading all around the edge and too many similar colors.`
 
 const DRAW_PROMPT_TEXT = `For this drawing request, use only the dotto tools. If I have not said what to draw yet, ask me.
 
