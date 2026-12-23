@@ -170,7 +170,8 @@ export const createRoomController = ({
 
     const current = new AbortController()
     run = current
-    setState(isRoomLost ? { phase: 'hosting', code: null, message: null } : { phase: 'opening' })
+    if (isRoomLost) hostingMessage(null, null)
+    else setState({ phase: 'opening' })
     const opened = await signaling.open()
     if (!isLive(current)) {
       if (opened.ok) void signaling.close(opened.value)
@@ -178,11 +179,8 @@ export const createRoomController = ({
     }
     if (!opened.ok) {
       run = null
-      setState(
-        isRoomLost
-          ? { phase: 'hosting', code: null, message: SHARING_UNAVAILABLE_MESSAGE }
-          : { phase: 'failed', message: SHARING_UNAVAILABLE_MESSAGE },
-      )
+      if (isRoomLost) hostingMessage(null, SHARING_UNAVAILABLE_MESSAGE)
+      else setState({ phase: 'failed', message: SHARING_UNAVAILABLE_MESSAGE })
       return err(SHARING_UNAVAILABLE_MESSAGE)
     }
     // Starting locks the editor and clears undo, so it waits until the room is open.

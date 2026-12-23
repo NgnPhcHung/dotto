@@ -7,7 +7,12 @@ import type {
 } from '@dotto/contract'
 import { describe, expect, it, vi } from 'vitest'
 import { err, ok, type Result } from '../../../shared/result.ts'
-import { type CollabSession, type CollabState, SESSION_FULL_MESSAGE } from './collab-session.ts'
+import {
+  type CollabPeer,
+  type CollabSession,
+  type CollabState,
+  SESSION_FULL_MESSAGE,
+} from './collab-session.ts'
 import {
   createRoomController,
   HOST_NO_ANSWER_MESSAGE,
@@ -23,6 +28,7 @@ const GUEST_A = 'b'.repeat(32)
 const GUEST_B = 'c'.repeat(32)
 const ROOM: RoomOpened = { room: 'K7Q4PX', hostKey: HOST_KEY }
 const GUEST: GuestAuth = { room: 'K7Q4PX', guestId: GUEST_A }
+const GUEST_PEER: CollabPeer = { slot: 1, name: 'Guest 1', color: '#4363d8' }
 
 const flush = async (): Promise<void> => {
   for (let n = 0; n < 20; n += 1) await Promise.resolve()
@@ -34,10 +40,13 @@ const fakeSession = () => {
   const listeners = new Set<() => void>()
   let state: CollabState = { phase: 'idle', message: null }
   let offerCount = 0
-  const setPhase = (phase: 'idle' | 'waiting' | 'hosting' | 'joined'): void => {
+  const setPhase = (
+    phase: 'idle' | 'waiting' | 'hosting' | 'joined',
+    peers: readonly CollabPeer[] = [],
+  ): void => {
     if (phase === 'idle') state = { phase, message: null }
-    else if (phase === 'waiting') state = { phase, answerCode: 'pd1.answer' }
-    else state = { phase, you: 0, peers: [], connecting: [], cursors: [], message: null }
+    else if (phase === 'waiting') state = { phase }
+    else state = { phase, you: 0, peers, connecting: [], cursors: [], message: null }
     for (const listener of listeners) listener()
   }
   const session = {
@@ -323,7 +332,7 @@ describe('room controller: host', () => {
     expect(t.room.getSnapshot()).toEqual({ phase: 'off' })
     resolveOpen({ ok: true, value: ROOM })
 
-    expect((await hosting).ok).toBe(false)
+    expect(await hosting).toEqual(err('Sharing was cancelled'))
     expect(t.signaling.close).toHaveBeenCalledWith(ROOM)
     expect(t.session.start).not.toHaveBeenCalled()
     expect(t.room.getSnapshot()).toEqual({ phase: 'off' })
@@ -363,7 +372,7 @@ describe('room controller: host', () => {
     t.signaling.pollHost.mockResolvedValueOnce({ ok: false, error: 'gone' })
     await t.room.host()
     await flush()
-    const sessionBefore = t.session.getSnapshot()
+    t.setPhase('hosting', [GUEST_PEER])
     t.signaling.open.mockResolvedValueOnce({
       ok: true,
       value: { room: 'M3N8RT', hostKey: HOST_KEY },
@@ -373,12 +382,27 @@ describe('room controller: host', () => {
     await flush()
 
     expect(t.session.start).toHaveBeenCalledOnce()
-    expect(t.session.getSnapshot()).toBe(sessionBefore)
+    expect(t.session.getSnapshot()).toMatchObject({ phase: 'hosting', peers: [GUEST_PEER] })
     expect(t.room.getSnapshot()).toEqual({ phase: 'hosting', code: 'M3N8RT', message: null })
     expect(t.signaling.pollHost).toHaveBeenLastCalledWith(
       { room: 'M3N8RT', hostKey: HOST_KEY },
       expect.any(AbortSignal),
     )
+  })
+
+  it('two Retry clicks after the room is lost: only one new room opens', async () => {
+    const t = setup()
+    t.signaling.pollHost.mockResolvedValueOnce({ ok: false, error: 'gone' })
+    await t.room.host()
+    await flush()
+
+    const first = t.room.host()
+    const second = t.room.host()
+
+    expect(await second).toEqual(err('A room is already open'))
+    expect(await first).toEqual(ok(undefined))
+    expect(t.signaling.open).toHaveBeenCalledTimes(2)
+    expect(t.session.start).toHaveBeenCalledOnce()
   })
 
   it('retry after the room is lost that fails again: the message stays, the session runs', async () => {
