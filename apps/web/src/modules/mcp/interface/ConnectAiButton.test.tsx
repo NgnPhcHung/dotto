@@ -688,7 +688,7 @@ describe('ConnectAiButton: AI new_document confirm', () => {
     expect(dialogs.every((el) => el.hasAttribute('open'))).toBe(true)
   })
 
-  it('no answer in 60 seconds: closes itself, answers an error and keeps the drawing', async () => {
+  it('no answer in 45 seconds: closes itself, answers an error and keeps the drawing', async () => {
     const { service } = setup()
     const socket = connectLocalHelper()
     const before = service.getDocumentInfo().width
@@ -697,7 +697,7 @@ describe('ConnectAiButton: AI new_document confirm', () => {
     vi.useFakeTimers()
     askNewDocument(socket, 'n1')
 
-    act(() => vi.advanceTimersByTime(59_999))
+    act(() => vi.advanceTimersByTime(44_999))
     const isOpenBefore = screen.queryByRole('alertdialog') !== null
     act(() => vi.advanceTimersByTime(1))
     vi.useRealTimers()

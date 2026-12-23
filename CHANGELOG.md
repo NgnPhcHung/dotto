@@ -15,7 +15,7 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 
 ### Changed
 
-- The AI confirm dialog now waits 1 minute (was 15 seconds) before it closes by itself.
+- The AI confirm dialog now waits 45 seconds (was 15 seconds) before it closes by itself.
 - A more consistent design, and dialogs that work better with keyboards and screen readers.
 - The New drawing dialog groups size presets and a custom size. The Export PNG panel shows a preview and the output size.
 - Zooming is animated, and the view keeps gliding for a moment after you drag to move it and let go.

@@ -19,8 +19,9 @@ export const LIMITS = {
   // pixels in one live log entry; a live update stays near 512 KB and is cheap to decode; bigger cels are sent in chunks
   maxLiveOpPixels: 65_536,
   maxFps: 30,
-  // how long the tab's confirm dialog waits for the user; both servers wait longer than this
-  confirmTimeoutMs: 60_000,
+  // how long the tab's confirm dialog waits for the user; both servers wait up to 10 s longer,
+  // which must stay under the 60 s default request timeout of MCP clients
+  confirmTimeoutMs: 45_000,
   // the brush size slider of the pencil and the eraser
   maxBrushSize: 32,
   // the canvas zoom range (MIN_ZOOM and MAX_ZOOM in the editor camera)

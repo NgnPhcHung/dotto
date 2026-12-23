@@ -13,9 +13,9 @@ import { openRedis, replyKey, requestKey } from './redis.ts'
 const REPLY_WAIT_SECONDS = 20
 // Server wait a call still needs when the tab picks it up, so the tab never acts after the AI got a failure.
 const MIN_LEFT_MS = 3_000
-// 60 s dialog + 3 s HOST_WAIT_MS of start_session or join_session + 2 s for the reply POST = 65 s.
+// 45 s dialog + 3 s HOST_WAIT_MS of start_session or join_session + 2 s for the reply POST = 50 s.
 const CONFIRM_MIN_LEFT_MS = LIMITS.confirmTimeoutMs + 5_000
-// 70 s: CONFIRM_MIN_LEFT_MS plus 5 s, so the tab may pick a confirm call up to 5 s late.
+// 55 s: CONFIRM_MIN_LEFT_MS plus 5 s, so the tab may pick a confirm call up to 5 s late.
 export const CONFIRM_REPLY_WAIT_SECONDS = (CONFIRM_MIN_LEFT_MS + 5_000) / 1_000
 // Longer than the longest reply wait, so a call never expires while its caller still waits.
 const QUEUE_TTL_SECONDS = CONFIRM_REPLY_WAIT_SECONDS + 5

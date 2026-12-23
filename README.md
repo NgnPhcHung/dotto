@@ -128,7 +128,7 @@ flowchart LR
   B --> A
 ```
 
-The 36 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 60 seconds, nothing changes.
+The 36 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 45 seconds, nothing changes.
 
 - `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, play state, active layer, color, tool, brush size, undo and redo state, recent colors, the session lock, the zoom (when the canvas is on screen), and the Draw together state (off, hosting, joining, or joined, with the room code).
 - `get_region`: reads a rectangle of pixels (up to 64 x 64) from one layer. You can pass a frame number (starting at 1).
@@ -172,7 +172,7 @@ The view tools need the editor tab open with the canvas on screen. If it is not,
 ## Privacy and limits
 
 - Your drawing stays in your browser. It is saved there (autosave) and is never stored on a server.
-- Tool calls and their replies pass through Redis for a short time and expire within 75 seconds. Replies can include pixels the AI reads with get_region and images from export_png. A call can include a drawing file sent with open_document.
+- Tool calls and their replies pass through Redis for a short time and expire within 60 seconds. Replies can include pixels the AI reads with get_region and images from export_png. A call can include a drawing file sent with open_document.
 - Your private link token is kept in your browser's localStorage.
 - Anyone with your link can draw on your page, so keep it private.
 - When you draw together, your drawing and cursor go directly to the other people's browsers. With a room code, the server keeps the connection codes (which hold your IP address) for up to 30 minutes, only to pass them between the host and the guests; it never sees the drawing. The browsers share their IP addresses with each other and with Google's STUN server (stun.l.google.com), so they can find a direct link.

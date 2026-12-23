@@ -184,10 +184,11 @@ Timeouts and TTLs (`relay-bridge.ts`, `handlers.ts`):
 | Value | Seconds | Where |
 |---|---|---|
 | Wait for the tab's reply | 20 | `REPLY_WAIT_SECONDS` |
+| Wait for the reply of a tool that asks the user | 55 | `CONFIRM_REPLY_WAIT_SECONDS` |
 | Request queue expiry | 60 | `QUEUE_TTL_SECONDS` |
 | Reply slot expiry | 60 | `REPLY_TTL_SECONDS` |
 | Poll wait | 25 | `POLL_WAIT_SECONDS` |
-| Function max duration | 60 | `vercel.json` |
+| Function max duration | 90 | `vercel.json` |
 | Redis connect timeout | 5 (5,000 ms) | `redis.ts` |
 
 Token: 32 lowercase hex characters (128 random bits), made in the tab with `crypto.getRandomValues` and kept in `localStorage` under `dotto.relay-token` (`relay-bridge.adapter.ts`). The server checks the format with `isRelayToken` (`api/_lib/relay-token.ts`) and answers 404 for any other value. The server does not store the token; it is only part of the Redis keys.
@@ -287,7 +288,7 @@ Other caps in code: reply and WebSocket payload 2 MiB; one cel (v1 layer `data`)
 | Decision | Why | Cost or trade-off |
 |---|---|---|
 | Relay over Redis, not a WebSocket on Vercel | Functions are short-lived, so a function cannot hold a socket to a tab (this is an inference from the design; the code comments say only that each call opens its own connection). The queue lets two separate requests meet. | Adds Redis. Each call uses several Redis commands and one connection per call (the code notes that Upstash bills every command). |
-| Long poll for the tab link | The tab only makes outbound requests; one poll waits up to 25 s on `BLPOP`. | Constant polling while connected. Function max duration is set to 60 s. |
+| Long poll for the tab link | The tab only makes outbound requests; one poll waits up to 25 s on `BLPOP`. | Constant polling while connected. Function max duration is set to 90 s. |
 | Token in the URL, no OAuth | The user adds one connector link once. Token is stored in `localStorage` so the link stays the same. (README steps cover the user side.) | The link is a bearer secret. Anyone with it can draw in the tab. |
 | Stateless MCP | A new server and transport per request, no session (`sessionIdGenerator: undefined`). Fits serverless functions. | No server-to-client stream. GET and DELETE return 405. |
 | Client-only storage | The tab owns the document; IndexedDB autosave plus a JSON file. Matches the non-goals (no accounts, no cloud save). | Data lives in one browser. Nothing is shared or synced. |

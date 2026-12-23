@@ -70,9 +70,13 @@ describe('vercel.json', () => {
 })
 
 describe('createRelayBridge.call: reply wait', () => {
+  it('a confirm tool is answered before an MCP client gives up after its default 60 s', () => {
+    expect(CONFIRM_REPLY_WAIT_SECONDS).toBeLessThan(60)
+  })
+
   it.each<[ToolName, unknown, number]>([
-    ['new_document', { width: 32, height: 32 }, 70],
-    ['start_session', undefined, 70],
+    ['new_document', { width: 32, height: 32 }, 55],
+    ['start_session', undefined, 55],
     ['set_fps', { fps: 12 }, 20],
   ])(
     '%s %j: waits %i s for the reply, and the queue lives longer than that',
@@ -91,7 +95,7 @@ describe('createRelayBridge.call: reply wait', () => {
 
 describe('readDeliverableRequest', () => {
   const NOW = 1_000_000
-  // A confirm tool waits 70 s for its reply, any other tool 20 s.
+  // A confirm tool waits 55 s for its reply, any other tool 20 s.
   const wrap = (tool: string, args: unknown, waitMs: number, leftMs: number): string =>
     JSON.stringify({
       queuedAt: NOW + leftMs - waitMs,
@@ -100,14 +104,14 @@ describe('readDeliverableRequest', () => {
   const NEW_DOC = { width: 32, height: 32 }
 
   it.each([
-    ['new_document', NEW_DOC, 70_000, 65_000, 'deliver'],
-    ['new_document', NEW_DOC, 70_000, 64_999, 'stale'],
-    ['clear_palette', undefined, 70_000, 70_000, 'deliver'],
-    ['clear_palette', undefined, 70_000, 61_000, 'stale'],
-    ['open_document', { document: '{}' }, 70_000, 65_000, 'deliver'],
-    ['start_session', undefined, 70_000, 64_999, 'stale'],
-    ['join_session', { code: 'ABC123' }, 70_000, 65_000, 'deliver'],
-    ['join_session', { code: 'ABC123' }, 70_000, 10_000, 'stale'],
+    ['new_document', NEW_DOC, 55_000, 50_000, 'deliver'],
+    ['new_document', NEW_DOC, 55_000, 49_999, 'stale'],
+    ['clear_palette', undefined, 55_000, 55_000, 'deliver'],
+    ['clear_palette', undefined, 55_000, 46_000, 'stale'],
+    ['open_document', { document: '{}' }, 55_000, 50_000, 'deliver'],
+    ['start_session', undefined, 55_000, 49_999, 'stale'],
+    ['join_session', { code: 'ABC123' }, 55_000, 50_000, 'deliver'],
+    ['join_session', { code: 'ABC123' }, 55_000, 10_000, 'stale'],
     ['end_session', undefined, 20_000, 3_000, 'deliver'],
     ['set_fps', { fps: 12 }, 20_000, 3_000, 'deliver'],
     ['set_fps', { fps: 12 }, 20_000, 2_999, 'stale'],

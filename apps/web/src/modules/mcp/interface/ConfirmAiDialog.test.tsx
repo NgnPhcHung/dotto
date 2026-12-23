@@ -33,7 +33,7 @@ describe('ConfirmAiDialog', () => {
 
     expect(within(dialog).getByText(CLEAR_PALETTE.message)).toBeTruthy()
     expect(within(dialog).getByText(CLEAR_PALETTE.note)).toBeTruthy()
-    expect(within(dialog).getByText(/closes by itself after 60 seconds/)).toBeTruthy()
+    expect(within(dialog).getByText(/closes by itself after 45 seconds/)).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Clear' }).className).toContain('btn--danger')
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(onConfirm).toHaveBeenCalledOnce()

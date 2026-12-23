@@ -107,7 +107,7 @@ const REFUSED_MESSAGES: Record<Exclude<ConfirmAnswer, 'ok'>, string> = {
 }
 const NO_SESSION_MESSAGE = 'Draw together is not available in this tab.'
 const SESSION_RUNNING_MESSAGE = 'A session is already running.'
-// The confirm may already have used 60 of the 65 s the server has left at pickup.
+// The confirm may already have used 45 of the 50 s the server has left at pickup.
 const HOST_WAIT_MS = 3_000
 const START_SESSION_REQUEST: ConfirmRequest = {
   title: 'Draw together from AI',
@@ -465,7 +465,7 @@ const startSession = (
   })
 }
 
-// Joining waits up to 90 s for the host, past the server's 70 s confirm wait: only a quick error is told.
+// Joining waits up to 90 s for the host, past the server's 55 s confirm wait: only a quick error is told.
 const joinSession = (
   service: EditorService,
   session: SessionControls,
