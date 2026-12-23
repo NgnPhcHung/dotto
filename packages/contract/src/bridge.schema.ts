@@ -111,7 +111,7 @@ export type SessionInfo = {
   readonly phase: 'off' | 'hosting' | 'joining' | 'joined'
   /** The room code to share; null until the room is open, or when there is no room. */
   readonly roomCode: string | null
-  /** Why the room has no code, like "Room codes are not available right now." */
+  /** Why the room has no code, like "Sharing is not available, try again". */
   readonly message: string | null
 }
 /** How the tab shows what the AI draws. */

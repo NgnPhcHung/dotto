@@ -30,6 +30,11 @@ export type WsBridge = {
 // Same cap as the companion server's maxPayload. Counted in UTF-16 units, so it is a loose upper bound.
 const MAX_MESSAGE_LENGTH = 2 * 1024 * 1024
 const NORMAL_CLOSE = 1000
+export const FIRST_RETRY_MS = 1000
+const MAX_RETRY_MS = 30_000
+
+/** Backoff shared by both bridges: doubles each time, up to 30 s. */
+export const nextRetryMs = (ms: number): number => Math.min(ms * 2, MAX_RETRY_MS)
 
 const parseJson = (text: string): unknown => {
   try {
@@ -46,7 +51,8 @@ const readMessage = (data: unknown): unknown => {
   return isAcceptedText ? parseJson(data) : undefined
 }
 
-// No auto-reconnect: the user reconnects with "Connect AI", so a replaced tab does not steal it back.
+// Reconnects by itself only after the socket opened once, and never once replaced, so a replaced tab
+// does not steal the link back.
 export const createWsBridge = ({
   url,
   onMessage,
@@ -56,6 +62,9 @@ export const createWsBridge = ({
   let status: BridgeStatus = 'disconnected'
   let socket: BridgeSocket | null = null
   let hadError = false
+  let hasOpened = false
+  let retryMs = FIRST_RETRY_MS
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
 
   const setStatus = (next: BridgeStatus): void => {
     if (next === status) return
@@ -81,10 +90,23 @@ export const createWsBridge = ({
     if (socket === current) current.send(JSON.stringify(response))
   }
 
+  const scheduleRetry = (): void => {
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      if (!attachSocket()) scheduleRetry()
+    }, retryMs)
+    retryMs = nextRetryMs(retryMs)
+  }
+
   const handleClose = (event: CloseEvent): void => {
     release()
     if (event.code === BRIDGE_CLOSE_REPLACED) {
       setStatus('replaced')
+      return
+    }
+    if (hasOpened) {
+      setStatus('connecting')
+      scheduleRetry()
       return
     }
     setStatus(hadError ? 'error' : 'disconnected')
@@ -99,16 +121,17 @@ export const createWsBridge = ({
     }
   }
 
-  const connect = (): void => {
-    if (status === 'connecting' || status === 'connected') return
+  // Returns false when the browser refuses to create the socket.
+  const attachSocket = (): boolean => {
     const next = openSocket()
-    if (!next) {
-      setStatus('error')
-      return
-    }
+    if (!next) return false
     hadError = false
     socket = next
-    next.onopen = () => setStatus('connected')
+    next.onopen = () => {
+      hasOpened = true
+      retryMs = FIRST_RETRY_MS
+      setStatus('connected')
+    }
     next.onerror = () => {
       hadError = true
     }
@@ -118,10 +141,23 @@ export const createWsBridge = ({
         // No reply can be sent: the server times the call out and tells the AI.
       })
     }
+    return true
+  }
+
+  const connect = (): void => {
+    if (status === 'connecting' || status === 'connected') return
+    hasOpened = false
+    retryMs = FIRST_RETRY_MS
+    if (!attachSocket()) {
+      setStatus('error')
+      return
+    }
     setStatus('connecting')
   }
 
   const disconnect = (): void => {
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = null
     const current = socket
     release()
     current?.close(NORMAL_CLOSE)

@@ -32,7 +32,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 
 ## What's new
 
-The current version is 1.3.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
+The current version is 1.4.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
 
 ## How to use
 
@@ -46,7 +46,9 @@ Open the live site (its link is in the repo's About box on GitHub). Pick a tool 
 2. The host sends the code to a guest.
 3. The guest clicks Share, types the code under Join a drawing, and clicks Join.
 
-The browsers then connect directly. Up to 4 people can join, the host included. If room codes are not available, the host gets a long invite code to send instead, and the guest sends back a reply code.
+The browsers then connect directly. Up to 4 people can join, the host included. If room codes are not available, the host sees "Sharing is not available, try again" with a Retry button.
+
+To run locally, use `pnpm dev`: room codes work with no setup. Redis is optional: `REDIS_URL=redis://localhost:6379 pnpm dev`.
 
 ### Let Claude draw (hosted, no install)
 
@@ -128,7 +130,7 @@ flowchart LR
   B --> A
 ```
 
-The 36 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 45 seconds, nothing changes.
+The 37 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 45 seconds, nothing changes.
 
 - `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, play state, active layer, color, tool, brush size, undo and redo state, recent colors, the session lock, the AI drawing mode, the zoom (when the canvas is on screen), and the Draw together state (off, hosting, joining, or joined, with the room code).
 - `get_region`: reads a rectangle of pixels (up to 64 x 64) from one layer. You can pass a frame number (starting at 1).
@@ -166,6 +168,7 @@ The 36 MCP tools. Five of them ask you first: you must click OK in the editor ta
 - `start_session` (**asks for OK**): starts a Draw together room and returns the room code. Anyone with the code can see and change the drawing.
 - `join_session` (**asks for OK**): joins a Draw together room with a room code. The host's drawing replaces yours.
 - `end_session`: ends the Draw together session, or stops joining a room.
+- `get_drawing_guide`: returns the pixel-art method (palette, shading, outlines, animation and checks). The AI calls it once before its first drawing. It works even when the editor tab is closed.
 
 The view tools need the editor tab open with the canvas on screen. If it is not, they return an error.
 

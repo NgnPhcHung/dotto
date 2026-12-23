@@ -6,6 +6,9 @@ const CONNECT_TIMEOUT_MS = 5_000
 /** Request queue of one editor tab. */
 export const requestKey = (token: string): string => `req:${token}`
 
+/** Id of the newest poll of one editor tab. */
+export const pollerKey = (token: string): string => `poll:${token}`
+
 /** Reply slot of one call. The token is part of the key, so a reply needs the token too. */
 export const replyKey = (token: string, id: string): string => `res:${token}:${id}`
 

@@ -51,6 +51,7 @@ const LABELS: Record<BridgeStatus, string> = {
 const RELAY_ERROR_LABEL = 'Lost the link to the AI. Try again.'
 const RELAY_WAITING_LABEL = 'Waiting for AI'
 const DRAW_MODE_STORAGE_KEY = 'dotto.ai-draw-mode'
+const LINK_STORAGE_KEY = 'dotto.ai-link'
 const DRAW_MODE_LABELS: Record<DrawMode, string> = { blast: 'Blast', realtime: 'Realtime' }
 
 const COPY_LINK_LABELS: Record<CopyState, string> = {
@@ -88,6 +89,36 @@ const saveDrawMode = (drawMode: DrawMode): void => {
   }
 }
 
+// -- Link was on --
+
+// Per tab (sessionStorage), so a reload brings the link back only in the tab that had it.
+const loadLinkMode = (): Mode | null => {
+  try {
+    const saved = sessionStorage.getItem(LINK_STORAGE_KEY)
+
+    return saved === 'relay' || saved === 'local' ? saved : null
+  } catch {
+    // Storage is blocked by the browser: the link does not come back after a reload.
+    return null
+  }
+}
+
+const saveLinkMode = (mode: Mode): void => {
+  try {
+    sessionStorage.setItem(LINK_STORAGE_KEY, mode)
+  } catch {
+    // Storage is blocked by the browser: the link does not come back after a reload.
+  }
+}
+
+const clearLinkMode = (): void => {
+  try {
+    sessionStorage.removeItem(LINK_STORAGE_KEY)
+  } catch {
+    // Storage is blocked by the browser: there is no flag to clear.
+  }
+}
+
 // -- Draw together --
 
 const NO_SESSION: SessionInfo = { phase: 'off', roomCode: null, message: null }
@@ -99,6 +130,8 @@ const createSessionControls = (room: RoomController, session: CollabSession): Se
 
     return phase === 'joining' || phase === 'connecting'
   }
+  // The session starts only once the room is open, so the AI is told it is hosting already.
+  const isOpeningRoom = (): boolean => room.getSnapshot().phase === 'opening'
 
   return {
     info: () => {
@@ -111,13 +144,14 @@ const createSessionControls = (room: RoomController, session: CollabSession): Se
           : { ...NO_SESSION, phase }
       }
       if (phase === 'joined') return { ...NO_SESSION, phase }
+      if (isOpeningRoom()) return { ...NO_SESSION, phase: 'hosting' }
       if (phase === 'waiting' || isJoiningRoom()) return { ...NO_SESSION, phase: 'joining' }
 
       return NO_SESSION
     },
     host: () => room.host(),
     join: (code) => room.join(code),
-    end: () => (isJoiningRoom() ? room.cancel() : session.end()),
+    end: () => (isJoiningRoom() || isOpeningRoom() ? room.cancel() : session.end()),
   }
 }
 
@@ -302,7 +336,7 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
   const service = useEditorService()
   const bridgeRef = useRef<WsBridge | null>(null)
   const [token] = useState(loadRelayToken)
-  const [mode, setMode] = useState<Mode>('relay')
+  const [mode, setMode] = useState<Mode>(() => loadLinkMode() ?? 'relay')
   const [status, setStatus] = useState<BridgeStatus>('disconnected')
   const [helpOpen, setHelpOpen] = useState(false)
   const helpTrigger = useRef<HTMLButtonElement | null>(null)
@@ -318,11 +352,16 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
     const readView = (): ViewControls | null => viewRef?.current ?? null
     const bridge = createBridge(mode, service, token, readDrawMode, confirm, readView, session)
     bridgeRef.current = bridge
-    // A dropped or closed bridge cannot carry the answer: the confirm closes as a failure.
+    // A dropped or closed bridge cannot carry the answer: the confirm closes as a failure. A relay
+    // poll that fails does not drop it, as its reply goes by a separate POST.
     const unsubscribe = bridge.subscribe((next) => {
       setStatus(next)
-      if (!isLive(next)) dismiss()
+      const isSocketDrop = mode === 'local' && next === 'connecting'
+      if (!isLive(next) || isSocketDrop) dismiss()
+      if (next === 'replaced') clearLinkMode()
     })
+    // The cleanup below never clears the flag, so this also starts the link again under StrictMode.
+    if (loadLinkMode() === mode) bridge.connect()
     setStatus(bridge.getStatus())
     return () => {
       bridge.disconnect()
@@ -345,6 +384,11 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
     if (next === 'blast') service.redraw()
   }
 
+  const changeMode = (next: Mode): void => {
+    clearLinkMode()
+    setMode(next)
+  }
+
   const closeHelp = (): void => setHelpOpen(false)
 
   const openHelp = (e: MouseEvent<HTMLButtonElement>): void => {
@@ -354,9 +398,11 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
 
   const toggleConnection = (e: MouseEvent<HTMLButtonElement>): void => {
     if (live) {
+      clearLinkMode()
       bridgeRef.current?.disconnect()
       return
     }
+    saveLinkMode(mode)
     bridgeRef.current?.connect()
     if (mode === 'relay') openHelp(e)
   }
@@ -404,7 +450,7 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
               <input
                 type="checkbox"
                 checked={mode === 'local'}
-                onChange={(e) => setMode(e.target.checked ? 'local' : 'relay')}
+                onChange={(e) => changeMode(e.target.checked ? 'local' : 'relay')}
               />
               Use the local helper app instead (advanced)
             </label>

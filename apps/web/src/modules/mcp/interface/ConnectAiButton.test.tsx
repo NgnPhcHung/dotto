@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  type RenderOptions,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import { createRef, type RefObject } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
@@ -67,6 +75,7 @@ const fakeCollab = (roomState: RoomState = ROOM_OFF, collabState: CollabState = 
 const setup = (
   viewRef?: RefObject<ViewControls | null>,
   collab: ReturnType<typeof fakeCollab> = fakeCollab(),
+  renderOptions: RenderOptions = {},
 ) => {
   vi.stubGlobal('WebSocket', FakeWebSocket)
   vi.stubGlobal(
@@ -85,6 +94,7 @@ const setup = (
         <ConnectAiButton viewRef={viewRef} />
       </CollabProvider>
     </EditorProvider>,
+    renderOptions,
   )
   return { ...view, service }
 }
@@ -120,6 +130,7 @@ afterEach(() => {
   vi.useRealTimers()
   cleanup()
   localStorage.clear()
+  sessionStorage.clear()
   sockets.length = 0
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -514,11 +525,14 @@ describe('ConnectAiButton', () => {
     expect(isChecked('Realtime')).toBe(true)
   })
 
-  it('AI drawing: storage that throws shows Blast and switching still works', () => {
+  it('AI drawing: storage that throws shows Blast, and switching, Connect and Disconnect still work', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('storage blocked')
     })
     const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+    const removeItem = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new Error('storage blocked')
     })
     setup()
@@ -526,10 +540,21 @@ describe('ConnectAiButton', () => {
     const isBlastFirst = isChecked('Blast')
 
     fireEvent.click(screen.getByRole('radio', { name: 'Realtime' }))
+    const isRealtimeChecked = isChecked('Realtime')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    const toggleLink = (): void => {
+      act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      act(() => screen.getByRole('button', { name: 'Disconnect AI' }).click())
+    }
 
+    expect(toggleLink).not.toThrow()
     expect(isBlastFirst).toBe(true)
-    expect(isChecked('Realtime')).toBe(true)
+    expect(isRealtimeChecked).toBe(true)
     expect(setItem).toHaveBeenCalledWith('dotto.ai-draw-mode', 'realtime')
+    expect(setItem).toHaveBeenCalledWith('dotto.ai-link', 'relay')
+    expect(removeItem).toHaveBeenCalledWith('dotto.ai-link')
+    expect(screen.getByRole('button', { name: 'Connect AI' })).toBeTruthy()
   })
 
   it('AI drawing: switching the mode does not reconnect the bridge', () => {
@@ -843,7 +868,14 @@ const askTool = (socket: FakeSocket, tool: string): Promise<void> =>
     socket.onmessage?.({ data: JSON.stringify({ id: 's1', tool }) })
   })
 
-const HOSTING: CollabState = { phase: 'hosting', you: 0, peers: [], cursors: [], message: null }
+const HOSTING: CollabState = {
+  phase: 'hosting',
+  you: 0,
+  peers: [],
+  connecting: [],
+  cursors: [],
+  message: null,
+}
 
 describe('ConnectAiButton: AI Draw together', () => {
   it.each([
@@ -855,10 +887,22 @@ describe('ConnectAiButton: AI Draw together', () => {
       { phase: 'hosting', roomCode: 'K7Q4PX', message: null },
     ],
     [
-      'a hosted room with no codes',
-      { phase: 'hosting', code: null, message: 'Room codes are not available right now.' },
+      'a hosted room that was lost',
+      { phase: 'hosting', code: null, message: 'Sharing is not available, try again' },
       HOSTING,
-      { phase: 'hosting', roomCode: null, message: 'Room codes are not available right now.' },
+      { phase: 'hosting', roomCode: null, message: 'Sharing is not available, try again' },
+    ],
+    [
+      'a room that opens',
+      { phase: 'opening' },
+      COLLAB_IDLE,
+      { phase: 'hosting', roomCode: null, message: null },
+    ],
+    [
+      'a room that could not open',
+      { phase: 'failed', message: 'Sharing is not available, try again' },
+      COLLAB_IDLE,
+      { phase: 'off', roomCode: null, message: null },
     ],
     [
       'a room that is joining',
@@ -897,6 +941,17 @@ describe('ConnectAiButton: AI Draw together', () => {
     expect(collab.session.end).not.toHaveBeenCalled()
   })
 
+  it('end_session while the room opens: cancels the opening', async () => {
+    const collab = fakeCollab({ phase: 'opening' })
+    setup(undefined, collab)
+    const socket = connectLocalHelper()
+
+    await askTool(socket, 'end_session')
+
+    expect(collab.room.cancel).toHaveBeenCalledOnce()
+    expect(collab.session.end).not.toHaveBeenCalled()
+  })
+
   it('end_session while hosting: ends the session', async () => {
     const collab = fakeCollab({ phase: 'hosting', code: 'K7Q4PX', message: null }, HOSTING)
     setup(undefined, collab)
@@ -906,5 +961,217 @@ describe('ConnectAiButton: AI Draw together', () => {
 
     expect(collab.session.end).toHaveBeenCalledOnce()
     expect(collab.room.cancel).not.toHaveBeenCalled()
+  })
+})
+
+// -- Link comes back by itself --
+
+const LINK_KEY = 'dotto.ai-link'
+const RELAY_TOKEN = '0123456789abcdef0123456789abcdef'
+const DROPPED = 1006
+
+const relayPolls = (): Array<RequestInit | undefined> =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([url]) => String(url).startsWith('/api/relay/poll'))
+    .map(([, init]) => init)
+
+const clickConnect = (): void =>
+  act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+
+const clickDisconnect = (): void =>
+  act(() => screen.getByRole('button', { name: 'Disconnect AI' }).click())
+
+describe('ConnectAiButton: the AI link comes back by itself', () => {
+  it.each([
+    { mode: 'relay', chooseBridge: () => undefined },
+    { mode: 'local', chooseBridge: useLocalHelper },
+  ])('Connect AI in $mode mode: keeps the mode for this tab', ({ mode, chooseBridge }) => {
+    setup()
+    chooseBridge()
+
+    clickConnect()
+
+    expect(sessionStorage.getItem(LINK_KEY)).toBe(mode)
+  })
+
+  it('a reload after Connect AI (relay), under StrictMode: one poll loop starts by itself with the same token and no help', () => {
+    localStorage.setItem('dotto.relay-token', RELAY_TOKEN)
+    const first = setup()
+    clickConnect()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    first.unmount()
+
+    setup(undefined, fakeCollab(), { reactStrictMode: true })
+
+    const livePolls = relayPolls().filter((init) => init?.signal?.aborted === false)
+    expect(livePolls).toHaveLength(1)
+    expect(fetch).toHaveBeenCalledWith(`/api/relay/poll?token=${RELAY_TOKEN}`, expect.anything())
+    expect(screen.getByText('Waiting for AI')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Disconnect AI' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(sessionStorage.getItem(LINK_KEY)).toBe('relay')
+  })
+
+  it('a reload after Connect AI (local helper): opens the socket by itself in local mode', () => {
+    sessionStorage.setItem(LINK_KEY, 'local')
+    setup()
+
+    act(() => sockets[0]?.onopen?.())
+
+    expect(sockets).toHaveLength(1)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(screen.getByText('AI connected')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    openHelp()
+    expect(screen.getByRole('checkbox', { name: /Use the local helper app/ })).toHaveProperty(
+      'checked',
+      true,
+    )
+  })
+
+  it('a reload where the link cannot connect: shows the normal not-connected state', () => {
+    sessionStorage.setItem(LINK_KEY, 'local')
+    setup()
+
+    act(() => sockets[0]?.onclose?.({ code: DROPPED }))
+
+    expect(screen.getByText('Not connected')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Connect AI' })).toBeTruthy()
+  })
+
+  it('a new tab: does not start the link', () => {
+    setup()
+
+    expect(fetch).not.toHaveBeenCalled()
+    expect(sockets).toHaveLength(0)
+    expect(screen.getByText('Not connected')).toBeTruthy()
+  })
+
+  it('a reload after Disconnect AI: does not start the link', () => {
+    const first = setup()
+    clickConnect()
+    clickDisconnect()
+    first.unmount()
+
+    setup()
+
+    expect(sessionStorage.getItem(LINK_KEY)).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+    expect(screen.getByText('Not connected')).toBeTruthy()
+  })
+
+  it('a replaced tab: forgets the link, so a reload does not start it', () => {
+    const first = setup()
+    useLocalHelper()
+    clickConnect()
+    act(() => sockets[0]?.onopen?.())
+
+    act(() => sockets[0]?.onclose?.({ code: 4001 }))
+    first.unmount()
+    setup()
+
+    expect(sessionStorage.getItem(LINK_KEY)).toBeNull()
+    expect(sockets).toHaveLength(1)
+  })
+
+  it('a mode change: forgets the link, so a reload starts it in neither mode', () => {
+    const first = setup()
+    clickConnect()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Use the local helper app/ }))
+    first.unmount()
+    setup()
+
+    expect(sessionStorage.getItem(LINK_KEY)).toBeNull()
+    expect(relayPolls()).toHaveLength(0)
+    expect(sockets).toHaveLength(0)
+  })
+
+  it('local helper drop with a confirm open: the confirm closes as cancelled and a new socket opens after 1 s', async () => {
+    const { service } = setup()
+    const socket = connectLocalHelper()
+    const before = service.getDocumentInfo().width
+    vi.useFakeTimers()
+    askNewDocument(socket, 'n1')
+
+    act(() => socket.onclose?.({ code: DROPPED }))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByText('Connecting…')).toBeTruthy()
+    act(() => vi.advanceTimersByTime(999))
+    expect(sockets).toHaveLength(1)
+    act(() => vi.advanceTimersByTime(1))
+    const next = sockets[1]
+    if (!next) throw new Error('no new socket was created')
+    act(() => next.onopen?.())
+    await askTool(next, 'get_document_info')
+
+    expect(screen.getByText('AI connected')).toBeTruthy()
+    expect(repliesOf(socket)).toEqual([])
+    expect(repliesOf(next)).toEqual([{ id: 's1', ok: true, result: expect.anything() }])
+    expect(service.getDocumentInfo().width).toBe(before)
+  })
+
+  it('Disconnect AI while it waits to reconnect: stops reconnecting', () => {
+    setup()
+    const socket = connectLocalHelper()
+    vi.useFakeTimers()
+    act(() => socket.onclose?.({ code: DROPPED }))
+
+    clickDisconnect()
+    act(() => vi.advanceTimersByTime(60_000))
+
+    expect(sockets).toHaveLength(1)
+    expect(screen.getByText('Not connected')).toBeTruthy()
+    expect(sessionStorage.getItem(LINK_KEY)).toBeNull()
+  })
+
+  it('unmount while it waits to reconnect: no socket opens after it', () => {
+    const view = setup()
+    const socket = connectLocalHelper()
+    vi.useFakeTimers()
+    act(() => socket.onclose?.({ code: DROPPED }))
+
+    view.unmount()
+    vi.advanceTimersByTime(60_000)
+
+    expect(sockets).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('relay connected: a failed poll does not close a waiting confirm, and Replace still posts the reply', async () => {
+    setup()
+    const replies: Array<unknown> = []
+    const polls = [
+      Response.json({ id: 'i1', tool: 'get_document_info' }),
+      Response.json({ id: 'n1', tool: 'new_document', args: { width: 16, height: 4 } }),
+      new Response('down', { status: 500 }),
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init: RequestInit) => {
+        if (url.startsWith('/api/relay/reply')) {
+          replies.push(JSON.parse(String(init.body)))
+
+          return Promise.resolve(new Response(null, { status: 200 }))
+        }
+
+        return polls.shift() ?? new Promise(() => undefined)
+      }),
+    )
+    clickConnect()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await screen.findByRole('alertdialog', { name: 'New drawing from AI' })
+    await vi.waitFor(() => expect(relayPolls()).toHaveLength(3))
+    await act(async () => undefined)
+
+    expect(confirmDialog()).toBeTruthy()
+    expect(screen.getByText('Waiting for AI')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+
+    await vi.waitFor(() => expect(replies).toHaveLength(2))
+    expect(replies[1]).toEqual({ id: 'n1', ok: true, result: null })
+    expect(await screen.findByText('AI connected')).toBeTruthy()
   })
 })

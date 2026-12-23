@@ -35,14 +35,12 @@ describe('useCopy', () => {
 
   it('a failed result stays until the next click by default', async () => {
     stubClipboard(fail)
-    const onFail = vi.fn()
-    const { result } = renderHook(() => useCopy('x', { onFail }))
+    const { result } = renderHook(() => useCopy('x'))
 
     await act(async () => result.current.copy())
     act(() => vi.advanceTimersByTime(COPY_RESET_MS * 5))
 
     expect(result.current.state).toBe('failed')
-    expect(onFail).toHaveBeenCalledTimes(1)
   })
 
   it('a failed result resets after 2 seconds with resetFailed', async () => {

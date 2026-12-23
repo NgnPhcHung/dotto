@@ -448,6 +448,7 @@ const hostingWith = (cursors: { slot: number; x: number; y: number }[]): CollabS
   phase: 'hosting',
   you: 0,
   peers: [ALICE, BOB],
+  connecting: [],
   cursors,
   message: null,
 })

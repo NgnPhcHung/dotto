@@ -8,8 +8,6 @@ export const COPY_RESET_MS = 2000
 export type UseCopyOptions = {
   /** When true a failed result also resets after `COPY_RESET_MS`; otherwise it stays until the next click. */
   resetFailed?: boolean
-  /** Called when the clipboard write fails, for example to select the text for a hand copy. */
-  onFail?: () => void
 }
 
 export type UseCopyResult = {
@@ -27,7 +25,7 @@ export type UseCopyResult = {
  * announcement; unmounting clears both.
  */
 export function useCopy(text: string, options: UseCopyOptions = {}): UseCopyResult {
-  const { resetFailed = false, onFail } = options
+  const { resetFailed = false } = options
   const [state, setState] = useState<CopyState>('idle')
   const [announced, setAnnounced] = useState<CopyState>('idle')
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -55,7 +53,6 @@ export function useCopy(text: string, options: UseCopyOptions = {}): UseCopyResu
       await navigator.clipboard.writeText(text)
     } catch {
       next = 'failed'
-      onFail?.()
     }
     if (unmounted.current) return
     clearPending()

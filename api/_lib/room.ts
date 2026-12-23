@@ -12,7 +12,6 @@ import {
   type RoomOpened,
   type ToHostMessage,
 } from '@dotto/contract'
-import type { Redis } from 'ioredis'
 import { openRedis } from './redis.ts'
 import { notFound } from './relay-token.ts'
 
@@ -28,10 +27,20 @@ const MAX_KNOCKS_PER_WINDOW = 20
 const MAX_BODY_BYTES = 32 * 1024
 const OPEN_ATTEMPTS = 5
 
-type RoomRedis = Pick<
-  Redis,
-  'set' | 'get' | 'exists' | 'del' | 'expire' | 'incr' | 'sadd' | 'sismember' | 'rpush' | 'blpop'
->
+/** The Redis calls the room makes. ioredis fits it; so does the in-memory store of `pnpm dev`. */
+export type RoomRedis = {
+  set(key: string, value: string, ex: 'EX', seconds: number, nx: 'NX'): Promise<'OK' | null>
+  get(key: string): Promise<string | null>
+  exists(...keys: Array<string>): Promise<number>
+  del(...keys: Array<string>): Promise<number>
+  expire(key: string, seconds: number): Promise<number>
+  incr(key: string): Promise<number>
+  sadd(key: string, member: string): Promise<number>
+  sismember(key: string, member: string): Promise<number>
+  rpush(key: string, value: string): Promise<number>
+  blpop(key: string, timeoutSeconds: number): Promise<[string, string] | null>
+  disconnect(): void
+}
 
 const roomKey = (room: string): string => `room:${room}`
 const hostBoxKey = (room: string): string => `room:${room}:host`
@@ -226,16 +235,23 @@ const readAction = (request: Request): string => {
   return url.searchParams.get('action') ?? url.pathname.split('/').at(-1) ?? ''
 }
 
-/** Room mailbox: /api/room/<action>, POST only. Secrets ride in the body, never in the URL. */
-export const handleRoom = async (request: Request): Promise<Response> => {
+/** Room mailbox on any store: one store per request, disconnected when the request ends. */
+export const handleRoomWith = async (
+  openStore: () => RoomRedis,
+  request: Request,
+): Promise<Response> => {
   const name = readAction(request)
   const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : undefined
   if (!action) return notFound()
 
-  const redis = openRedis()
+  const redis = openStore()
   try {
     return await action(redis, request)
   } finally {
     redis.disconnect()
   }
 }
+
+/** Room mailbox: /api/room/<action>, POST only. Secrets ride in the body, never in the URL. */
+export const handleRoom = (request: Request): Promise<Response> =>
+  handleRoomWith(openRedis, request)

@@ -7,7 +7,11 @@ import type { RoomSignaling, SignalError } from './room-signaling.port.ts'
 
 export type RoomState =
   | { readonly phase: 'off' }
-  /** code is null while the room opens, and after it could not open or was closed. */
+  /** Host: the room opens; the session starts only once it is open. */
+  | { readonly phase: 'opening' }
+  /** Host: the room could not open, so no session started. host() tries again. */
+  | { readonly phase: 'failed'; readonly message: string }
+  /** code is null while a lost room opens again, and with a message after it was lost. */
   | { readonly phase: 'hosting'; readonly code: string | null; readonly message: string | null }
   /** Guest: knocked, waiting for the host's offer. The session is still idle. */
   | { readonly phase: 'joining'; readonly code: string }
@@ -17,11 +21,14 @@ export type RoomState =
 export type RoomController = {
   subscribe(listener: () => void): () => void
   getSnapshot(): RoomState
-  /** Starts the session and opens a room. When the room cannot open, the session still runs. */
+  /**
+   * Opens a room, then starts the session. Also the retry: after a failed open, or after the
+   * room was lost, when it opens a new room for the running session.
+   */
   host(): Promise<Result<void>>
   /** Joins the room with this code; resolves once the answer is with the host. */
   join(text: string): Promise<Result<void>>
-  /** Guest: stops joining. */
+  /** Guest: stops joining. Host: stops opening the room, also a lost one. */
   cancel(): void
 }
 
@@ -40,10 +47,9 @@ export const ROOM_FULL_MESSAGE = 'This room is full.'
 export const HOST_NO_ANSWER_MESSAGE = 'The host did not answer. Try again.'
 export const ROOM_BUSY_MESSAGE = 'Too many tries. Wait a minute, then try again.'
 export const ROOM_OFFLINE_MESSAGE = 'Could not reach the server. Check your connection.'
-export const ROOM_UNAVAILABLE_MESSAGE =
-  'Room codes are not available right now. Invite by hand below.'
-export const ROOM_CLOSED_MESSAGE = 'The room code expired. Invite by hand below.'
+export const SHARING_UNAVAILABLE_MESSAGE = 'Sharing is not available, try again'
 const CANCELLED_MESSAGE = 'Joining was cancelled'
+const HOST_CANCELLED_MESSAGE = 'Sharing was cancelled'
 
 const RETRY_MS = 3_000
 // A host serves one guest at a time; past this, a guest that got an offer but sent no answer is skipped.
@@ -141,7 +147,7 @@ export const createRoomController = ({
       if (!polled.ok) {
         if (polled.error === 'gone') {
           hostAuth = null
-          hostingMessage(null, ROOM_CLOSED_MESSAGE)
+          hostingMessage(null, SHARING_UNAVAILABLE_MESSAGE)
           return
         }
         await sleep(RETRY_MS)
@@ -158,21 +164,34 @@ export const createRoomController = ({
   }
 
   const host = async (): Promise<Result<void>> => {
-    if (state.phase !== 'off') return err('A room is already open')
-    const started = session.start()
-    if (!started.ok) return started
+    const isRoomLost = state.phase === 'hosting' && state.message !== null
+    const canOpen = state.phase === 'off' || state.phase === 'failed' || isRoomLost
+    if (!canOpen) return err('A room is already open')
 
     const current = new AbortController()
     run = current
-    hostingMessage(null, null)
+    if (isRoomLost) hostingMessage(null, null)
+    else setState({ phase: 'opening' })
     const opened = await signaling.open()
     if (!isLive(current)) {
       if (opened.ok) void signaling.close(opened.value)
-      return ok(undefined)
+      return err(HOST_CANCELLED_MESSAGE)
     }
     if (!opened.ok) {
-      hostingMessage(null, ROOM_UNAVAILABLE_MESSAGE)
-      return ok(undefined)
+      run = null
+      if (isRoomLost) hostingMessage(null, SHARING_UNAVAILABLE_MESSAGE)
+      else setState({ phase: 'failed', message: SHARING_UNAVAILABLE_MESSAGE })
+      return err(SHARING_UNAVAILABLE_MESSAGE)
+    }
+    // Starting locks the editor and clears undo, so it waits until the room is open.
+    if (!isRoomLost) {
+      const started = session.start()
+      if (!started.ok) {
+        run = null
+        void signaling.close(opened.value)
+        setState({ phase: 'off' })
+        return started
+      }
     }
 
     hostAuth = opened.value
@@ -237,7 +256,9 @@ export const createRoomController = ({
   const join = async (text: string): Promise<Result<void>> => {
     const code = normalizeRoomCode(text)
     if (code === null) return err(INVALID_ROOM_CODE_MESSAGE)
-    if (state.phase !== 'off') return err('Leave the current room first')
+    if (state.phase !== 'off' && state.phase !== 'failed') {
+      return err('Leave the current room first')
+    }
     if (session.getSnapshot().phase === 'hosting') {
       return err('End your session before you join another one')
     }
@@ -253,9 +274,17 @@ export const createRoomController = ({
   }
 
   const cancel = (): void => {
-    if (state.phase !== 'joining' && state.phase !== 'connecting') return
+    // A lost room opening again: the session and its guests stay, only the open stops.
+    if (state.phase === 'hosting' && state.code === null && state.message === null) {
+      stopRun()
+      hostingMessage(null, SHARING_UNAVAILABLE_MESSAGE)
+      return
+    }
+    const isOpening = state.phase === 'opening'
+    if (!isOpening && state.phase !== 'joining' && state.phase !== 'connecting') return
     stopRun()
-    session.cancel()
+    // While the room opens, no session has started yet.
+    if (!isOpening) session.cancel()
     setState({ phase: 'off' })
   }
 

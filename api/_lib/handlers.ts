@@ -1,16 +1,20 @@
+import { randomUUID } from 'node:crypto'
 import { type BridgeResponse, BridgeResponseSchema } from '@dotto/contract'
 import { createMcpServer } from '@dotto/mcp-server/tools'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { openRedis, replyKey, requestKey } from './redis.ts'
+import { openRedis, pollerKey, replyKey, requestKey } from './redis.ts'
 import {
   createRelayBridge,
   failure,
+  QUEUE_TTL_SECONDS,
   readDeliverableRequest,
   STALE_CALL_MESSAGE,
 } from './relay-bridge.ts'
 import { isRelayToken, notFound } from './relay-token.ts'
 
 const POLL_WAIT_SECONDS = 25
+// Outlives every poll that is still waiting, so a live poll never loses its id.
+const POLLER_TTL_SECONDS = POLL_WAIT_SECONDS * 2
 const REPLY_TTL_SECONDS = 60
 // Same cap as the local helper's WebSocket payload.
 const MAX_REPLY_BYTES = 2 * 1024 * 1024
@@ -75,6 +79,33 @@ const storeReply = async (
   await Promise.all([redis.rpush(key, JSON.stringify(reply)), redis.expire(key, REPLY_TTL_SECONDS)])
 }
 
+// A poll the browser ended (reload, StrictMode) still waits in BLPOP, as the server is not told.
+// Each poll writes its own id; the tab runs one poll at a time, so only the newest one is live.
+const startPoll = async (redis: ReturnType<typeof openRedis>, token: string): Promise<string> => {
+  const pollId = randomUUID()
+  await redis.set(pollerKey(token), pollId, 'EX', POLLER_TTL_SECONDS)
+
+  return pollId
+}
+
+const isNewestPoll = async (
+  redis: ReturnType<typeof openRedis>,
+  token: string,
+  pollId: string,
+): Promise<boolean> => (await redis.get(pollerKey(token))) === pollId
+
+// Back to the head keeps the call order; the live poll waits on the same list and takes it.
+const requeueCall = async (
+  redis: ReturnType<typeof openRedis>,
+  token: string,
+  payload: string,
+): Promise<void> => {
+  const queue = requestKey(token)
+
+  // The caller removes its call when its wait ends; the TTL only covers a caller that died.
+  await Promise.all([redis.lpush(queue, payload), redis.expire(queue, QUEUE_TTL_SECONDS)])
+}
+
 /** Long poll: waits for the next tool call of this tab. 204 when none came in time. */
 export const handlePoll = async (request: Request): Promise<Response> => {
   const token = readQueryToken(request)
@@ -84,8 +115,15 @@ export const handlePoll = async (request: Request): Promise<Response> => {
   const redis = openRedis()
 
   try {
+    const pollId = await startPoll(redis, token)
     const popped = await redis.blpop(requestKey(token), POLL_WAIT_SECONDS)
     if (popped === null) return new Response(null, { status: 204 })
+
+    if (!(await isNewestPoll(redis, token, pollId))) {
+      await requeueCall(redis, token, popped[1])
+
+      return new Response(null, { status: 204 })
+    }
 
     const queued = readDeliverableRequest(popped[1], Date.now())
 

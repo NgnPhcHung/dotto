@@ -1,6 +1,6 @@
 import type { Result } from '../../../shared/result.ts'
 
-// closed and failed are final. failed: the link never opened (host-only 20 s timeout, or setup error), or it was
+// closed and failed are final. failed: the link never opened (host-only 45 s timeout, or setup error), or it was
 // open and the other person could not keep up (the send queue passed the cap).
 export type LinkStatus = 'connecting' | 'open' | 'closed' | 'failed'
 
@@ -27,7 +27,7 @@ export type HostOffer = {
 
 export type GuestAnswer = { link: PeerLink; answerCode: string }
 
-// The host calls createOffer once per guest; the guest calls acceptOffer with the pasted code.
+// The host calls createOffer once per guest; the guest calls acceptOffer with the host's code.
 export type PeerConnector = {
   createOffer(): Promise<Result<HostOffer>>
   acceptOffer(offerCode: string): Promise<Result<GuestAnswer>>
