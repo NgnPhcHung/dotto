@@ -22,6 +22,7 @@ import {
 import { EditorProvider } from './modules/editor/interface/EditorContext.tsx'
 import { installAwayTitle } from './shared/away-title.ts'
 import { installFlushOnHide } from './shared/flush-on-hide.ts'
+import { playStartAnimation } from './shared/start-animation.ts'
 import './styles.css'
 
 const AUTOSAVE_UNAVAILABLE = 'Autosave is not available'
@@ -72,7 +73,7 @@ const createAppRoot = (root: HTMLElement): Root =>
     },
   })
 
-const start = async (root: HTMLElement): Promise<void> => {
+const start = async (root: HTMLElement, shown: Promise<void>): Promise<void> => {
   // Restore before the first render: input on a blank canvas would autosave over the drawing.
   const { service, startupWarning } = await restoreEditor(createIndexedDbStore(), {
     now: () => new Date(),
@@ -103,6 +104,7 @@ const start = async (root: HTMLElement): Promise<void> => {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
 
+  await shown
   createAppRoot(root).render(
     <StrictMode>
       <EditorProvider service={service}>
@@ -114,8 +116,9 @@ const start = async (root: HTMLElement): Promise<void> => {
   )
 }
 
-const showUpdates = (root: HTMLElement): void => {
+const showUpdates = async (root: HTMLElement, shown: Promise<void>): Promise<void> => {
   document.title = 'Updates · Dotto'
+  await shown
   createAppRoot(root).render(
     <StrictMode>
       <UpdatesPage />
@@ -126,6 +129,6 @@ const showUpdates = (root: HTMLElement): void => {
 const root = document.getElementById('root')
 if (root) {
   installAwayTitle()
-  if (isUpdatesPath(window.location.pathname)) showUpdates(root)
-  else start(root).catch((error: unknown) => showFatalError(root, error))
+  const boot = isUpdatesPath(window.location.pathname) ? showUpdates : start
+  boot(root, playStartAnimation(root)).catch((error: unknown) => showFatalError(root, error))
 }
