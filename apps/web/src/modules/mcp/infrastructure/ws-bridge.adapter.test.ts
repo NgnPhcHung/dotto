@@ -1,5 +1,5 @@
 import { BRIDGE_CLOSE_REPLACED, type BridgeResponse } from '@dotto/contract'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type BridgeStatus, createWsBridge } from './ws-bridge.adapter.ts'
 
 const BRIDGE_URL = 'ws://127.0.0.1:7357'
@@ -74,6 +74,21 @@ const setup = () => {
   return { bridge, onMessage, socket, statuses }
 }
 
+const DROPPED = 1006
+
+// Drops the newest socket and returns how long the bridge waits before it opens the next one.
+const dropAndMeasureRetry = (): number => {
+  sockets.at(-1)?.closeFromServer(DROPPED)
+  const droppedAt = Date.now()
+  vi.advanceTimersToNextTimer()
+
+  return Date.now() - droppedAt
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('createWsBridge', () => {
   it('starts disconnected and opens no socket before connect', () => {
     sockets.length = 0
@@ -117,24 +132,142 @@ describe('createWsBridge', () => {
     expect(bridge.getStatus()).toBe('replaced')
   })
 
-  it('a plain close: becomes disconnected, and connect opens a new socket', () => {
+  it('a first connect that never opens: becomes disconnected with no retry, and connect opens a new socket', () => {
+    vi.useFakeTimers()
     const { bridge, socket } = setup()
-    socket.open()
 
-    socket.closeFromServer(1006)
+    socket.closeFromServer(DROPPED)
+    vi.advanceTimersByTime(60_000)
+    const statusAfterWait = bridge.getStatus()
+    const socketsAfterWait = sockets.length
     bridge.connect()
+
+    expect([statusAfterWait, socketsAfterWait]).toEqual(['disconnected', 1])
 
     expect(sockets).toHaveLength(2)
     expect(bridge.getStatus()).toBe('connecting')
   })
 
-  it('an error then a close: becomes error', () => {
+  it('an error then a close before it opened: becomes error with no retry', () => {
+    vi.useFakeTimers()
     const { bridge, socket } = setup()
 
     socket.fail()
-    socket.closeFromServer(1006)
+    socket.closeFromServer(DROPPED)
+    vi.advanceTimersByTime(60_000)
 
     expect(bridge.getStatus()).toBe('error')
+    expect(sockets).toHaveLength(1)
+  })
+
+  it('a drop after it opened: goes connecting and opens a new socket after 1, 2, 4 ... 30 s', () => {
+    vi.useFakeTimers()
+    const { bridge, socket, statuses } = setup()
+    socket.open()
+
+    const waits = Array.from({ length: 7 }, dropAndMeasureRetry)
+
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 16_000, 30_000, 30_000])
+    expect(sockets).toHaveLength(8)
+    expect(sockets.every((next) => next.url === BRIDGE_URL)).toBe(true)
+    expect(bridge.getStatus()).toBe('connecting')
+    expect(statuses).toEqual(['connecting', 'connected', 'connecting'])
+  })
+
+  it('a new socket that opens: is connected, answers calls, and the next drop waits 1 s again', async () => {
+    vi.useFakeTimers()
+    const { bridge, socket, onMessage } = setup()
+    socket.open()
+    dropAndMeasureRetry()
+    dropAndMeasureRetry()
+    const reopened = sockets[2]
+
+    reopened?.open()
+    reopened?.receive(JSON.stringify(REQUEST))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(bridge.getStatus()).toBe('connected')
+    expect(onMessage).toHaveBeenCalledWith(REQUEST)
+    expect(reopened?.sent.map((text) => JSON.parse(text))).toEqual([RESPONSE])
+    expect(dropAndMeasureRetry()).toBe(1000)
+  })
+
+  it('a reply ready after a drop: is not sent on the new socket', async () => {
+    vi.useFakeTimers()
+    sockets.length = 0
+    const reply = deferred()
+    const bridge = createWsBridge({
+      url: BRIDGE_URL,
+      onMessage: () => reply.promise,
+      WebSocketImpl: FakeSocket,
+    })
+    bridge.connect()
+    sockets[0]?.open()
+    sockets[0]?.receive(JSON.stringify(REQUEST))
+
+    dropAndMeasureRetry()
+    sockets[1]?.open()
+    reply.resolve(RESPONSE)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(sockets.map((next) => next.sent)).toEqual([[], []])
+  })
+
+  it('a new socket the browser refuses: is tried again with the next wait', () => {
+    vi.useFakeTimers()
+    let isRefused = false
+    class RefusingSocket extends FakeSocket {
+      constructor(url: string) {
+        super(url)
+        if (isRefused) throw new Error('blocked')
+      }
+    }
+    sockets.length = 0
+    const bridge = createWsBridge({
+      url: BRIDGE_URL,
+      onMessage: () => RESPONSE,
+      WebSocketImpl: RefusingSocket,
+    })
+    bridge.connect()
+    sockets[0]?.open()
+    isRefused = true
+
+    const firstWait = dropAndMeasureRetry()
+    isRefused = false
+    vi.advanceTimersToNextTimer()
+
+    expect(firstWait).toBe(1000)
+    expect(sockets).toHaveLength(3)
+    expect(bridge.getStatus()).toBe('connecting')
+  })
+
+  it('close with code 4001 after a drop and reconnect: becomes replaced and never reconnects', () => {
+    vi.useFakeTimers()
+    const { bridge, socket } = setup()
+    socket.open()
+    dropAndMeasureRetry()
+    sockets[1]?.open()
+
+    sockets[1]?.closeFromServer(BRIDGE_CLOSE_REPLACED)
+    vi.advanceTimersByTime(60_000)
+
+    expect(bridge.getStatus()).toBe('replaced')
+    expect(sockets).toHaveLength(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('disconnect while it waits to reconnect: stops the retry, no socket opens after it', () => {
+    vi.useFakeTimers()
+    const { bridge, socket, statuses } = setup()
+    socket.open()
+    socket.closeFromServer(DROPPED)
+
+    bridge.disconnect()
+    vi.advanceTimersByTime(60_000)
+
+    expect(sockets).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(statuses).toEqual(['connecting', 'connected', 'connecting', 'disconnected'])
   })
 
   it('a valid request: sends the onMessage result back as JSON', async () => {
