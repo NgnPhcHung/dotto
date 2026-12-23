@@ -136,27 +136,44 @@ it('ends the wait when the last finger lifts, with every touch cancelled', async
   expect(touch('touchstart', 1).defaultPrevented).toBe(false)
 })
 
-it('stops a touch click that no press on the app started', async () => {
-  watch()
-  await tick(2000)
+/** Shows an app button and returns a click on it that tells whether the button heard it. */
+const showButton = (): ((pointerType: string) => boolean) => {
   root.innerHTML = '<button></button>'
   const button = root.querySelector('button') as HTMLButtonElement
-  const heard = vi.fn()
-  button.addEventListener('click', heard)
-  const click = (pointerType: string): void => {
+  return (pointerType) => {
+    const heard = vi.fn()
+    button.addEventListener('click', heard, { once: true })
     const event = new MouseEvent('click', { bubbles: true, cancelable: true })
     button.dispatchEvent(Object.assign(event, { pointerType }))
+    return heard.mock.calls.length === 1
   }
+}
 
-  click('touch')
-  expect(heard).not.toHaveBeenCalled()
-  click('')
-  click('mouse')
-  expect(heard).toHaveBeenCalledTimes(2)
+it.each(['touch', 'pen'])('stops one %s click that no press on the app started', async (type) => {
+  watch()
+  await tick(2000)
+  const click = showButton()
+  expect(click('')).toBe(true)
+  expect(click('mouse')).toBe(true)
+  expect(click(type)).toBe(false)
+  expect(click(type)).toBe(true)
+})
 
-  button.dispatchEvent(new Event('pointerdown', { bubbles: true }))
-  click('touch')
-  expect(heard).toHaveBeenCalledTimes(3)
+it('lets a touch click through after a press on the app', async () => {
+  watch()
+  await tick(2000)
+  const click = showButton()
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  expect(click('touch')).toBe(true)
+})
+
+it('keeps the guard for the app after a touch click on the start screen', async () => {
+  watch()
+  await tick(2000)
+  const splash = root.querySelector('.splash') as HTMLElement
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+  splash.dispatchEvent(Object.assign(event, { pointerType: 'touch' }))
+  expect(showButton()('touch')).toBe(false)
 })
 
 it('shows the app only after the press has been handled, so it cannot reach the app', async () => {

@@ -15,8 +15,10 @@ const firstLoopLeftMs = (root: HTMLElement): number => {
  * again.
  *
  * A finger that went down before this script ran sends no touch events, only a click on whatever
- * is under it when it lifts, which can be a button of the app. So a touch click is stopped until a
- * press has started on the app. Keyboard and script clicks have no `touch` pointer type.
+ * is under it when it lifts, which can be a button of the app. So the first touch or pen click on
+ * the app is stopped, unless a press has started there before it. It stops one click at most, so a
+ * tool that sends clicks without presses is not locked out. Keyboard and script clicks have neither
+ * pointer type.
  *
  * Both also hold after a slow script load, so these listeners are added even when there is no wait.
  *
@@ -42,18 +44,19 @@ export const playStartAnimation = (root: HTMLElement): Promise<void> =>
     }
     window.addEventListener('keydown', onKeyDown, true)
 
-    const onStrayClick = (e: PointerEvent): void => {
-      if (e.pointerType !== 'touch') return
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    const onPointerDown = (): void => {
+    const removeGuard = (): void => {
       if (root.querySelector('.splash')) return
       window.removeEventListener('click', onStrayClick, true)
-      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('pointerdown', removeGuard, true)
+    }
+    const onStrayClick = (e: PointerEvent): void => {
+      if (!['touch', 'pen'].includes(e.pointerType) || root.querySelector('.splash')) return
+      e.preventDefault()
+      e.stopPropagation()
+      removeGuard()
     }
     window.addEventListener('click', onStrayClick, true)
-    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('pointerdown', removeGuard, true)
 
     const leftMs = firstLoopLeftMs(root)
     if (!(leftMs > 0)) {
