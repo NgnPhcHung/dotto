@@ -358,6 +358,17 @@ input[type="number"] {
   height: 16px;
 }
 
+/** Shows after 0.2 s, so a quick action does not flash the toilet. */
+.btn .toilet {
+  animation: toilet-in 1ms 200ms both;
+}
+
+@keyframes toilet-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .btn:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   background: var(--color-surface-2);
 }

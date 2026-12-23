@@ -324,9 +324,11 @@ describe('ExportDialog', () => {
     expect(exportPngFile).toHaveBeenCalledTimes(1)
     const busy = screen.getByRole('button', { name: 'Exporting...' })
     expect(busy.getAttribute('aria-busy')).toBe('true')
+    expect(busy.querySelector('.toilet')?.getAttribute('aria-hidden')).toBe('true')
     await act(async () => saved.resolve({ ok: true, value: undefined }))
     expect(exportPngFile).toHaveBeenCalledTimes(1)
     expect(exportButton().hasAttribute('aria-busy')).toBe(false)
+    expect(exportButton().querySelector('.toilet')).toBeNull()
   })
 
   it('closes after a successful export', async () => {
@@ -355,6 +357,7 @@ describe('ExportDialog', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Could not create the file. Try again, or try a smaller scale.',
     )
+    expect(exportButton().querySelector('.toilet')).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
   })
 
