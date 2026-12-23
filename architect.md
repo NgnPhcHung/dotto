@@ -70,7 +70,7 @@ Dependencies point inward. Not every module has all four folders.
 | `apps/web/src/App.tsx` | Page layout: toolbar, canvas, palette and layers panels, status bar. |
 | `apps/web/src/env.ts` | Reads `VITE_MCP_URL` (local helper URL, `ws://127.0.0.1` or `ws://localhost` only). |
 | `apps/web/src/modules/` | The four business modules (section 4). |
-| `apps/web/src/shared/` | `result.ts` (Result type), `download.ts` (file download), `app-menu.ts` (focus helper that falls back to the phone menu button), `keyboard.ts` (`isTypingTarget` and `isModalOpen` checks for shortcuts), `color-picker/` (HSV color picker), `copy/` (`useCopy` hook for copy to clipboard), `dialog/` (shared native modal dialog), `tabs/` (arrow-key tab navigation and styles), `tooltip/` (tooltip with placement logic). |
+| `apps/web/src/shared/` | `result.ts` (Result type), `download.ts` (file download), `app-menu.ts` (focus helper that falls back to the phone menu button), `keyboard.ts` (`isTypingTarget` and `isModalOpen` checks for shortcuts), `start-animation.ts` (holds the app back until the start screen lid has moved once, or until a press), `color-picker/` (HSV color picker), `copy/` (`useCopy` hook for copy to clipboard), `dialog/` (shared native modal dialog), `tabs/` (arrow-key tab navigation and styles), `toilet/` (toilet icon with a moving lid for loading and waiting states), `tooltip/` (tooltip with placement logic). |
 | `packages/contract/` | zod schemas, `LIMITS`, tool names, bridge messages. |
 | `packages/mcp-server/` | Local helper: stdio MCP server plus WebSocket bridge. |
 | `api/_lib/` | Hosted relay code: handlers, Redis helpers, relay bridge, token check. |

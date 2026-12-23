@@ -10,7 +10,8 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 - Alt + scroll on the canvas changes the brush size.
 - Drag to reorder frames in the timeline and layers in the layers panel.
 - Connect AI can now do everything the editor can, with 36 tools: drawing, layers, frames, palette, selection and moving, view and playback, files (new, open, save and export) and Draw together (host, join, end). It asks you first before it starts a new drawing, opens a drawing, clears the palette, starts sharing or joins a room.
-- A short start screen with the Dotto logo while the app loads.
+- A new toilet logo in the browser tab and on the start screen. A short lid animation of about 1 second plays each time the page loads, and a click or key press skips it.
+- A toilet lid opens and closes while you wait: exporting, Draw together and waiting for the AI. With reduced motion on, the toilet stays still.
 - When you leave the tab for 10 seconds, its title changes to a short fun line. It comes back when you return.
 
 ### Changed
