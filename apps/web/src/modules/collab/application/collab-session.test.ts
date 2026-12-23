@@ -430,6 +430,59 @@ describe('collab session: host', () => {
     ])
   })
 
+  it('connecting: a guest with an accepted reply is listed apart until its link opens', async () => {
+    const world = createWorld()
+    const host = startHost(world)
+    const guest = openTab(world, 'g')
+    const pair = await handshake(world, host, guest)
+    const guest1 = { slot: 1, name: 'Guest 1', color: '#4363d8' }
+
+    expect(host.session.getSnapshot()).toMatchObject({ connecting: [guest1] })
+    expect(peersOf(host.session.getSnapshot())).toEqual([
+      { slot: 0, name: 'Host', color: '#e6194b' },
+    ])
+
+    pair.open()
+    await waitForJoined(guest)
+
+    expect(host.session.getSnapshot()).toMatchObject({ connecting: [] })
+    expect(peersOf(host.session.getSnapshot())).toContainEqual(guest1)
+  })
+
+  it('connecting: a link that fails before it opens leaves the list with the direct-link message', async () => {
+    const world = createWorld()
+    const host = startHost(world)
+    const pair = await handshake(world, host, openTab(world, 'g'))
+
+    pair.drop('failed')
+
+    expect(host.session.getSnapshot()).toMatchObject({
+      connecting: [],
+      message: DIRECT_LINK_FAILED_MESSAGE,
+    })
+  })
+
+  it('connecting: a live guest and a connecting guest each show in their own list, cursors kept', async () => {
+    const world = createWorld()
+    const host = startHost(world)
+    const live = openTab(world, 'a')
+    await connect(world, host, live)
+    live.session.moveCursor({ x: 2, y: 3 })
+    world.clock.advance(50)
+
+    await handshake(world, host, openTab(world, 'b'))
+
+    const state = host.session.getSnapshot()
+    expect(state).toMatchObject({
+      connecting: [{ slot: 2, name: 'Guest 2', color: '#3cb44b' }],
+      cursors: [{ slot: 1, x: 2, y: 3 }],
+    })
+    expect(peersOf(state)).toEqual([
+      { slot: 0, name: 'Host', color: '#e6194b' },
+      { slot: 1, name: 'Guest 1', color: '#4363d8' },
+    ])
+  })
+
   it('roster: names Host and Guest n, one color per slot, and each guest learns its own slot', async () => {
     const world = createWorld()
     const host = startHost(world)

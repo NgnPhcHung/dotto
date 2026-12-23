@@ -2,6 +2,12 @@
 
 All notable changes to Dotto are listed here. Versions follow Semantic Versioning.
 
+## [1.3.1] - 2026-12-23
+
+### Fixed
+
+- After the host pastes a guest's reply code, or a guest joins with the room code, the host now sees "Connecting" and the guest's name until the guest is in or the link fails. Before, the host saw nothing and could think Connect did not work.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

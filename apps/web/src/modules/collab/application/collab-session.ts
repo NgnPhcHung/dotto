@@ -23,6 +23,8 @@ export type CollabState =
       readonly you: number | null
       /** Everyone with an open link, self included. */
       readonly peers: readonly CollabPeer[]
+      /** Host: guests whose reply code was accepted but whose link is not open yet; guest: always []. */
+      readonly connecting: readonly CollabPeer[]
       /** Other people's cursors. */
       readonly cursors: readonly CollabCursor[]
       readonly message: string | null
@@ -231,6 +233,12 @@ export const createCollabSession = (deps: CollabDeps): CollabSession => {
       .sort((a, b) => a.slot - b.slot),
   ]
 
+  const hostConnecting = (host: HostSession): CollabPeer[] =>
+    [...host.guests.values()]
+      .filter((guest) => guest.stage === 'connecting')
+      .map((guest) => peerOf(guest.slot))
+      .sort((a, b) => a.slot - b.slot)
+
   const buildState = (): CollabState => {
     if (!session) return { phase: 'idle', message: notice }
     if (session.role === 'joining') return { phase: 'waiting', answerCode: null }
@@ -244,11 +252,19 @@ export const createCollabSession = (deps: CollabDeps): CollabSession => {
         phase: 'hosting',
         you: HOST_SLOT,
         peers: hostRoster(session),
+        connecting: hostConnecting(session),
         cursors,
         message: notice,
       }
     }
-    return { phase: 'joined', you: session.you, peers: session.peers, cursors, message: notice }
+    return {
+      phase: 'joined',
+      you: session.you,
+      peers: session.peers,
+      connecting: [],
+      cursors,
+      message: notice,
+    }
   }
 
   const publish = (): void => {
@@ -531,7 +547,10 @@ export const createCollabSession = (deps: CollabDeps): CollabSession => {
     if (!guest) return err('Make an invite first')
 
     const accepted = await guest.offer.acceptAnswer(code)
-    if (accepted.ok && guest.stage === 'invited') guest.stage = 'connecting'
+    if (accepted.ok && guest.stage === 'invited') {
+      guest.stage = 'connecting'
+      publish()
+    }
 
     return accepted
   }

@@ -32,20 +32,21 @@
   color: var(--color-warning);
 }
 
+.collab-wait {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* An empty live region stays mounted; cancel its flex gap instead of hiding it. */
-.collab-message:empty {
+.collab-message:empty,
+.collab-wait:empty {
   margin-bottom: calc(var(--space-3) * -1);
 }
 
 .collab-copy-status:empty,
 .collab-message--field:empty {
   margin-bottom: calc(var(--space-2) * -1);
-}
-
-.collab-wait {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 /* Keeps "Joining…" and its toilet inside the 96px below. Two classes beat `.btn`, loaded later. */

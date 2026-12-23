@@ -13,6 +13,7 @@ const labelOf = (state: CollabState, room: RoomState): string => {
   if (room.phase === 'joining') return JOINING
   if (state.phase === 'idle') return 'Share'
   if (state.phase === 'waiting') return JOINING
+  if (state.phase === 'hosting' && state.connecting.length > 0) return 'Connecting…'
   const count = `${state.peers.length}/${LIMITS.maxPeers}`
   return `${state.phase === 'hosting' ? 'Sharing' : 'Joined'} ${count}`
 }

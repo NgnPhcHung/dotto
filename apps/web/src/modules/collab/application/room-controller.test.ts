@@ -38,7 +38,7 @@ const fakeSession = () => {
   const setPhase = (phase: 'idle' | 'waiting' | 'hosting' | 'joined'): void => {
     if (phase === 'idle') state = { phase, message: null }
     else if (phase === 'waiting') state = { phase, answerCode: 'pd1.answer' }
-    else state = { phase, you: 0, peers: [], cursors: [], message: null }
+    else state = { phase, you: 0, peers: [], connecting: [], cursors: [], message: null }
     for (const listener of listeners) listener()
   }
   const session = {

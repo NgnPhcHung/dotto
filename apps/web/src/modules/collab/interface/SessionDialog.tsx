@@ -249,7 +249,16 @@ function PeerList({
   )
 }
 
-function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps): JSX.Element {
+function Host({
+  session,
+  room,
+  peers,
+  connecting,
+  you,
+  invite,
+  setInvite,
+  onEnd,
+}: HostProps): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [making, setMaking] = useState(false)
   const [inviteError, setInviteError] = useState<string | null>(null)
@@ -284,6 +293,7 @@ function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps
   const roomCode = room.phase === 'hosting' ? room.code : null
   const isOpening = room.phase === 'hosting' && room.code === null && room.message === null
   const isFull = peers.length >= LIMITS.maxPeers
+  const isConnecting = connecting.length > 0
 
   return (
     <>
@@ -293,6 +303,15 @@ function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps
           {room.message}
         </p>
       )}
+      {/* An empty live region stays mounted, so screen readers announce the text when it arrives. */}
+      <p role="status" className="collab-wait">
+        {isConnecting && (
+          <>
+            <Toilet />
+            Connecting {connecting.map((peer) => peer.name).join(', ')}…
+          </>
+        )}
+      </p>
       {isOpening && (
         <p className="collab-wait">
           <Toilet />
@@ -302,7 +321,7 @@ function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps
       {roomCode !== null && (
         <>
           <RoomCodeBox code={roomCode} />
-          {!isFull && (
+          {!isFull && !isConnecting && (
             <p className="collab-wait">
               <Toilet />
               Waiting for guests…
@@ -313,22 +332,24 @@ function Host({ session, room, peers, you, invite, setInvite, onEnd }: HostProps
       {isFull && <p>The session is full ({LIMITS.maxPeers} people).</p>}
       {roomCode === null && !isOpening && (
         <>
-          <button
-            type="button"
-            className="btn btn--primary"
-            disabled={busy || isFull}
-            aria-busy={making}
-            onClick={makeInvite}
-          >
-            {making && <Toilet />}
-            {making ? 'Making code…' : invite === null ? 'Invite a person' : 'New invite code'}
-          </button>
+          {!isConnecting && (
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={busy || isFull}
+              aria-busy={making}
+              onClick={makeInvite}
+            >
+              {making && <Toilet />}
+              {making ? 'Making code…' : invite === null ? 'Invite a person' : 'New invite code'}
+            </button>
+          )}
           <p role="status" className="collab-message">
             {inviteError}
           </p>
         </>
       )}
-      {roomCode === null && invite !== null && (
+      {roomCode === null && invite !== null && !isConnecting && (
         <>
           <CodeBox label="Invite code: send it to your guest" value={invite} />
           <PasteBox
@@ -361,6 +382,7 @@ type HostProps = {
   session: CollabSession
   room: RoomState
   peers: readonly CollabPeer[]
+  connecting: readonly CollabPeer[]
   you: number | null
   invite: string | null
   setInvite: (invite: string | null) => void
@@ -501,6 +523,7 @@ export function SessionDialog({
             session={session}
             room={roomState}
             peers={state.peers}
+            connecting={state.connecting}
             you={state.you}
             invite={invite}
             setInvite={setInvite}

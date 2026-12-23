@@ -843,7 +843,14 @@ const askTool = (socket: FakeSocket, tool: string): Promise<void> =>
     socket.onmessage?.({ data: JSON.stringify({ id: 's1', tool }) })
   })
 
-const HOSTING: CollabState = { phase: 'hosting', you: 0, peers: [], cursors: [], message: null }
+const HOSTING: CollabState = {
+  phase: 'hosting',
+  you: 0,
+  peers: [],
+  connecting: [],
+  cursors: [],
+  message: null,
+}
 
 describe('ConnectAiButton: AI Draw together', () => {
   it.each([

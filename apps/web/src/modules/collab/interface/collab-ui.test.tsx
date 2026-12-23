@@ -8,6 +8,7 @@ import { err, ok } from '../../../shared/result.ts'
 import {
   type CollabSession,
   type CollabState,
+  DIRECT_LINK_FAILED_MESSAGE,
   HOST_LEFT_MESSAGE,
 } from '../application/collab-session.ts'
 import type { RoomController, RoomState } from '../application/room-controller.ts'
@@ -26,6 +27,7 @@ const hosting = (
   phase: 'hosting',
   you: 0,
   peers: [ALICE, BOB],
+  connecting: [],
   cursors: [],
   message: null,
   ...over,
@@ -94,7 +96,7 @@ const setup = (initial: CollabState) => {
 }
 
 const open = (): void => {
-  fireEvent.click(screen.getByRole('button', { name: /Share|Sharing|Joined|Joining/ }))
+  fireEvent.click(screen.getByRole('button', { name: /Share|Sharing|Joined|Joining|Connecting/ }))
 }
 
 let restore: () => void
@@ -120,7 +122,14 @@ describe('SessionButton', () => {
   it('shows the status and the people count', () => {
     const { set } = setup(hosting())
     expect(screen.getByRole('button', { name: 'Sharing 2/4' })).toBeTruthy()
-    set({ phase: 'joined', you: 0, peers: [ALICE, BOB, BOB2], cursors: [], message: null })
+    set({
+      phase: 'joined',
+      you: 0,
+      peers: [ALICE, BOB, BOB2],
+      connecting: [],
+      cursors: [],
+      message: null,
+    })
     expect(screen.getByRole('button', { name: 'Joined 3/4' })).toBeTruthy()
   })
 
@@ -369,7 +378,14 @@ describe('lock line', () => {
     expect(screen.queryByText(LINE)).toBeNull()
     set(hosting())
     expect(screen.getByText(LINE)).toBeTruthy()
-    set({ phase: 'joined', you: 0, peers: [ALICE, BOB], cursors: [], message: null })
+    set({
+      phase: 'joined',
+      you: 0,
+      peers: [ALICE, BOB],
+      connecting: [],
+      cursors: [],
+      message: null,
+    })
     expect(screen.getByText(LINE)).toBeTruthy()
   })
 })
@@ -710,6 +726,7 @@ describe('confirms', () => {
       phase: 'joined',
       you: 1,
       peers: [ALICE, BOB],
+      connecting: [],
       cursors: [],
       message: null,
     })
@@ -739,6 +756,7 @@ describe('confirms', () => {
       phase: 'joined',
       you: 1,
       peers: [ALICE, BOB],
+      connecting: [],
       cursors: [],
       message: null,
     })
@@ -835,5 +853,82 @@ describe('copy reset', () => {
       vi.advanceTimersByTime(2000)
     })
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+  })
+})
+
+describe('host connecting', () => {
+  const GUEST = { slot: 1, name: 'Guest 1', color: '#4363d8' }
+
+  it('shows the connecting line, hides the invite controls, keeps End session', () => {
+    setup(hosting({ peers: [ALICE], connecting: [GUEST] }))
+    expect(screen.getByRole('button', { name: 'Connecting…' })).toBeTruthy()
+    open()
+    const line = screen.getByText('Connecting Guest 1…')
+    expect(line.getAttribute('role')).toBe('status')
+    expect(line.querySelector('.toilet')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'Invite a person' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'End session' })).toBeTruthy()
+  })
+
+  it('shows the normal host panel when nothing is connecting, with the live region mounted empty', () => {
+    const { set } = setup(hosting({ connecting: [GUEST] }))
+    open()
+    const line = screen.getByText('Connecting Guest 1…')
+
+    set(hosting())
+
+    expect(screen.getByRole('button', { name: 'Invite a person' })).toBeTruthy()
+    expect(screen.queryByText(/Connecting/)).toBeNull()
+    expect(screen.getAllByRole('status')).toContain(line)
+    expect(line.textContent).toBe('')
+  })
+
+  it('room code: keeps the room code and swaps Waiting for guests for the connecting line', () => {
+    const { setRoom, set } = setup(hosting({ peers: [ALICE] }))
+    setRoom({ phase: 'hosting', code: 'K7Q4PX', message: null })
+    open()
+    expect(screen.getByText('Waiting for guests…')).toBeTruthy()
+
+    set(hosting({ peers: [ALICE], connecting: [GUEST] }))
+
+    expect(screen.getByText('K7Q-4PX')).toBeTruthy()
+    expect(screen.getByText('Connecting Guest 1…')).toBeTruthy()
+    expect(screen.queryByText('Waiting for guests…')).toBeNull()
+  })
+
+  it('hides invite and reply fields while connecting, then restores them on failure', async () => {
+    const { session, set } = setup(hosting())
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
+    await screen.findByLabelText(/Invite code/)
+    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: 'REPLY' } })
+    session.acceptAnswer.mockImplementationOnce(async () => {
+      set(hosting({ connecting: [GUEST] }))
+      return ok(undefined)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+
+    expect(await screen.findByText('Connecting Guest 1…')).toBeTruthy()
+    expect(screen.queryByLabelText(/Invite code/)).toBeNull()
+    expect(screen.queryByLabelText(/Reply code/)).toBeNull()
+
+    set(hosting({ message: DIRECT_LINK_FAILED_MESSAGE }))
+    expect(screen.getByRole('button', { name: 'Invite a person' })).toBeTruthy()
+    expect(screen.getByText(DIRECT_LINK_FAILED_MESSAGE)).toBeTruthy()
+  })
+
+  it('keeps code fields hidden while a guest is connecting and the reply is still pending', async () => {
+    const { session, set } = setup(hosting())
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Invite a person' }))
+    await screen.findByLabelText(/Invite code/)
+    fireEvent.change(screen.getByLabelText(/Reply code/), { target: { value: 'REPLY' } })
+    session.acceptAnswer.mockImplementationOnce(() => new Promise(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    set(hosting({ connecting: [GUEST] }))
+
+    expect(await screen.findByText('Connecting Guest 1…')).toBeTruthy()
+    expect(screen.queryByLabelText(/Invite code/)).toBeNull()
+    expect(screen.queryByLabelText(/Reply code/)).toBeNull()
   })
 })
