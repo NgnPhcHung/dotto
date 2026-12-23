@@ -218,7 +218,7 @@ describe('CanvasView', () => {
     putImageData.mockClear()
 
     act(() => {
-      service.applyOps([{ ...paintAt(3, 3), layer }], 'ai', { reveal: true })
+      service.animate(() => service.applyOps([{ ...paintAt(3, 3), layer }], 'ai'))
     })
 
     expect(putImageData).not.toHaveBeenCalled()
@@ -233,12 +233,32 @@ describe('CanvasView', () => {
     putImageData.mockClear()
 
     act(() => {
-      service.applyOps([{ ...paintAt(0, 0), layer }], 'ai', { reveal: true })
-      service.applyOps([{ ...paintAt(5, 5), layer }], 'ai', { reveal: true })
+      service.animate(() => service.applyOps([{ ...paintAt(0, 0), layer }], 'ai'))
+      service.animate(() => service.applyOps([{ ...paintAt(5, 5), layer }], 'ai'))
     })
     const image = putImageData.mock.calls.at(-1)?.[0]
 
     expect([image?.width, image?.height]).toEqual([32, 32])
+    expect(requestFrame).not.toHaveBeenCalled()
+  })
+
+  it('AI batch in realtime with reduced motion: shows at once', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn(() => ({ matches: true })),
+    })
+    const putImageData = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1)
+    const { service } = setup()
+    const layer = service.getSnapshot().activeLayerId
+    Reflect.deleteProperty(window, 'matchMedia')
+    putImageData.mockClear()
+
+    act(() => {
+      service.animate(() => service.applyOps([{ ...paintAt(3, 3), layer }], 'ai'))
+    })
+
+    expect(putImageData).toHaveBeenCalled()
     expect(requestFrame).not.toHaveBeenCalled()
   })
 
@@ -248,7 +268,7 @@ describe('CanvasView', () => {
     const { service } = setup()
     const layer = service.getSnapshot().activeLayerId
     act(() => {
-      service.applyOps([{ ...paintAt(3, 3), layer }], 'ai', { reveal: true })
+      service.animate(() => service.applyOps([{ ...paintAt(3, 3), layer }], 'ai'))
     })
 
     cleanup()

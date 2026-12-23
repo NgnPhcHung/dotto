@@ -10,7 +10,7 @@ import {
 } from 'react'
 import { isModalOpen, isTypingTarget } from '../../../shared/keyboard.ts'
 import { Tooltip } from '../../../shared/tooltip/Tooltip.tsx'
-import { brushStart, type Tool } from '../application/editor.service.ts'
+import { brushStart, type Reveal, type Tool } from '../application/editor.service.ts'
 import type { FrameView } from '../domain/composite.ts'
 import type { Point, Rect } from '../domain/geometry.ts'
 import type { EditorDocument } from '../domain/layer.ts'
@@ -72,7 +72,7 @@ type Viewport = {
     dirty: Rect | 'all',
     revision: number,
     view: FrameView,
-    reveal?: Uint32Array,
+    reveal?: Reveal,
   ): void
   panBy(dx: number, dy: number): void
   zoomWheel(sx: number, sy: number, deltaY: number, time: number): void
@@ -300,9 +300,10 @@ const createViewport = (
     render(next, dirty, revision, frameView, reveal) {
       // The renderer only redraws the rect it is given, so a skipped revision needs a full redraw.
       const isNextRevision = lastRevision !== undefined && revision === lastRevision + 1
+      const steps = reveal?.from === lastRevision && !reduceMotion() ? reveal?.steps : undefined
       lastRevision = revision
       doc = next
-      if (isNextRevision && reveal) renderer.reveal(next, reveal, frameView)
+      if (steps) renderer.reveal(next, steps, frameView)
       else renderer.render(next, isNextRevision ? dirty : 'all', frameView)
       fitIfNeeded()
     },

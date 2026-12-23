@@ -137,6 +137,8 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 **Rendering.** `compositeLayers` (`domain/composite.ts`) merges visible layers bottom to top with source-over alpha, for a given rectangle or the whole document. `canvas-renderer.adapter.ts` draws it with `imageSmoothingEnabled = false` and handles `devicePixelRatio`. `camera.ts` holds `{ zoom, panX, panY }`. Zoom is clamped to `MIN_ZOOM = 1` and `MAX_ZOOM = 64`. It offers `fitCamera`, `zoomAt` (zoom around the cursor), `panBy` and `screenToDoc`.
 
+**Drawn by hand (Realtime).** In Realtime the MCP handlers run a tool inside `EditorService.animate`. The document changes at once, and the service also records `HandStep`s (`domain/hand.ts`): the pixels of each op in the order a hand would paint them, the color the canvas shows there right after the op, and the time the hand needs. They go to the canvas in `EditorState.reveal`. The renderer plays them from a queue with a pencil at the tip, speeds up when more than 30 s is left, and ends with a full redraw of the document. A user change on the canvas is never covered by older steps. A full redraw (a user undo, a switch to Blast with `redraw`) ends the playback at once.
+
 **Persistence.**
 
 - Autosave: `indexeddb-store.adapter.ts` writes the document as JSON text under key `autosave` in the `documents` store of database `dotto`. `AUTOSAVE_MS = 1000` in `editor.service.ts`. Writes run one after another in a chain.
@@ -149,11 +151,13 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 **Three tools** (`packages/contract/src/bridge.schema.ts`): `get_document_info`, `get_region`, `apply_ops`.
 
-- `get_document_info`: width, height, `modifiedAt`, palette, and layers (id, name, visible).
+- `get_document_info`: width, height, `modifiedAt`, palette, layers (id, name, visible) and `drawMode` (`blast` or `realtime`).
 - `get_region`: reads a rectangle (`layer, x, y, w, h`, with `w` and `h` at most 64). Result is `{ rows }` of `#rrggbbaa` strings.
 - `apply_ops`: a batch of ops. Result is `{ applied: n }` or a list of errors with a `path` and `message`.
 
 **How a call is handled in the tab.** `handleBridgeRequest` (`modules/mcp/application/mcp-handlers.ts`) parses the raw message with `BridgeRequestSchema`, then runs the tool on `EditorService` (`getDocumentInfo`, `getRegion`, or `applyOps(ops, 'ai')`). It never throws. Every failure becomes `{ id, ok: false, errors }`. It keeps at most 50 errors (`MAX_ERRORS`) so a reply stays under the 2 MiB cap. An unexpected exception gives the generic message "The editor could not run this tool."
+
+**Drawing method.** `DRAW_METHOD` in `packages/mcp-server/src/tools.ts` tells the AI how to draw in each mode. It goes out as the server `instructions` and in the `draw` prompt; the `apply_ops` description repeats the main rule for clients that ignore instructions.
 
 Both transports use the same server code, `createMcpServer` in `packages/mcp-server/src/tools.ts`. It validates tool arguments with the contract schemas, then calls `bridge.call(tool, args)`. Tool errors are returned as `isError` results.
 

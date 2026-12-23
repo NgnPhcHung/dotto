@@ -8,8 +8,10 @@ import {
 } from '@dotto/contract'
 import { err, ok, type Result } from '../../../shared/result.ts'
 import { parseHex, type Rgba, toHex } from '../domain/color.ts'
+import { compositePixels, type FrameView } from '../domain/composite.ts'
 import { DEFAULT_PALETTE } from '../domain/default-palette.ts'
 import { inBounds, type Point, type Rect, unionRect } from '../domain/geometry.ts'
+import { type HandStep, handDelays, handPath } from '../domain/hand.ts'
 import { createHistory, type HistoryEntry, type LayersSnapshot } from '../domain/history.ts'
 import {
   type Cel,
@@ -48,6 +50,9 @@ export const MAX_BRUSH_SIZE = LIMITS.maxBrushSize
 
 export type Tool = 'pencil' | 'eraser' | 'line' | 'rect' | 'fill' | 'picker' | 'select'
 
+/** What the hand draws to get the canvas from revision `from` to the current one. */
+export type Reveal = { readonly from: number; readonly steps: readonly HandStep[] }
+
 export type EditorState = {
   readonly document: EditorDocument
   readonly activeLayerId: string
@@ -67,8 +72,8 @@ export type EditorState = {
   /** Frames whose pixels the last commit changed. */
   readonly dirtyFrames: readonly number[]
   readonly saveError: boolean
-  // Paint order of the last AI batch, only when it asked for a reveal.
-  readonly reveal: Uint32Array | undefined
+  /** Set only when the last change was made inside `animate`. */
+  readonly reveal: Reveal | undefined
   /** True during a shared session: the document structure, fps and palette cannot change. */
   readonly sessionLocked: boolean
 }
@@ -105,11 +110,11 @@ export type ApplyOpsResult = { ok: true; applied: number } | { ok: false; errors
 export type EditorService = {
   subscribe(listener: () => void): () => void
   getSnapshot(): EditorState
-  applyOps(
-    ops: readonly Op[],
-    source: 'user' | 'ai',
-    options?: { readonly reveal?: boolean },
-  ): ApplyOpsResult
+  applyOps(ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult
+  /** Runs a synchronous change whose pixels the canvas shows as drawn by hand (`reveal`). */
+  animate<TValue>(run: () => TValue): TValue
+  /** Shows the finished drawing at once, also while the hand still draws. */
+  redraw(): void
   addLayer(name?: string): Result<string>
   deleteLayer(id: string): Result<void>
   renameLayer(id: string, name: string): Result<void>
@@ -162,6 +167,10 @@ export type EditorService = {
 
 const AUTOSAVE_MS = 1000
 const DEFAULT_SIDE = 32
+const STROKE_PAUSE_MS = 220
+const BATCH_PAUSE_MS = 900
+// A bigger batch shows at once: its steps would take hundreds of MB.
+const MAX_HAND_PIXELS = 1_000_000
 const MAX_POINTER_COORD = 65_536
 // Palette and fps commits change the saved document but no pixel, so the canvas redraws nothing.
 const NO_PIXELS: Rect = Object.freeze({ x: 0, y: 0, w: 0, h: 0 })
@@ -334,7 +343,8 @@ export const createEditorService = (
   let dirty: Rect | 'all' = 'all'
   let dirtyFrames: readonly number[] = [0]
   let saveError = false
-  let reveal: Uint32Array | undefined
+  let reveal: Reveal | undefined
+  let recording: { readonly from: number; readonly steps: HandStep[] } | undefined
   let saveTimer: unknown
   let saveSeq = 0
   let stroke: OpenStroke | undefined
@@ -411,15 +421,71 @@ export const createEditorService = (
     publish()
   }
 
+  // -- Drawn by hand --
+
+  const frameView = (): FrameView => ({ frame: activeFrame, onion: onionSkin && !playing })
+
+  const instantStep = (indices: Uint32Array): HandStep => {
+    const delays = new Float32Array(indices.length)
+    delays[0] = STROKE_PAUSE_MS
+    return {
+      indices,
+      colors: compositePixels(doc, frameView(), indices),
+      delays,
+      isDrawn: false,
+    }
+  }
+
+  const redrawSteps = (area: Rect | 'all'): HandStep[] => {
+    const { x, y, w, h } = area === 'all' ? { x: 0, y: 0, w: doc.width, h: doc.height } : area
+    if (w === 0 || h === 0) return []
+    const indices = new Uint32Array(w * h)
+    for (let i = 0; i < indices.length; i++) {
+      indices[i] = (y + Math.floor(i / w)) * doc.width + x + (i % w)
+    }
+    return [instantStep(indices)]
+  }
+
+  /** Must run right after the op: later ops change the colors it reads. */
+  const handStep = (op: Op, changed: Uint32Array, pauseMs: number): HandStep => {
+    if (op.op === 'move') return instantStep(changed)
+    const { indices, brush } = handPath(op, changed, doc)
+    const delays = handDelays(indices, brush, doc)
+    delays[0] = pauseMs
+    return {
+      indices,
+      colors: compositePixels(doc, frameView(), indices),
+      delays,
+      isDrawn: true,
+    }
+  }
+
+  const record = (area: Rect | 'all', steps?: readonly HandStep[]): Reveal | undefined => {
+    if (!recording) return undefined
+    recording.steps.push(...(steps ?? redrawSteps(area)))
+    return { from: recording.from, steps: [...recording.steps] }
+  }
+
+  const animate = <TValue>(run: () => TValue): TValue => {
+    recording = { from: revision, steps: [] }
+    try {
+      return run()
+    } finally {
+      recording = undefined
+    }
+  }
+
+  const redraw = (): void => changeView(() => {})
+
   const replaceDocument = (
     next: EditorDocument,
     nextDirty: Rect | 'all',
-    nextReveal?: Uint32Array,
+    steps?: readonly HandStep[],
     nextDirtyFrames: readonly number[] = [activeFrame],
   ): void => {
     doc = next
     if (frameCount(doc) <= 1) playing = false
-    reveal = nextReveal
+    reveal = record(nextDirty, steps)
     revision += 1
     dirty = nextDirty
     dirtyFrames = nextDirtyFrames
@@ -430,13 +496,13 @@ export const createEditorService = (
   const commitDocument = (
     next: EditorDocument,
     nextDirty: Rect | 'all',
-    nextReveal?: Uint32Array,
+    steps?: readonly HandStep[],
     nextDirtyFrames?: readonly number[],
   ): void => {
     replaceDocument(
       { ...next, modifiedAt: deps.now().toISOString() },
       nextDirty,
-      nextReveal,
+      steps,
       nextDirtyFrames,
     )
   }
@@ -567,7 +633,7 @@ export const createEditorService = (
   const changeView = (apply: () => void): void => {
     endStroke()
     apply()
-    reveal = undefined
+    reveal = record('all')
     revision += 1
     dirty = 'all'
     publish()
@@ -665,43 +731,22 @@ export const createEditorService = (
   // An op batch (AI or user) first closes the open stroke. The stroke entry is pushed before the
   // batch entry, so each patch's `before` is the state right before it ran and undo is exact.
   // The drag then goes on as a new stroke, so the rest of it is its own undo entry.
-  const applyOps = (
-    ops: readonly Op[],
-    source: 'user' | 'ai',
-    options?: { readonly reveal?: boolean },
-  ): ApplyOpsResult => {
+  const applyOps = (ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult => {
     const open = stroke
     endStroke()
-    const result = runBatch(ops, source, source === 'ai' && options?.reveal === true)
+    const result = runBatch(ops, source)
     if (open) resumeStroke(open)
     return result
   }
 
-  const runBatch = (
-    ops: readonly Op[],
-    source: 'user' | 'ai',
-    wantReveal: boolean,
-  ): ApplyOpsResult => {
+  const runBatch = (ops: readonly Op[], source: 'user' | 'ai'): ApplyOpsResult => {
     const errors = checkOps(doc, ops, source)
     if (errors.length > 0) return { ok: false, errors }
     // One builder per layer for the whole batch keeps the cost linear in the pixels changed.
     const builders = new Map<string, PatchBuilder>()
-    const seen = wantReveal ? new Uint8Array(Math.ceil((doc.width * doc.height) / 8)) : undefined
-    let order = new Uint32Array(1024)
-    let count = 0
+    let steps: HandStep[] | undefined = recording ? [] : undefined
+    let handPixels = 0
     const painted: string[] = []
-    const mark = (j: number): void => {
-      const bit = 1 << (j & 7)
-      const marks = seen?.[j >>> 3] ?? 0
-      if (!seen || (marks & bit) !== 0) return
-      seen[j >>> 3] = marks | bit
-      if (count === order.length) {
-        const grown = new Uint32Array(order.length * 2)
-        grown.set(order)
-        order = grown
-      }
-      order[count++] = j
-    }
     for (const op of ops) {
       const layer = findLayer(op.layer)
       if (!layer) continue
@@ -714,9 +759,13 @@ export const createEditorService = (
       // Applied at once so a later op in the batch (e.g. fill) sees the earlier ones.
       applyPatch(cel, patch, 'forward')
       if (source === 'user' && op.op !== 'move') painted.push(toHex(parseHex(op.color)))
-      if (seen) {
-        if (op.op === 'pixels') for (const p of op.points) mark(p.y * doc.width + p.x)
-        else for (const j of patch.indices) mark(j)
+      if (steps) {
+        handPixels += patch.indices.length
+        if (handPixels > MAX_HAND_PIXELS) steps = undefined
+        else {
+          const pauseMs = steps.length === 0 ? BATCH_PAUSE_MS : STROKE_PAUSE_MS
+          steps.push(handStep(op, patch.indices, pauseMs))
+        }
       }
     }
     const patches = [...builders.values()].map((b) => b.build()).filter((p) => p.indices.length > 0)
@@ -724,11 +773,7 @@ export const createEditorService = (
       const label = source === 'ai' ? `AI · ${ops.length} ops` : 'Draw'
       history.push({ kind: 'pixels', label, patches })
       rememberColors(painted)
-      commitDocument(
-        doc,
-        patchesDirty(patches, doc.width),
-        seen ? order.slice(0, count) : undefined,
-      )
+      commitDocument(doc, patchesDirty(patches, doc.width), steps)
       for (const patch of patches) emitPatch(patch, patch.after)
     }
     return { ok: true, applied: ops.length }
@@ -1090,6 +1135,8 @@ export const createEditorService = (
     },
     getSnapshot: () => snapshot,
     applyOps,
+    animate,
+    redraw,
     addLayer: unlessLocked(addLayer),
     deleteLayer: unlessLocked(deleteLayer),
     renameLayer: unlessLocked(renameLayer),

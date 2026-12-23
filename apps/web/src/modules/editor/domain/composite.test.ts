@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseHex, unpack } from './color.ts'
-import { compositeLayers, type FrameView } from './composite.ts'
+import { compositeLayers, compositePixels, type FrameView } from './composite.ts'
 import { celOf, createLayer, type EditorDocument, type Layer } from './layer.ts'
 import { fromDense, writePixel } from './pixel-tiles.ts'
 
@@ -200,5 +200,26 @@ describe('compositeLayers', () => {
     const out = compositeLayers(single, { frame: 0, onion: true })
 
     expect(out).toEqual(compositeLayers(single, FRAME_0))
+  })
+})
+
+describe('compositePixels', () => {
+  it('gives the same colors as compositeLayers, in the asked order, across tiles', () => {
+    const wide = { ...doc([createLayer('a', 'A', 100, 90), createLayer('b', 'B', 100, 90)]) }
+    const big: EditorDocument = { ...wide, width: 100, height: 90 }
+    const [a, b] = big.layers
+    if (!a || !b) throw new Error('no layers')
+    writePixel(celOf(a, 0).pixels, 70, 66, 0x112233ff)
+    writePixel(celOf(b, 0).pixels, 70, 66, 0xff000080)
+    writePixel(celOf(a, 0).pixels, 3, 2, 0x00ff00ff)
+    const indices = Uint32Array.of(66 * 100 + 70, 2 * 100 + 3, 0)
+    const all = compositeLayers(big, FRAME_0)
+
+    const colors = compositePixels(big, FRAME_0, indices)
+
+    expect([...colors].map(unpack)).toEqual(
+      [...indices].map((i) => [...all.subarray(i * 4, i * 4 + 4)]),
+    )
+    expect(colors[1]).toBe(0x00ff00ff)
   })
 })

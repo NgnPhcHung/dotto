@@ -76,6 +76,7 @@ describe('handleBridgeRequest', () => {
         canRedo: false,
         recentColors: [],
         sessionLocked: false,
+        drawMode: 'blast',
       },
     })
   })
@@ -183,27 +184,67 @@ describe('handleBridgeRequest', () => {
     })
   })
 
-  it('apply_ops with reveal: the batch is marked for a reveal in paint order', async () => {
+  it('apply_ops in realtime: the batch is drawn by hand', async () => {
     const service = makeService()
     const ops = [{ op: 'pixels', layer: 'l1', color: '#ff0000', points: [{ x: 2, y: 3 }] }]
 
     await handleBridgeRequest(
       service,
       { id: 'r10', tool: 'apply_ops', args: { ops } },
-      { reveal: true },
+      { drawMode: 'realtime' },
     )
 
-    expect(service.getSnapshot().reveal).toEqual(Uint32Array.from([3 * 8 + 2]))
+    const steps = service.getSnapshot().reveal?.steps ?? []
+    expect(steps.map((s) => [...s.indices])).toEqual([[3 * 8 + 2]])
   })
 
-  it('apply_ops without options: the batch is not revealed', async () => {
+  it('a deleted layer in realtime waits for the hand, a new color does not count', async () => {
     const service = makeService()
-    const ops = [{ op: 'pixels', layer: 'l1', color: '#ff0000', points: [{ x: 2, y: 3 }] }]
+    const added = service.addLayer('Sketch')
+    if (!added.ok) throw new Error(added.error)
+    const options = { drawMode: 'realtime' } as const
 
-    await handleBridgeRequest(service, { id: 'r11', tool: 'apply_ops', args: { ops } })
+    await handleBridgeRequest(
+      service,
+      { id: 'r12', tool: 'delete_layer', args: { layer: added.value } },
+      options,
+    )
+    expect(service.getSnapshot().reveal?.steps).toHaveLength(1)
 
-    expect(service.getSnapshot().revision).toBe(1)
+    await handleBridgeRequest(
+      service,
+      { id: 'r13', tool: 'add_palette_color', args: { color: '#123456' } },
+      options,
+    )
     expect(service.getSnapshot().reveal).toBeUndefined()
+    expect(service.getSnapshot().dirty).toEqual({ x: 0, y: 0, w: 0, h: 0 })
+  })
+
+  it.each(['blast', undefined] as const)(
+    'apply_ops in mode %s: shows at once',
+    async (drawMode) => {
+      const service = makeService()
+      const ops = [{ op: 'pixels', layer: 'l1', color: '#ff0000', points: [{ x: 2, y: 3 }] }]
+
+      await handleBridgeRequest(
+        service,
+        { id: 'r11', tool: 'apply_ops', args: { ops } },
+        drawMode ? { drawMode } : undefined,
+      )
+
+      expect(service.getSnapshot().revision).toBe(1)
+      expect(service.getSnapshot().reveal).toBeUndefined()
+    },
+  )
+
+  it('get_document_info tells the AI the drawing mode', async () => {
+    const response = await handleBridgeRequest(
+      makeService(),
+      { id: 'r14', tool: 'get_document_info' },
+      { drawMode: 'realtime' },
+    )
+
+    expect(response).toMatchObject({ ok: true, result: { drawMode: 'realtime' } })
   })
 
   it('get_region inside the canvas: returns the rows', async () => {

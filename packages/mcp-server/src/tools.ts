@@ -143,13 +143,35 @@ export async function handleCallTool(
 
 const DRAW_PROMPT = { name: 'draw', description: 'Draw something in Dotto' }
 
-const DRAW_PROMPT_TEXT =
-  'For this drawing request, use only the dotto tools. Call get_document_info first. If I have not said what to draw yet, ask me.'
+/** How to draw in each mode. Sent to every client; some cut `instructions` at 2,048 characters. */
+export const DRAW_METHOD = `Before you draw, call get_document_info and read drawMode.
+- blast: draw the finished picture in as few calls as you can.
+- realtime: the user watches the picture being drawn by hand. Work like a human pixel artist, in stages, big to small, one or more apply_ops calls per stage. Never send the whole picture at once.
+
+REALTIME
+Plan first: subject, pose, light direction (default top-left), 8 to 16 colors with 2 or 3 tones per material. Shift shadows toward blue and lights toward yellow.
+1. Sketch: a few light lines for the main shapes, on a new layer. If sessionLocked is true, skip the sketch and draw on a layer that exists.
+2. Silhouette: one solid color, on another new layer above the sketch. The shape alone must be recognizable.
+3. Outline: 1 pixel wide, with even steps (3-2-1, not 3-1-4). Then delete the sketch layer, like erasing it.
+4. Flat colors: one color per area, large areas first.
+5. Shading: only on the side away from the light.
+6. Details last: face, texture, a few highlights.
+
+Draw like a hand:
+- One op is one stroke. Use line for straight strokes, rect and fill for areas, and pixels for curves, with the points in order along the stroke, not row by row.
+- Go top to bottom and left to right. Finish one part, then go to the nearest one.
+- Draw a main shape before the parts attached to it.
+
+After stages 2, 4 and 6, call export_png with a scale of 8 or more, look, and fix what is wrong. Avoid jagged lines, shading all around the edge and too many similar colors.`
+
+const DRAW_PROMPT_TEXT = `For this drawing request, use only the dotto tools. If I have not said what to draw yet, ask me.
+
+${DRAW_METHOD}`
 
 export function createMcpServer(bridge: ToolBridge): Server {
   const server = new Server(
     { name: 'dotto', version: '0.1.0' },
-    { capabilities: { tools: {}, prompts: {} } },
+    { capabilities: { tools: {}, prompts: {} }, instructions: DRAW_METHOD },
   )
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolDefinitions() }))

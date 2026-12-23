@@ -16,6 +16,8 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 
 ### Changed
 
+- Realtime AI drawing now looks like a person drawing by hand. A pencil sketches first, then draws the outline, the flat colors, the shading and the details, stroke by stroke. Switch to Blast at any time to see the finished drawing. With reduced motion on, it shows at once.
+- The AI now learns how to draw step by step, like an artist, when it connects.
 - The AI confirm dialog now waits 45 seconds (was 15 seconds) before it closes by itself.
 - A more consistent design, and dialogs that work better with keyboards and screen readers.
 - The New drawing dialog groups size presets and a custom size. The Export PNG panel shows a preview and the output size.

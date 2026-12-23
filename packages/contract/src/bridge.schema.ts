@@ -114,6 +114,9 @@ export type SessionInfo = {
   /** Why the room has no code, like "Room codes are not available right now." */
   readonly message: string | null
 }
+/** How the tab shows what the AI draws. */
+export type DrawMode = 'blast' | 'realtime'
+
 export type DocumentInfo = {
   readonly width: number
   readonly height: number
@@ -141,6 +144,8 @@ export type DocumentInfo = {
   readonly recentColors: readonly string[]
   /** True during a Draw together session: layers, frames, fps and the palette cannot change. */
   readonly sessionLocked: boolean
+  /** The editor itself does not know it; the tab always adds it to its reply. */
+  readonly drawMode?: DrawMode
   /** Left out when the canvas is not on screen. */
   readonly zoom?: number
   /** Left out when Draw together is not available in the tab. */
@@ -153,9 +158,9 @@ const FRAME_ARG_NOTE =
 
 const DESCRIPTIONS: Record<ToolName, string> = {
   get_document_info:
-    'Returns the canvas width, height, modifiedAt, palette, layers (id, name, visible; index 0 is the bottom), frames (the frame count), activeFrame (1-based, as the timeline shows), fps, onionSkin, playing, activeLayerId, activeColor (#rrggbbaa), activeTool, brushSize, canUndo, canRedo, recentColors (newest first), sessionLocked (true during Draw together: layers, frames, fps and the palette cannot change), zoom (left out when the canvas is not on screen) and session (Draw together: { phase off, hosting, joining or joined, roomCode, message }; left out when Draw together is not available). Call this first to learn the layer ids and the frames.',
+    'Returns the canvas width, height, modifiedAt, palette, layers (id, name, visible; index 0 is the bottom), frames (the frame count), activeFrame (1-based, as the timeline shows), fps, onionSkin, playing, activeLayerId, activeColor (#rrggbbaa), activeTool, brushSize, canUndo, canRedo, recentColors (newest first), sessionLocked (true during Draw together: layers, frames, fps and the palette cannot change), drawMode (blast: draw the finished picture in as few calls as you can; realtime: the user watches it being drawn by hand, so draw it in stages), zoom (left out when the canvas is not on screen) and session (Draw together: { phase off, hosting, joining or joined, roomCode, message }; left out when Draw together is not available). Call this first to learn the layer ids and the frames.',
   get_region: `Reads a rectangle of pixels from one layer; coordinates are 0-based from the top-left and w and h are at most ${LIMITS.maxRegionSide}. The result is { rows } where rows[y][x] is a #rrggbbaa string. ${FRAME_ARG_NOTE}`,
-  apply_ops: `Draws with pixels, line, rect and fill ops and moves pixels with move ops; coordinates are 0-based from the top-left and colors are #rrggbb or #rrggbbaa (#00000000 erases). A move op moves the rectangle between from and to (inclusive corners) by the offset by: the old place becomes transparent, transparent pixels of the moved part do not erase what is under them, and pixels moved past the edge are lost; to move what the user sees, send one move op per visible layer in the same batch. The batch is all-or-nothing and is one undo step. It has at most 1,000 ops and at most 65,536 points in total across all pixels ops. ${FRAME_ARG_NOTE}`,
+  apply_ops: `Draws with pixels, line, rect and fill ops and moves pixels with move ops; coordinates are 0-based from the top-left and colors are #rrggbb or #rrggbbaa (#00000000 erases). A move op moves the rectangle between from and to (inclusive corners) by the offset by: the old place becomes transparent, transparent pixels of the moved part do not erase what is under them, and pixels moved past the edge are lost; to move what the user sees, send one move op per visible layer in the same batch. The batch is all-or-nothing and is one undo step. When drawMode is realtime, each op is one stroke of the hand: send one or more calls per stage (sketch, silhouette, outline, flat colors, shading, details), never the whole picture at once, and order points along the stroke. It has at most 1,000 ops and at most 65,536 points in total across all pixels ops. ${FRAME_ARG_NOTE}`,
   new_document: `Creates a new blank drawing of width x height pixels (each 1 to ${LIMITS.maxSide}) with one layer and one frame. It replaces the current drawing and its undo history, so the user must confirm it in the editor tab. If the user cancels or does not answer in time, nothing changes and the tool returns an error. Call get_document_info after it to learn the new layer id.`,
   add_frame:
     'Adds a blank frame right after the active frame and makes it the active frame, like the Add frame button. It fails when the drawing already has the most frames its size allows.',

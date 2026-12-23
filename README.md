@@ -26,7 +26,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 - Frames and timeline (sprite editor): up to 64 frames, onion skin, FPS, and play.
 - Export sheet: save all frames in one PNG (a sprite sheet).
 - Connect AI: Claude can use every editor feature. It asks you first before risky steps.
-- AI drawing mode: Blast (the drawing appears at once) or Realtime (pixels appear one by one).
+- AI drawing mode: Blast (the drawing appears at once) or Realtime (the picture is drawn by hand: sketch, outline, colors, shading, details).
 - Draw together: up to 4 people draw on one canvas live, peer to peer, with no account. Join with a short room code.
 - Brush size: 1 to 32 px for the pencil and eraser (Alt + scroll to change it).
 
@@ -130,7 +130,7 @@ flowchart LR
 
 The 36 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 45 seconds, nothing changes.
 
-- `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, play state, active layer, color, tool, brush size, undo and redo state, recent colors, the session lock, the zoom (when the canvas is on screen), and the Draw together state (off, hosting, joining, or joined, with the room code).
+- `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, play state, active layer, color, tool, brush size, undo and redo state, recent colors, the session lock, the AI drawing mode, the zoom (when the canvas is on screen), and the Draw together state (off, hosting, joining, or joined, with the room code).
 - `get_region`: reads a rectangle of pixels (up to 64 x 64) from one layer. You can pass a frame number (starting at 1).
 - `apply_ops`: draws with pixels, line, rect, and fill operations, and moves pixels with move operations. A batch is all-or-nothing and is one undo step. You can pass a frame number (starting at 1).
 - `new_document` (**asks for OK**): starts a new blank drawing. It replaces the current drawing and its undo history.

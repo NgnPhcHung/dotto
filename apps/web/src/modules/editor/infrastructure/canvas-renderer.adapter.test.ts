@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import 'vitest-canvas-mock'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { compositeLayers } from '../domain/composite.ts'
-import { celOf, createLayer } from '../domain/layer.ts'
+import type { HandStep } from '../domain/hand.ts'
+import { celOf, createLayer, type EditorDocument } from '../domain/layer.ts'
 import { writePixel } from '../domain/pixel-tiles.ts'
-import { chunkRect, createCanvasRenderer } from './canvas-renderer.adapter.ts'
+import { type CanvasRenderer, chunkRect, createCanvasRenderer } from './canvas-renderer.adapter.ts'
 
 const V0 = { frame: 0, onion: false }
 
@@ -188,56 +188,156 @@ describe('reveal', () => {
     vi.restoreAllMocks()
   })
 
-  it('reveals 7 pixels in the first frame of 300 queued', () => {
+  const RED = 0xff0000ff
+  const BLUE = 0x0000ffff
+
+  const stroke = (indices: number[], color: number, ms = DT, isDrawn = true): HandStep => ({
+    indices: Uint32Array.from(indices),
+    colors: new Uint32Array(indices.length).fill(color),
+    delays: new Float32Array(indices.length).fill(ms),
+    isDrawn,
+  })
+
+  /** jsdom has no pixels, so one fake sheet stands in for the offscreen canvas of a 16x16 doc. */
+  const sheet = () => {
+    let data = new Uint8ClampedArray(16 * 16 * 4)
+    vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData').mockImplementation(() => {
+      const image = new ImageData(16, 16)
+      image.data.set(data)
+      return image
+    })
+    vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData').mockImplementation((image) => {
+      if (image.width === 16) data = image.data.slice()
+    })
+    return (index: number): number => pack(data, index * 4)
+  }
+
+  const pack = (data: Uint8ClampedArray, o: number): number => {
+    const [r = 0, g = 0, b = 0, a = 0] = data.subarray(o, o + 4)
+    return ((r << 24) | (g << 16) | (b << 8) | a) >>> 0
+  }
+
+  const painted = (): EditorDocument => {
+    const layer = createLayer('a', 'A', 16, 16)
+    writePixel(celOf(layer, 0).pixels, 1, 0, BLUE)
+    return { ...doc, layers: [layer] }
+  }
+
+  it('shows an earlier color until a later stroke covers it, then the document', () => {
     stubFrames()
-    const known = new ImageData(16, 16)
-    known.data.fill(9)
-    vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData').mockReturnValue(known)
-    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(painted(), [stroke([1], RED), stroke([1], BLUE)], V0)
+
+    const seen: number[] = []
+    while (step()) seen.push(colorAt(1))
+
+    expect(seen).toEqual([RED, BLUE])
+    expect(callbacks.size).toBe(0)
+  })
+
+  it('paints as many pixels as the time allows', () => {
+    stubFrames()
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([0, 1, 2, 3, 4, 5], RED, DT / 2)], V0)
+
+    step()
+
+    expect([0, 1, 2, 3].map(colorAt)).toEqual([RED, RED, 0, 0])
+  })
+
+  it('plays a second batch after the first one', () => {
+    stubFrames()
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([0, 1], RED)], V0)
+    renderer.reveal(doc, [stroke([2, 3], RED)], V0)
+
+    step()
+    step()
+    step()
+
+    expect([0, 1, 2, 3].map(colorAt)).toEqual([RED, RED, RED, 0])
+  })
+
+  it('speeds up a long queue: 10 minutes of strokes end within 130 s', () => {
+    stubFrames()
+    sheet()
     const { renderer } = setup()
     renderer.render(doc, 'all', V0)
     renderer.reveal(
       doc,
-      Uint32Array.from({ length: 200 }, (_, i) => i),
+      Array.from({ length: 600 }, () => stroke([0], RED, 1000)),
       V0,
     )
-    renderer.reveal(
-      doc,
-      Uint32Array.from({ length: 100 }, (_, i) => i),
-      V0,
-    )
-    step()
-    const data = put.mock.calls.at(-1)?.[0].data
-    expect(data?.filter((_, i) => i % 4 === 0 && data[i] === 0)).toHaveLength(7)
+
+    while (step());
+
+    expect(clock).toBeGreaterThan(30_000)
+    expect(clock).toBeLessThan(130_000)
   })
 
-  it('finishes a 512x512 queue within 241 frames', () => {
+  it('catches up after the tab was hidden', () => {
     stubFrames()
-    const big = sized(512, 512)
-    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    sheet()
     const { renderer } = setup()
-    renderer.render(big, 'all', V0)
-    put.mockClear()
-    renderer.reveal(
-      big,
-      Uint32Array.from({ length: 512 * 512 }, (_, i) => i),
-      V0,
-    )
-    let frames = 0
-    while (step()) frames++
-    expect(frames).toBeLessThanOrEqual(241)
-    expect(frames).toBeGreaterThan(200)
-    expect(put.mock.calls.some(([img]) => img.width > 64)).toBe(false)
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([0, 1, 2], RED, 1000)], V0)
+    clock = 5000
+
+    step()
+
+    expect(callbacks.size).toBe(0)
   })
 
-  it('touches only the tiles that hold the frame pixels', () => {
+  it('never covers what someone else draws during the playback', () => {
+    stubFrames()
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    const steps = [stroke([0, 1, 2, 3, 4], RED)]
+    renderer.reveal(doc, steps, V0)
+    renderer.render(painted(), { x: 1, y: 0, w: 1, h: 1 }, V0)
+
+    step()
+    step()
+    step()
+
+    expect([0, 1, 2].map(colorAt)).toEqual([RED, BLUE, RED])
+    expect(steps[0]?.colors[1]).toBe(RED)
+  })
+
+  it.each([
+    ['a drawn step', true, 1],
+    ['an instant step', false, 0],
+  ])('shows the pencil during %s: %s', (_, isDrawn, pencils) => {
+    stubFrames()
+    sheet()
+    const { renderer, ctx } = setup()
+    renderer.render(doc, 'all', V0)
+    const rotate = vi.spyOn(ctx, 'rotate')
+    renderer.reveal(doc, [stroke([0, 1, 2], RED, 1000, isDrawn)], V0)
+
+    step()
+    expect(rotate).toHaveBeenCalledTimes(pencils)
+
+    rotate.mockClear()
+    renderer.render(doc, 'all', V0)
+    expect(rotate).not.toHaveBeenCalled()
+  })
+
+  it('touches only the tiles that hold the painted pixels', () => {
     stubFrames()
     const d = sized(200, 200)
     const get = vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData')
     const { renderer } = setup()
     renderer.render(d, 'all', V0)
     get.mockClear()
-    renderer.reveal(d, Uint32Array.of(0, 70, 64 * 200 + 1), V0)
+    renderer.reveal(d, [stroke([0, 70, 64 * 200 + 1, 5], RED, DT / 3)], V0)
     step()
     expect(get.mock.calls).toEqual([
       [0, 0, 64, 64],
@@ -246,123 +346,55 @@ describe('reveal', () => {
     ])
   })
 
-  it('keeps shown pixels except the revealed ones', () => {
+  it('copies the painted pixel into a partial edge tile', () => {
     stubFrames()
-    const d = sized(16, 16)
-    const known = new ImageData(16, 16)
-    known.data.fill(9)
-    vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData').mockReturnValue(known)
+    const d = sized(100, 90)
     const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
     renderer.render(d, 'all', V0)
-    renderer.reveal(d, Uint32Array.of(17), V0)
-    step()
-    const data = put.mock.calls.at(-1)?.[0].data
-    const expected = new Uint8ClampedArray(16 * 16 * 4).fill(9)
-    expected.set(
-      compositeLayers(d, V0, { x: 0, y: 0, w: 16, h: 16 }).subarray(17 * 4, 17 * 4 + 4),
-      17 * 4,
-    )
-    expect(data).toEqual(expected)
-  })
-
-  it('cancels the pending frame on render all', () => {
-    stubFrames()
-    const { renderer } = setup()
-    renderer.render(doc, 'all', V0)
-    renderer.reveal(doc, Uint32Array.of(1, 2, 3), V0)
-    renderer.render(doc, 'all', V0)
-    expect(callbacks.size).toBe(0)
-  })
-
-  it('renders fully and requests no frame when the size differs', () => {
-    stubFrames()
-    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
-    const { renderer } = setup()
-    renderer.render(doc, 'all', V0)
-    renderer.reveal(sized(32, 32), Uint32Array.of(1), V0)
-    expect(callbacks.size).toBe(0)
-    expect(put.mock.calls.at(-1)?.[0].width).toBe(32)
-  })
-
-  it('cancels the pending frame on dispose', () => {
-    stubFrames()
-    const { renderer } = setup()
-    renderer.render(doc, 'all', V0)
-    renderer.reveal(doc, Uint32Array.of(1), V0)
-    renderer.dispose()
-    expect(callbacks.size).toBe(0)
-  })
-
-  it('renders fully and requests no frame when the deadline has passed', () => {
-    stubFrames()
-    const d = sized(200, 200)
-    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
-    const { renderer } = setup()
-    renderer.render(d, 'all', V0)
-    renderer.reveal(d, Uint32Array.of(1, 2, 3), V0)
     put.mockClear()
-    clock = 5000
-    step()
-    expect(put.mock.calls.at(-1)?.[0].width).toBe(200)
-    expect(callbacks.size).toBe(0)
-  })
-
-  it('ignores an empty order', () => {
-    stubFrames()
-    const d = sized(200, 200)
-    const get = vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData')
-    const { renderer } = setup()
-    renderer.render(d, 'all', V0)
-    get.mockClear()
-    renderer.reveal(d, Uint32Array.of(0), V0)
-    renderer.reveal(d, new Uint32Array(0), V0)
-    renderer.reveal(d, Uint32Array.of(64 * 200 + 1), V0)
-    while (step());
-    expect(get.mock.calls).toContainEqual([0, 64, 64, 64])
-  })
-
-  it('keeps the queue on a dirty-rect render', () => {
-    stubFrames()
-    const get = vi.spyOn(CanvasRenderingContext2D.prototype, 'getImageData')
-    const { renderer } = setup()
-    renderer.render(doc, 'all', V0)
-    get.mockClear()
-    renderer.reveal(doc, Uint32Array.of(0, 1, 2), V0)
-    renderer.render(doc, { x: 5, y: 5, w: 1, h: 1 }, V0)
-    expect(callbacks.size).toBe(1)
-    step()
-    expect(get).toHaveBeenCalled()
-  })
-
-  it('copies the revealed pixel into a partial edge tile', () => {
-    stubFrames()
-    const layer = createLayer('a', 'A', 100, 90)
-    writePixel(celOf(layer, 0).pixels, 70, 66, 0x112233ff)
-    const d = { ...sized(100, 90), layers: [layer] }
-    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
-    const { renderer } = setup()
-    renderer.render(d, 'all', V0)
-    renderer.reveal(d, Uint32Array.of(66 * 100 + 70), V0)
-    put.mockClear()
+    renderer.reveal(d, [stroke([66 * 100 + 70, 0], 0x112233ff)], V0)
     step()
     const [img, x, y] = put.mock.calls.at(-1) ?? []
     expect([x, y]).toEqual([64, 64])
-    const o = (2 * 36 + 6) * 4
-    expect(Array.from(img?.data.subarray(o, o + 4) ?? [])).toEqual([0x11, 0x22, 0x33, 0xff])
+    expect(img && pack(img.data, (2 * 36 + 6) * 4)).toBe(0x112233ff)
   })
 
-  it('composites from the view it was given', () => {
+  it.each([
+    ['render all', (r: CanvasRenderer) => r.render(doc, 'all', V0)],
+    ['dispose', (r: CanvasRenderer) => r.dispose()],
+  ])('cancels the pending frame on %s', (_, act) => {
     stubFrames()
-    const layer = createLayer('a', 'A', 16, 16, 2)
-    writePixel(celOf(layer, 1).pixels, 2, 2, 0x00ff00ff)
-    const d = { ...doc, layers: [layer] }
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([1, 2, 3], RED)], V0)
+    act(renderer)
+    expect(callbacks.size).toBe(0)
+  })
+
+  it.each([
+    ['the size differs', sized(32, 32), [stroke([1], RED)]],
+    [
+      'too many pixels wait',
+      doc,
+      [stroke([], RED), { ...stroke([], RED), indices: new Uint32Array(8_000_001) }],
+    ],
+  ])('shows the finished drawing at once when %s', (_, next, steps) => {
+    stubFrames()
     const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
     const { renderer } = setup()
-    renderer.render(d, 'all', V0)
-    renderer.reveal(d, Uint32Array.of(2 * 16 + 2), { frame: 1, onion: false })
-    step()
-    expect(put.mock.calls.at(-1)?.[0].data[(2 * 16 + 2) * 4 + 3]).toBe(255)
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(next, steps, V0)
+    expect(callbacks.size).toBe(0)
+    expect(put.mock.calls.at(-1)?.[0].width).toBe(next.width)
+  })
+
+  it('requests no frame for steps without pixels', () => {
+    stubFrames()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [], V0)
+    expect(callbacks.size).toBe(0)
   })
 })
 

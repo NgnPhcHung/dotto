@@ -7,6 +7,7 @@ import {
   type BridgeResponse,
   ColorArgsSchema,
   type DocumentInfo,
+  type DrawMode,
   EmptyArgsSchema,
   type ExportPngArgs,
   ExportPngArgsSchema,
@@ -38,6 +39,7 @@ import {
   SetPlayingArgsSchema,
   SetToolArgsSchema,
   SetZoomArgsSchema,
+  type ToolName,
 } from '@dotto/contract'
 import { toBase64 } from '../../../shared/base64.ts'
 import { parseRgbHex } from '../../../shared/color-picker/hsv.ts'
@@ -73,7 +75,7 @@ export type SessionControls = {
   end(): void
 }
 type BridgeRequestOptions = {
-  readonly reveal?: boolean
+  readonly drawMode?: DrawMode
   readonly confirm?: ConfirmAction
   readonly view?: ViewControls | null
   readonly session?: SessionControls
@@ -99,6 +101,28 @@ const INTERNAL_ERROR_MESSAGE = 'The editor could not run this tool.'
 const NO_ARGS = EmptyArgsSchema.optional()
 const ADD_LAYER_ARGS = AddLayerArgsSchema.optional()
 const EXPORT_PNG_ARGS = ExportPngArgsSchema.optional()
+/**
+ * In Realtime these wait for the hand, or they would show the finished picture while it still
+ * draws. All of them run before the first await, as `animate` needs.
+ */
+const HAND_TOOLS: ReadonlySet<ToolName> = new Set([
+  'apply_ops',
+  'get_region',
+  'add_layer',
+  'delete_layer',
+  'rename_layer',
+  'move_layer',
+  'set_layer_visible',
+  'add_frame',
+  'duplicate_frame',
+  'delete_frame',
+  'move_frame',
+  'move_frame_to',
+  'set_active_frame',
+  'set_onion_skin',
+  'undo',
+  'redo',
+])
 const NO_VIEW_MESSAGE = 'The canvas is not on screen. Keep the Dotto tab open.'
 const REFUSED_MESSAGES: Record<Exclude<ConfirmAnswer, 'ok'>, string> = {
   cancel: 'The user did not allow it. Nothing changed.',
@@ -227,13 +251,9 @@ const readRegion = (service: EditorService, args: RegionArgs): Outcome =>
     return region.ok ? succeeded({ rows: region.value }) : refused(region.error)
   })
 
-const drawOps = (
-  service: EditorService,
-  args: ApplyOpsArgs,
-  options: BridgeRequestOptions | undefined,
-): Outcome =>
+const drawOps = (service: EditorService, args: ApplyOpsArgs): Outcome =>
   runOnFrame(service, args.frame, () => {
-    const applied = service.applyOps(args.ops, 'ai', options)
+    const applied = service.applyOps(args.ops, 'ai')
 
     return applied.ok
       ? succeeded({ applied: applied.applied })
@@ -380,6 +400,7 @@ const readDocumentInfo = (
   options: BridgeRequestOptions | undefined,
 ): DocumentInfo => ({
   ...service.getDocumentInfo(),
+  drawMode: options?.drawMode ?? 'blast',
   ...(options?.view ? { zoom: options.view.zoom() } : {}),
   ...(options?.session ? { session: options.session.info() } : {}),
 })
@@ -593,7 +614,7 @@ const runTool = (
     case 'get_region':
       return withArgs(RegionArgsSchema, args, (a) => readRegion(service, a))
     case 'apply_ops':
-      return withArgs(ApplyOpsArgsSchema, args, (a) => drawOps(service, a, options))
+      return withArgs(ApplyOpsArgsSchema, args, (a) => drawOps(service, a))
     case 'new_document':
       return withArgs(NewDocumentArgsSchema, args, (a) => createDocument(service, a, options))
     case 'add_frame':
@@ -727,7 +748,9 @@ export const handleBridgeRequest = async (
   const { id } = request.data
 
   try {
-    const outcome = await runTool(service, request.data, options)
+    const run = (): Outcome | Promise<Outcome> => runTool(service, request.data, options)
+    const isByHand = options?.drawMode === 'realtime' && HAND_TOOLS.has(request.data.tool)
+    const outcome = await (isByHand ? service.animate(run) : run())
 
     return outcome.ok ? { id, ok: true, result: outcome.result } : failure(id, outcome.errors)
   } catch {

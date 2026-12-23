@@ -1,4 +1,4 @@
-import type { BridgeResponse, SessionInfo } from '@dotto/contract'
+import type { BridgeResponse, DrawMode, SessionInfo } from '@dotto/contract'
 import {
   type JSX,
   type KeyboardEvent,
@@ -39,7 +39,6 @@ import '../../../shared/tabs/tabs.css'
 import './connect-ai.css'
 
 type Mode = 'relay' | 'local'
-type DrawMode = 'blast' | 'realtime'
 type Client = 'app' | 'code'
 
 const LABELS: Record<BridgeStatus, string> = {
@@ -129,14 +128,14 @@ const createBridge = (
   mode: Mode,
   service: EditorService,
   token: string,
-  isRealtime: () => boolean,
+  readDrawMode: () => DrawMode,
   confirm: ConfirmAction,
   readView: () => ViewControls | null,
   session: SessionControls,
 ): WsBridge => {
   const onMessage = (raw: unknown): Promise<BridgeResponse> =>
     handleBridgeRequest(service, raw, {
-      reveal: isRealtime(),
+      drawMode: readDrawMode(),
       confirm,
       view: readView(),
       session,
@@ -315,9 +314,9 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
   const session = useMemo(() => createSessionControls(room, collabSession), [room, collabSession])
 
   useEffect(() => {
-    const isRealtime = (): boolean => drawModeRef.current === 'realtime'
+    const readDrawMode = (): DrawMode => drawModeRef.current
     const readView = (): ViewControls | null => viewRef?.current ?? null
-    const bridge = createBridge(mode, service, token, isRealtime, confirm, readView, session)
+    const bridge = createBridge(mode, service, token, readDrawMode, confirm, readView, session)
     bridgeRef.current = bridge
     // A dropped or closed bridge cannot carry the answer: the confirm closes as a failure.
     const unsubscribe = bridge.subscribe((next) => {
@@ -343,6 +342,7 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
     drawModeRef.current = next
     setDrawMode(next)
     saveDrawMode(next)
+    if (next === 'blast') service.redraw()
   }
 
   const closeHelp = (): void => setHelpOpen(false)
@@ -422,7 +422,7 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
                   {DRAW_MODE_LABELS[option]}
                 </label>
               ))}
-              <p>Blast shows the result at once. Realtime shows each pixel as the AI paints it.</p>
+              <p>Blast shows the result at once. Realtime draws it by hand, stroke by stroke.</p>
             </fieldset>
           </div>
         </Dialog>

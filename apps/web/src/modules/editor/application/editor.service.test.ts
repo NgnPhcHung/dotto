@@ -247,140 +247,144 @@ describe('createEditorService', () => {
     expect(service.getSnapshot().canUndo).toBe(false)
   })
 
-  it('applyOps: an AI batch without the reveal option leaves reveal undefined', () => {
-    const service = makeService()
+  // -- animate --
 
-    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }], 'ai')
+  const px = (x: number, y: number, color = RED, layer = 'l1'): Op => ({
+    op: 'pixels',
+    layer,
+    color,
+    points: [{ x, y }],
+  })
+  const BLUE = '#0000ff'
+
+  it('applyOps outside animate leaves reveal undefined, also right after an animated batch', () => {
+    const service = makeService()
+    service.animate(() => service.applyOps([px(0, 0)], 'ai'))
+    expect(service.getSnapshot().reveal?.from).toBe(0)
+
+    service.applyOps([px(1, 0)], 'ai')
 
     expect(service.getSnapshot().reveal).toBeUndefined()
   })
 
-  it('applyOps: reveal lists pixels points in the given order without duplicates', () => {
-    const service = makeService()
-    const points = [
-      { x: 2, y: 0 },
-      { x: 0, y: 0 },
-      { x: 1, y: 0 },
-      { x: 0, y: 0 },
-    ]
-
-    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points }], 'ai', { reveal: true })
-
-    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([2, 0, 1])
-  })
-
-  it('applyOps: reveal grows past its initial capacity and keeps every index in order', () => {
-    const service = createEditorService(makeDeps(), { width: 64, height: 64 })
-
-    service.applyOps([{ op: 'fill', layer: 'l1', color: RED, at: { x: 0, y: 0 } }], 'ai', {
-      reveal: true,
-    })
-
-    const reveal = service.getSnapshot().reveal
-    expect(reveal?.length).toBe(4096)
-    expect(reveal?.every((j, i) => j === i)).toBe(true)
-  })
-
-  it('applyOps: reveal puts points first, then the rect indices ascending, dropping duplicates', () => {
-    const service = makeService()
-    const ops: Op[] = [
-      {
-        op: 'pixels',
-        layer: 'l1',
-        color: RED,
-        points: [
-          { x: 1, y: 1 },
-          { x: 0, y: 0 },
-        ],
-      },
-      {
-        op: 'rect',
-        layer: 'l1',
-        color: '#00ff00',
-        from: { x: 0, y: 0 },
-        to: { x: 1, y: 1 },
-        filled: true,
-      },
-    ]
-
-    service.applyOps(ops, 'ai', { reveal: true })
-
-    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([9, 0, 1, 8])
-  })
-
-  it('applyOps: reveal is cleared by undo and by a user batch', () => {
-    const service = makeService()
-    const ops: Op[] = [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }]
-
-    service.applyOps(ops, 'ai', { reveal: true })
-    service.undo()
-    expect(service.getSnapshot().reveal).toBeUndefined()
-
-    service.applyOps(ops, 'ai', { reveal: true })
-    service.applyOps([{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 3, y: 3 }] }], 'user')
-    expect(service.getSnapshot().reveal).toBeUndefined()
-  })
-
-  it('applyOps: a user batch cannot reveal even when asked to', () => {
+  it('animate: each op is one step with the colors shown right after it', () => {
     const service = makeService()
 
-    service.applyOps(
-      [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }],
-      'user',
-      {
-        reveal: true,
-      },
-    )
+    service.animate(() => service.applyOps([px(1, 0), px(1, 0, BLUE)], 'ai'))
 
-    expect(service.getSnapshot().reveal).toBeUndefined()
+    const steps = service.getSnapshot().reveal?.steps ?? []
+    expect(steps.map((s) => [[...s.indices], [...s.colors], s.isDrawn])).toEqual([
+      [[1], [0xff0000ff], true],
+      [[1], [0x0000ffff], true],
+    ])
+    expect(steps[0]?.delays[0]).toBeGreaterThan(steps[1]?.delays[0] ?? 0)
   })
 
-  it('applyOps: reveal lists a pixel changed on two layers once, in first-touch order', () => {
+  it('animate: a layer above hides the color of a step', () => {
     const service = makeService()
     const added = service.addLayer('Ink')
     if (!added.ok) throw new Error(added.error)
-    const ops: Op[] = [
-      {
-        op: 'pixels',
-        layer: 'l1',
-        color: RED,
-        points: [
-          { x: 3, y: 0 },
-          { x: 1, y: 0 },
-        ],
-      },
-      { op: 'pixels', layer: added.value, color: RED, points: [{ x: 3, y: 0 }] },
-    ]
+    service.applyOps([px(1, 0, BLUE, added.value)], 'user')
 
-    service.applyOps(ops, 'ai', { reveal: true })
+    service.animate(() => service.applyOps([px(1, 0)], 'ai'))
 
-    expect(Array.from(service.getSnapshot().reveal ?? [])).toEqual([3, 1])
+    expect([...(service.getSnapshot().reveal?.steps[0]?.colors ?? [])]).toEqual([0x0000ffff])
   })
 
-  it('applyOps: an AI batch with reveal that changes nothing makes no commit', () => {
+  it('animate: a move and a deleted layer are one instant step each', () => {
     const service = makeService()
-    const ops: Op[] = [{ op: 'pixels', layer: 'l1', color: RED, points: [{ x: 0, y: 0 }] }]
-    service.applyOps(ops, 'user')
-    const revision = service.getSnapshot().revision
+    const added = service.addLayer('Ink')
+    if (!added.ok) throw new Error(added.error)
+    service.applyOps([px(1, 0, BLUE, added.value)], 'user')
+    const corner = { x: 1, y: 0 }
 
-    service.applyOps(ops, 'ai', { reveal: true })
+    service.animate(() =>
+      service.applyOps(
+        [{ op: 'move', layer: added.value, from: corner, to: corner, by: { x: 1, y: 0 } }],
+        'ai',
+      ),
+    )
+    const moved = service.getSnapshot().reveal?.steps ?? []
+    service.animate(() => service.deleteLayer(added.value))
+    const deleted = service.getSnapshot().reveal?.steps ?? []
 
-    expect(service.getSnapshot().revision).toBe(revision)
-    expect(service.getSnapshot().reveal).toBeUndefined()
+    expect(moved.map((s) => [[...s.indices], [...s.colors], s.isDrawn])).toEqual([
+      [[1, 2], [0, 0x0000ffff], false],
+    ])
+    expect(deleted).toHaveLength(1)
+    expect(deleted[0]?.isDrawn).toBe(false)
+    expect(deleted[0]?.colors.every((c) => c === 0)).toBe(true)
   })
 
-  it('applyOps: an invalid batch with reveal returns errors and keeps the revision', () => {
+  it('animate: a frame switch and a batch in one call keep both steps and the first revision', () => {
     const service = makeService()
+    service.addFrame()
+    const { revision } = service.getSnapshot()
 
-    const result = service.applyOps(
-      [{ op: 'pixels', layer: 'nope', color: RED, points: [{ x: 0, y: 0 }] }],
-      'ai',
-      { reveal: true },
+    service.animate(() => {
+      service.setActiveFrame(0)
+      service.applyOps([px(0, 0)], 'ai')
+    })
+
+    const { reveal } = service.getSnapshot()
+    expect(reveal?.from).toBe(revision)
+    expect(reveal?.steps.map((s) => s.isDrawn)).toEqual([false, true])
+  })
+
+  it('animate: a batch over 1,000,000 pixels is one instant step', () => {
+    const service = createEditorService(makeDeps(), { width: 1001, height: 1000 })
+
+    service.animate(() =>
+      service.applyOps(
+        [px(0, 0, BLUE), { op: 'fill', layer: 'l1', color: RED, at: { x: 5, y: 5 } }],
+        'ai',
+      ),
     )
 
-    expect(result.ok).toBe(false)
-    expect(service.getSnapshot().revision).toBe(0)
+    const steps = service.getSnapshot().reveal?.steps ?? []
+    expect(steps.map((s) => [s.indices.length, s.isDrawn])).toEqual([[1_001_000, false]])
+  })
+
+  it('animate: a batch that changes nothing or fails makes no commit', () => {
+    const service = makeService()
+    service.applyOps([px(0, 0)], 'user')
+    const before = service.getSnapshot().revision
+
+    const same = service.animate(() => service.applyOps([px(0, 0)], 'ai'))
+    const bad = service.animate(() => service.applyOps([px(0, 0, RED, 'nope')], 'ai'))
+
+    expect([same.ok, bad.ok]).toEqual([true, false])
+    expect(service.getSnapshot().revision).toBe(before)
     expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it('animate: a throw inside stops the recording', () => {
+    const service = makeService()
+    expect(() =>
+      service.animate(() => {
+        throw new Error('boom')
+      }),
+    ).toThrow('boom')
+
+    service.applyOps([px(0, 0)], 'ai')
+
+    expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it('redraw: asks for a full redraw and keeps the drawing and its date', () => {
+    const service = makeService()
+    service.animate(() => service.applyOps([px(0, 0)], 'ai'))
+    const before = service.getSnapshot()
+
+    service.redraw()
+
+    const after = service.getSnapshot()
+    expect([after.revision, after.dirty, after.reveal]).toEqual([
+      before.revision + 1,
+      'all',
+      undefined,
+    ])
+    expect(after.document).toBe(before.document)
   })
 
   it('applyOps: bumps revision and sets dirty to the patch bounds and modifiedAt to now', () => {

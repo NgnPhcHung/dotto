@@ -566,6 +566,17 @@ describe('ConnectAiButton', () => {
       expect(service.getSnapshot().reveal !== undefined).toBe(isRevealed)
     },
   )
+
+  it('switching from Realtime to Blast finishes the drawing at once', () => {
+    const { service } = setup()
+    act(() => screen.getByRole('button', { name: 'Connect AI' }).click())
+    fireEvent.click(screen.getByRole('radio', { name: 'Realtime' }))
+    const { revision } = service.getSnapshot()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Blast' }))
+
+    expect(service.getSnapshot()).toMatchObject({ revision: revision + 1, dirty: 'all' })
+  })
 })
 
 // -- AI new_document confirm --

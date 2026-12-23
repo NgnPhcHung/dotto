@@ -2,7 +2,7 @@ import { type BridgeResponse, LIMITS, type ToolName, toolDefinitions } from '@do
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { describe, expect, it, vi } from 'vitest'
-import { createMcpServer, handleCallTool } from './tools.ts'
+import { createMcpServer, DRAW_METHOD, handleCallTool } from './tools.ts'
 
 const VALID_OP = {
   op: 'rect',
@@ -225,6 +225,19 @@ describe('createMcpServer', () => {
     await client.close()
   })
 
+  it('sends the drawing method as instructions, short enough for clients that cut them', async () => {
+    const server = createMcpServer(stubBridge({ id: 'a', ok: true, result: null }))
+    const client = new Client({ name: 'test-client', version: '1.0.0' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    await server.connect(serverTransport)
+    await client.connect(clientTransport)
+
+    expect(client.getInstructions()).toBe(DRAW_METHOD)
+    expect(DRAW_METHOD).toContain('drawMode')
+    expect(DRAW_METHOD.length).toBeLessThan(2048)
+    await client.close()
+  })
+
   it('lists the single draw prompt, returns its message and rejects other names', async () => {
     const server = createMcpServer(stubBridge({ id: 'a', ok: true, result: null }))
     const client = new Client({ name: 'test-client', version: '1.0.0' })
@@ -240,7 +253,7 @@ describe('createMcpServer', () => {
     expect(messages).toEqual([
       {
         role: 'user',
-        content: { type: 'text', text: expect.stringContaining('get_document_info') },
+        content: { type: 'text', text: expect.stringContaining(DRAW_METHOD) },
       },
     ])
     await expect(client.getPrompt({ name: 'erase' })).rejects.toThrow('Unknown prompt: erase')
