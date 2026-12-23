@@ -279,7 +279,7 @@ Other caps in code: reply and WebSocket payload 2 MiB; one cel (v1 layer `data`)
 - Vercel (`vercel.json`):
   - Build: `pnpm --filter web build && pnpm build:api`. Output: `apps/web/dist`.
   - Rewrite: every path except `api/` and `.well-known/` goes to `/index.html` (single-page app).
-  - Functions: `api/**/*.js` get `maxDuration` 60.
+  - Functions: `api/**/*.js` get `maxDuration` 90.
   - `pnpm build:api` bundles `api/_lib/handlers.ts` with esbuild into `api/_lib/dist/handlers.js` (ESM, node24; `ioredis` and `@modelcontextprotocol/sdk` stay external). The function files `api/mcp/[token].js`, `api/relay/poll.js` and `api/relay/reply.js` re-export from that bundle. The comment in `api/mcp/[token].js` gives the reason: Vercel's own TypeScript compile cannot load the workspace `.ts` packages.
   - Redis env var names: `REDIS_URL`, or `KV_URL`, or `DRAW_PIXEL_REDIS_URL` (checked in this order). The URL must start with `redis://` or `rediss://`.
 
