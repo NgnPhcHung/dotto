@@ -235,14 +235,14 @@ describe('createPeerConnector', () => {
     expect(connections).toEqual([])
   })
 
-  it('C-7 connect timeout: no open within 20 s of the answer gives failed and closes the connection', async () => {
+  it('C-7 connect timeout: no open within 45 s of the answer gives failed and closes the connection', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const { offer, link, connection } = await setupHost()
     const statuses: Array<LinkStatus> = []
     link.onStatus((status) => statuses.push(status))
     await offer.acceptAnswer(await encodeConnectionCode({ v: 1, type: 'answer', sdp: GUEST_SDP }))
 
-    vi.advanceTimersByTime(19_999)
+    vi.advanceTimersByTime(44_999)
     const statusBeforeTimeout = link.getStatus()
     vi.advanceTimersByTime(1)
 
@@ -251,7 +251,7 @@ describe('createPeerConnector', () => {
     expect(connection.isClosed).toBe(true)
   })
 
-  it('connect timeout: a guest link stays connecting past 20 s', async () => {
+  it('connect timeout: a guest link stays connecting past 45 s', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const { connector } = setupConnector({ localSdp: GUEST_SDP })
     const offerCode = await encodeConnectionCode({ v: 1, type: 'offer', sdp: HOST_SDP })
@@ -274,7 +274,7 @@ describe('createPeerConnector', () => {
     expect(joined.value.link.getStatus()).toBe('closed')
   })
 
-  it('connect timeout: an open link is still open after 20 s', async () => {
+  it('connect timeout: an open link is still open after 45 s', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const { link } = await setupOpenHost()
 

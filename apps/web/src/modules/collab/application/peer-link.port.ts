@@ -1,6 +1,6 @@
 import type { Result } from '../../../shared/result.ts'
 
-// closed and failed are final. failed: the link never opened (host-only 20 s timeout, or setup error), or it was
+// closed and failed are final. failed: the link never opened (host-only 45 s timeout, or setup error), or it was
 // open and the other person could not keep up (the send queue passed the cap).
 export type LinkStatus = 'connecting' | 'open' | 'closed' | 'failed'
 

@@ -7,6 +7,7 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 ### Fixed
 
 - After the host pastes a guest's reply code, or a guest joins with the room code, the host now sees "Connecting" and the guest's name until the guest is in or the link fails. Before, the host saw nothing and could think Connect did not work.
+- The host now waits 45 seconds (was 20 seconds) for a guest's link to open before it shows the failure message.
 
 ## [1.3.0] - 2026-12-23
 

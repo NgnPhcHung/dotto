@@ -53,7 +53,7 @@ const RTC_CONFIG: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.
 // Both sides create the same channel, so no ondatachannel round trip is needed.
 const CHANNEL_INIT: RTCDataChannelInit = { negotiated: true, id: 0, ordered: true }
 const ICE_GATHERING_TIMEOUT_MS = 5_000
-const CONNECT_TIMEOUT_MS = 20_000
+const CONNECT_TIMEOUT_MS = 45_000
 const CHUNK_BYTES = 64 * 1024
 const MAX_BUFFERED_BYTES = 1024 * 1024
 // type byte, total length, offset: both u32 big-endian
