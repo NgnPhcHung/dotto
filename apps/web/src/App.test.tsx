@@ -136,6 +136,18 @@ it('App: puts the Color panel in its own column, before the tools and outside th
   expect(color.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
+it('App: the status bar links to the GitHub repo in a new tab', () => {
+  render(
+    <Providers service={createService()}>
+      <App startupWarning={null} />
+    </Providers>,
+  )
+  const link = screen.getByRole('link', { name: 'Star on GitHub (opens in a new tab)' })
+  expect(link.getAttribute('href')).toBe('https://github.com/NgnPhcHung/dotto')
+  expect(link.getAttribute('target')).toBe('_blank')
+  expect(link.getAttribute('rel')).toBe('noopener')
+})
+
 // -- App menu --
 
 const renderApp = (): HTMLElement => {
