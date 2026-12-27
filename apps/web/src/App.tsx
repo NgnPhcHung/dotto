@@ -340,6 +340,15 @@ function StatusBar({ zoom }: { zoom: number }): JSX.Element {
       <span aria-live="polite" className="app__status-warning">
         {saveError && 'Autosave failed. Use Save to keep a copy.'}
       </span>
+      <a
+        className="app__status-link"
+        href="https://github.com/NgnPhcHung/dotto"
+        target="_blank"
+        rel="noopener"
+        aria-label="Star on GitHub (opens in a new tab)"
+      >
+        Star on GitHub
+      </a>
     </footer>
   )
 }

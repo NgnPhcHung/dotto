@@ -2,6 +2,13 @@
 
 All notable changes to Dotto are listed here. Versions follow Semantic Versioning.
 
+## [1.4.1] - 2026-12-27
+
+### Added
+
+- A "Star on GitHub" link in the status bar.
+- A preview picture when a Dotto link is shared.
+
 ## [1.4.0] - 2026-12-23
 
 ### Added

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.NgnPhcHung/dotto",
+  "title": "Dotto",
+  "description": "Draw pixel art with an AI agent in the Dotto editor open in your browser.",
+  "version": "1.4.1",
+  "websiteUrl": "https://dotto.phuchung.hair",
+  "repository": {
+    "url": "https://github.com/NgnPhcHung/dotto",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://dotto.phuchung.hair/api/mcp/{token}",
+      "variables": {
+        "token": {
+          "description": "Your private Dotto token. Open https://dotto.phuchung.hair, click Connect AI, click Copy link, and use the last part of the link. Keep the Dotto tab open.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      }
+    }
+  ]
+}

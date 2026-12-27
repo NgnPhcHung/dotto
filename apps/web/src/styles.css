@@ -560,10 +560,34 @@ input[type="number"] {
   color: var(--color-text-muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-min);
+  white-space: nowrap;
 }
 
 .app__status-warning {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--color-warning);
+}
+
+/** Full bar height gives a 24px+ target; the ring is inset so it stays inside the bar. */
+.app__status-link {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  margin-left: auto;
+  padding-inline: var(--space-1);
+  color: inherit;
+  text-decoration: none;
+}
+
+.app__status-link:hover {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+.app__status-link:focus-visible {
+  outline-offset: -2px;
 }
 
 /** Mid-width desktop: slimmer side panels leave the canvas more room before the phone layout takes over. */
@@ -591,6 +615,16 @@ input[type="number"] {
   .btn,
   .connect-ai__mode {
     min-height: var(--size-touch);
+  }
+
+  /* At 390px the autosave warning and the link fit only without the size and zoom. */
+  .app__status {
+    gap: var(--space-2);
+    padding: 0 var(--space-2);
+  }
+
+  .app__status:has(.app__status-warning:not(:empty)) span:not(.app__status-warning) {
+    display: none;
   }
 
   .app__end {
@@ -770,6 +804,13 @@ input[type="number"] {
     position: fixed;
     inset: 0;
     z-index: 3;
+  }
+}
+
+/* Below 375px the autosave warning and the link do not both fit. */
+@media (max-width: 374px) {
+  .app__status:has(.app__status-warning:not(:empty)) .app__status-link {
+    display: none;
   }
 }
 
