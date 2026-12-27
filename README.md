@@ -2,6 +2,10 @@
 
 A free pixel art editor in your browser, where your AI can draw with you.
 
+**[Try it now](https://dotto.phuchung.hair)**
+
+If you like Dotto, please give it a star on [GitHub](https://github.com/NgnPhcHung/dotto).
+
 ![Dotto: a pencil draws a toilet stroke by stroke, then its lid opens and closes](.github/assets/dotto-demo.gif)
 
 ## The idea
@@ -32,13 +36,13 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 
 ## What's new
 
-The current version is 1.4.0. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the live site (its link is in the repo's About box on GitHub).
+The current version is 1.4.1. See [CHANGELOG.md](CHANGELOG.md), or click the "What's new" button (the `/updates` page) on the [live site](https://dotto.phuchung.hair/updates).
 
 ## How to use
 
 ### Draw by hand
 
-Open the live site (its link is in the repo's About box on GitHub). Pick a tool and a color, and draw on the canvas. Use Save to download your drawing, or Export PNG to get an image.
+Open [dotto.phuchung.hair](https://dotto.phuchung.hair). Pick a tool and a color, and draw on the canvas. Use Save to download your drawing, or Export PNG to get an image.
 
 ### Draw together
 
@@ -179,3 +183,11 @@ The view tools need the editor tab open with the canvas on screen. If it is not,
 - Your private link token is kept in your browser's localStorage.
 - Anyone with your link can draw on your page, so keep it private.
 - When you draw together, your drawing and cursor go directly to the other people's browsers. With a room code, the server keeps the connection codes (which hold your IP address) for up to 30 minutes, only to pass them between the host and the guests; it never sees the drawing. The browsers share their IP addresses with each other and with Google's STUN server (stun.l.google.com), so they can find a direct link.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+## License
+
+Dotto uses the [MIT License](LICENSE). The fonts keep their own license, the SIL Open Font License: see [OFL.txt](apps/web/public/fonts/OFL.txt).
