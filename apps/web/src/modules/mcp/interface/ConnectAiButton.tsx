@@ -40,6 +40,7 @@ import './connect-ai.css'
 
 type Mode = 'relay' | 'local'
 type Client = 'app' | 'code'
+type AiFreedom = 'decide' | 'ask'
 
 const LABELS: Record<BridgeStatus, string> = {
   disconnected: 'Not connected',
@@ -53,6 +54,11 @@ const RELAY_WAITING_LABEL = 'Waiting for AI'
 const DRAW_MODE_STORAGE_KEY = 'dotto.ai-draw-mode'
 const LINK_STORAGE_KEY = 'dotto.ai-link'
 const DRAW_MODE_LABELS: Record<DrawMode, string> = { blast: 'Blast', realtime: 'Realtime' }
+const AI_FREEDOM_STORAGE_KEY = 'dotto.ai-freedom'
+const AI_FREEDOM_LABELS: Record<AiFreedom, string> = {
+  decide: 'AI decides',
+  ask: 'Ask me first',
+}
 
 const COPY_LINK_LABELS: Record<CopyState, string> = {
   idle: 'Copy link',
@@ -70,20 +76,25 @@ const CLIENT_LABELS: Record<Client, string> = { app: 'Claude app', code: 'Claude
 // Relay stays 'connecting' while it already answers calls, so both count as live.
 const isLive = (status: BridgeStatus): boolean => status === 'connecting' || status === 'connected'
 
-// -- Draw mode --
+// -- Stored choices --
 
-const loadDrawMode = (): DrawMode => {
+/** A missing, unknown or unreadable value gives `fallback`. */
+const loadChoice = <TOther extends string, TFallback extends string>(
+  key: string,
+  other: TOther,
+  fallback: TFallback,
+): TOther | TFallback => {
   try {
-    return localStorage.getItem(DRAW_MODE_STORAGE_KEY) === 'realtime' ? 'realtime' : 'blast'
+    return localStorage.getItem(key) === other ? other : fallback
   } catch {
     // Storage is blocked by the browser: fall back to the default.
-    return 'blast'
+    return fallback
   }
 }
 
-const saveDrawMode = (drawMode: DrawMode): void => {
+const saveChoice = (key: string, choice: string): void => {
   try {
-    localStorage.setItem(DRAW_MODE_STORAGE_KEY, drawMode)
+    localStorage.setItem(key, choice)
   } catch {
     // Storage is blocked by the browser: the choice lasts for this page load only.
   }
@@ -157,20 +168,23 @@ const createSessionControls = (room: RoomController, session: CollabSession): Se
 
 // -- Bridge --
 
-// The draw mode and the view are read per message, so changing them never reconnects the bridge.
+const allowAtOnce: ConfirmAction = async () => 'ok'
+
+// The draw mode, the confirm and the view are read per message, so changing them never reconnects
+// the bridge.
 const createBridge = (
   mode: Mode,
   service: EditorService,
   token: string,
   readDrawMode: () => DrawMode,
-  confirm: ConfirmAction,
+  readConfirm: () => ConfirmAction,
   readView: () => ViewControls | null,
   session: SessionControls,
 ): WsBridge => {
   const onMessage = (raw: unknown): Promise<BridgeResponse> =>
     handleBridgeRequest(service, raw, {
       drawMode: readDrawMode(),
-      confirm,
+      confirm: readConfirm(),
       view: readView(),
       session,
     })
@@ -340,8 +354,15 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
   const [status, setStatus] = useState<BridgeStatus>('disconnected')
   const [helpOpen, setHelpOpen] = useState(false)
   const helpTrigger = useRef<HTMLButtonElement | null>(null)
-  const [drawMode, setDrawMode] = useState<DrawMode>(loadDrawMode)
+  const [drawMode, setDrawMode] = useState<DrawMode>(() =>
+    loadChoice(DRAW_MODE_STORAGE_KEY, 'realtime', 'blast'),
+  )
   const drawModeRef = useRef(drawMode)
+  const [freedom, setFreedom] = useState<AiFreedom>(() =>
+    loadChoice(AI_FREEDOM_STORAGE_KEY, 'ask', 'decide'),
+  )
+  const freedomRef = useRef(freedom)
+  const freedomHelpId = useId()
   const { pending, confirm, dismiss } = useAiConfirm()
   const room = useRoomController()
   const collabSession = useCollabSession()
@@ -350,7 +371,8 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
   useEffect(() => {
     const readDrawMode = (): DrawMode => drawModeRef.current
     const readView = (): ViewControls | null => viewRef?.current ?? null
-    const bridge = createBridge(mode, service, token, readDrawMode, confirm, readView, session)
+    const readConfirm = (): ConfirmAction => (freedomRef.current === 'ask' ? confirm : allowAtOnce)
+    const bridge = createBridge(mode, service, token, readDrawMode, readConfirm, readView, session)
     bridgeRef.current = bridge
     // A dropped or closed bridge cannot carry the answer: the confirm closes as a failure. A relay
     // poll that fails does not drop it, as its reply goes by a separate POST.
@@ -380,8 +402,14 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
   const changeDrawMode = (next: DrawMode): void => {
     drawModeRef.current = next
     setDrawMode(next)
-    saveDrawMode(next)
+    saveChoice(DRAW_MODE_STORAGE_KEY, next)
     if (next === 'blast') service.redraw()
+  }
+
+  const changeFreedom = (next: AiFreedom): void => {
+    freedomRef.current = next
+    setFreedom(next)
+    saveChoice(AI_FREEDOM_STORAGE_KEY, next)
   }
 
   const changeMode = (next: Mode): void => {
@@ -454,7 +482,7 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
               />
               Use the local helper app instead (advanced)
             </label>
-            <fieldset className="connect-ai__draw-mode">
+            <fieldset className="connect-ai__choice">
               <legend>AI drawing</legend>
               {(['blast', 'realtime'] as const).map((option) => (
                 <label key={option} className="connect-ai__mode">
@@ -469,6 +497,26 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
                 </label>
               ))}
               <p>Blast shows the result at once. Realtime draws it by hand, stroke by stroke.</p>
+            </fieldset>
+            <fieldset className="connect-ai__choice" aria-describedby={freedomHelpId}>
+              <legend>AI freedom</legend>
+              {(['decide', 'ask'] as const).map((option) => (
+                <label key={option} className="connect-ai__mode">
+                  <input
+                    type="radio"
+                    name="ai-freedom"
+                    value={option}
+                    checked={freedom === option}
+                    onChange={() => changeFreedom(option)}
+                  />
+                  {AI_FREEDOM_LABELS[option]}
+                </label>
+              ))}
+              <p id={freedomHelpId}>
+                Covers five actions: new canvas, open a drawing, clear the palette, start a Draw
+                together room, join a room. AI decides does them without asking. Ask me first shows
+                a dialog before each. Anyone with the room code can see and change the drawing.
+              </p>
             </fieldset>
           </div>
         </Dialog>
