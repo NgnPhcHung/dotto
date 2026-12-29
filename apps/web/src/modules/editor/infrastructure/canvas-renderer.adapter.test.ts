@@ -200,7 +200,7 @@ describe('reveal', () => {
   /** The first stroke of a stage, as the service records it. */
   const staged = (index: number): HandStep => ({ ...stroke([index], RED, 0), pauseMs: 2000 })
 
-  /** The service marks the first drawn step of every call as a stage. */
+  /** The service marks the first stroke of every apply_ops call as a stage. */
   const opening = (step: HandStep): HandStep => ({ ...step, pauseMs: 2000 })
 
   /** jsdom has no pixels, so one fake sheet stands in for the offscreen canvas of a 16x16 doc. */
@@ -438,6 +438,51 @@ describe('reveal', () => {
 
     expect([0, 1, 2].map(colorAt)).toEqual([RED, BLUE, RED])
     expect(steps[0]?.colors[1]).toBe(RED)
+  })
+
+  const undone = { x: 1, y: 0, w: 1, h: 1 }
+
+  it('an undo during the playback shows the whole document and drops the waiting strokes', () => {
+    stubFrames()
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([0, 1, 2], RED)], V0)
+    step()
+
+    renderer.render(painted(), undone, V0, true)
+
+    expect([0, 1, 2].map(colorAt)).toEqual([0, BLUE, 0])
+    expect(callbacks.size).toBe(0)
+  })
+
+  it('a drawing sent after that undo waits only for the stage pause', () => {
+    stubFrames()
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([0], RED), ...seconds(20)], V0)
+    step()
+    renderer.render(doc, undone, V0, true)
+    const sent = clock + 500
+    clock = sent
+    vi.mocked(performance.now).mockReturnValue(sent)
+
+    renderer.reveal(doc, [staged(5)], V0)
+
+    expect(Math.abs(clockWhenRed(colorAt, 5) - sent - 1500)).toBeLessThanOrEqual(2 * DT)
+  })
+
+  it('an undo with no playback puts only its rect', () => {
+    stubFrames()
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    put.mockClear()
+
+    renderer.render(doc, undone, V0, true)
+
+    expect(put.mock.calls.map(([image]) => [image.width, image.height])).toEqual([[1, 1]])
   })
 
   it('touches only the tiles that hold the painted pixels', () => {

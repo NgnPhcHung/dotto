@@ -408,6 +408,30 @@ describe('createEditorService', () => {
     expect(service.getSnapshot().reveal).toBeUndefined()
   })
 
+  it("a person's undo and redo end the playback, and the next change does not", () => {
+    const service = makeService()
+    const ends = () => service.getSnapshot().endsPlayback
+    service.applyOps([px(2, 3)], 'user')
+    expect(ends()).toBe(false)
+
+    service.undo()
+    expect(ends()).toBe(true)
+    service.redo()
+    expect(ends()).toBe(true)
+    service.applyOps([px(0, 0)], 'user')
+    expect(ends()).toBe(false)
+  })
+
+  it('an AI undo and redo do not end the playback', () => {
+    const service = makeService()
+    service.applyOps([px(2, 3)], 'user')
+
+    service.animate(() => service.undo())
+    expect(service.getSnapshot().endsPlayback).toBe(false)
+    service.animate(() => service.redo())
+    expect(service.getSnapshot().endsPlayback).toBe(false)
+  })
+
   it('redraw: asks for a full redraw and keeps the drawing and its date', () => {
     const service = makeService()
     service.animate(() => service.applyOps([px(0, 0)], 'ai'))

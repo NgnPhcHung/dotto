@@ -2280,3 +2280,92 @@ describe('CanvasView select tool', () => {
     expect([overSquare, outside, canvas.style.cursor]).toEqual(['move', 'crosshair', ''])
   })
 })
+
+describe('CanvasView undo while the hand draws', () => {
+  const realtimeLine = (service: EditorService, y: number) =>
+    service.animate(() =>
+      service.applyOps(
+        [{ op: 'line', layer: 'layer1', color: '#ff0000ff', from: { x: 0, y }, to: { x: 31, y } }],
+        'ai',
+      ),
+    )
+
+  /** Two lines still being drawn; returns a count of the canvas writes during the next minute. */
+  const playing = () => {
+    useFrames()
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const { service } = setup()
+    act(() => {
+      realtimeLine(service, 0)
+    })
+    act(() => {
+      realtimeLine(service, 1)
+    })
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
+    const writesLater = (): number => {
+      put.mockClear()
+      act(() => {
+        vi.advanceTimersByTime(60_000)
+      })
+      return put.mock.calls.length
+    }
+    return { service, put, writesLater }
+  }
+
+  it.each([
+    ['undo', () => undefined, (s: EditorService) => s.undo()],
+    ['redo', (s: EditorService) => s.animate(() => s.undo()), (s: EditorService) => s.redo()],
+  ])("a person's %s redraws the whole canvas and ends the playback", (_, before, run) => {
+    const { service, put, writesLater } = playing()
+    // Its own act: two commits in one would skip a revision and redraw all anyway.
+    act(() => {
+      before(service)
+    })
+    put.mockClear()
+
+    act(() => {
+      run(service)
+    })
+
+    const image = put.mock.calls.at(-1)?.[0]
+    expect([image?.width, image?.height]).toEqual([32, 32])
+    expect(writesLater()).toBe(0)
+  })
+
+  it.each([
+    ['an AI undo', (s: EditorService) => s.animate(() => s.undo())],
+    [
+      "a person's stroke",
+      (s: EditorService) => {
+        s.beginStroke({ x: 5, y: 5 })
+        s.endStroke()
+      },
+    ],
+    ['a redo with nothing to redo', (s: EditorService) => s.redo()],
+  ])('%s does not end the playback', (_, run) => {
+    const { service, writesLater } = playing()
+
+    act(() => {
+      run(service)
+    })
+
+    expect(writesLater()).toBeGreaterThan(0)
+  })
+
+  it('with no playback, an undo redraws only its rect', () => {
+    const put = vi.spyOn(CanvasRenderingContext2D.prototype, 'putImageData')
+    const { service } = setup()
+    act(() => {
+      service.applyOps([{ ...paintAt(3, 4), layer: 'layer1' }], 'user')
+    })
+    put.mockClear()
+
+    act(() => {
+      service.undo()
+    })
+
+    expect(put.mock.calls.map(([image]) => [image.width, image.height])).toEqual([[1, 1]])
+  })
+})

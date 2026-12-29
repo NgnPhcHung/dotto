@@ -74,6 +74,8 @@ export type EditorState = {
   readonly saveError: boolean
   /** Set only when the last change was made inside `animate`. */
   readonly reveal: Reveal | undefined
+  /** True when the last change is a person's undo or redo: the canvas must not go on drawing. */
+  readonly endsPlayback: boolean
   /** True during a shared session: the document structure, fps and palette cannot change. */
   readonly sessionLocked: boolean
 }
@@ -351,6 +353,8 @@ export const createEditorService = (
   let saveSeq = 0
   let stroke: OpenStroke | undefined
   let sessionLocked = false
+  /** The revision made by the last undo or redo outside `animate`. */
+  let personReplay: number | undefined
   let moveInterrupt: (() => void) | null = null
   let movePlace: (() => void) | null = null
 
@@ -371,6 +375,7 @@ export const createEditorService = (
     dirtyFrames,
     saveError,
     reveal,
+    endsPlayback: revision === personReplay,
     sessionLocked,
   })
   let snapshot = buildSnapshot()
@@ -902,6 +907,8 @@ export const createEditorService = (
   }
 
   const replay = (entry: HistoryEntry, direction: 'forward' | 'backward'): void => {
+    // Every branch below makes exactly one revision.
+    if (!recording) personReplay = revision + 1
     if (entry.kind === 'document') {
       const taken = entry.other
       entry.other = { document: doc, activeLayerId, activeFrame }

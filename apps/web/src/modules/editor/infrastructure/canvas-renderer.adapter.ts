@@ -14,6 +14,8 @@ export type SelectionOverlay = {
 }
 
 export type CanvasRenderer = Renderer & {
+  /** `endsPlayback` drops the strokes still waiting and redraws all; with none, only `dirty`. */
+  render(doc: EditorDocument, dirty: Rect | 'all', view: FrameView, endsPlayback?: boolean): void
   setSelection(overlay: SelectionOverlay | null): void
   setCamera(cam: Camera): void
   resize(cssW: number, cssH: number, dpr: number): void
@@ -258,7 +260,12 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     }
   }
 
-  const render = (next: EditorDocument, dirty: Rect | 'all', nextView: FrameView): void => {
+  const render = (
+    next: EditorDocument,
+    dirty: Rect | 'all',
+    nextView: FrameView,
+    endsPlayback = false,
+  ): void => {
     const resized = offscreen.width !== next.width || offscreen.height !== next.height
     if (resized) {
       offscreen = document.createElement('canvas')
@@ -267,8 +274,9 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     }
     doc = next
     view = nextView
-    if (resized || dirty === 'all') clearQueue()
-    const rect = dirty === 'all' || resized ? { x: 0, y: 0, w: next.width, h: next.height } : dirty
+    const isAll = dirty === 'all' || resized || (endsPlayback && queue.length > 0)
+    if (isAll) clearQueue()
+    const rect = isAll ? { x: 0, y: 0, w: next.width, h: next.height } : dirty
     const offCtx = offscreen.getContext('2d')
     if (offCtx) {
       for (const chunk of chunkRect(rect)) {
