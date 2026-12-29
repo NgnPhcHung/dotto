@@ -1290,21 +1290,34 @@ describe('ConnectAiButton: AI freedom', () => {
   })
 
   it.each([
-    { link: 'hosted link', chooseLink: openHelp },
-    { link: 'local helper', chooseLink: useLocalHelper },
-  ])('$link: a named group with a description of the five actions', ({ chooseLink }) => {
-    setup()
-    chooseLink()
+    { link: 'hosted link', chooseLink: openHelp, linkWarnings: 1 },
+    { link: 'local helper', chooseLink: useLocalHelper, linkWarnings: 0 },
+  ])(
+    '$link: a named group with a description of the five actions',
+    ({ chooseLink, linkWarnings }) => {
+      setup()
+      chooseLink()
 
-    const group = screen.getByRole('group', { name: 'AI freedom' })
-    const help = document.getElementById(group.getAttribute('aria-describedby') ?? '')
+      const group = screen.getByRole('group', { name: 'AI freedom' })
+      const help = document.getElementById(group.getAttribute('aria-describedby') ?? '')
 
-    expect(within(group).getAllByRole('radio')).toHaveLength(2)
-    expect(help?.textContent).toContain(
-      'new canvas, open a drawing, clear the palette, start a Draw together room, join a room',
-    )
-    expect(help?.textContent).toContain('Anyone with the room code can see and change the drawing.')
-  })
+      expect(within(group).getAllByRole('radio')).toHaveLength(2)
+      expect(help?.textContent).toContain(
+        'new canvas, open a drawing, clear the palette, start a Draw together room, join a room',
+      )
+      expect(help?.textContent).toContain(
+        'Anyone with the room code can see and change the drawing.',
+      )
+      expect(help?.textContent).toContain(
+        'Joining a room replaces your drawing for good: undo cannot bring it back.',
+      )
+      expect(
+        screen.queryAllByText(
+          'Keep the link private: anyone who has it can draw on this page. With "AI decides", they can also do the five actions listed under AI freedom without your OK.',
+        ),
+      ).toHaveLength(linkWarnings)
+    },
+  )
 
   it.each(FREEDOM_CASES)(
     'AI decides: $tool runs at once, also in a hidden tab',

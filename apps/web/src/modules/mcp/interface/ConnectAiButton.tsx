@@ -313,7 +313,10 @@ function RelayHelp({ url }: { url: string }): JSX.Element {
           {option === 'app' ? <AppSteps /> : <CodeSteps url={url} />}
         </div>
       ))}
-      <p>Keep the link private: anyone who has it can draw on this page.</p>
+      <p>
+        Keep the link private: anyone who has it can draw on this page. With "AI decides", they can
+        also do the five actions listed under AI freedom without your OK.
+      </p>
     </>
   )
 }
@@ -516,6 +519,7 @@ export function ConnectAiButton({ viewRef }: ConnectAiButtonProps): JSX.Element 
                 Covers five actions: new canvas, open a drawing, clear the palette, start a Draw
                 together room, join a room. AI decides does them without asking. Ask me first shows
                 a dialog before each. Anyone with the room code can see and change the drawing.
+                Joining a room replaces your drawing for good: undo cannot bring it back.
               </p>
             </fieldset>
           </div>
