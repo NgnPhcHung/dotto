@@ -434,7 +434,6 @@ export const createEditorService = (
       indices,
       colors: compositePixels(doc, frameView(), indices),
       delays,
-      isDrawn: false,
     }
   }
 
@@ -458,7 +457,6 @@ export const createEditorService = (
       indices,
       colors: compositePixels(doc, frameView(), indices),
       delays,
-      isDrawn: true,
     }
   }
 

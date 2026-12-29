@@ -11,6 +11,7 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 ### Changed
 
 - Undo now brings your old drawing back after the AI starts a new canvas or opens a drawing, until you reload or close the tab.
+- Realtime AI drawing no longer shows a pencil on the canvas. The strokes appear at the same speed as before.
 
 ## [1.4.1] - 2026-12-27
 

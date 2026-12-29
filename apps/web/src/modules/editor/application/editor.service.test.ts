@@ -1,6 +1,7 @@
 import type { Op } from '@dotto/contract'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PALETTE } from '../domain/default-palette.ts'
+import type { HandStep } from '../domain/hand.ts'
 import { celOf } from '../domain/layer.ts'
 import { readPixel, TILE, tileBytes, toDense } from '../domain/pixel-tiles.ts'
 import { createEditorService, type EditorDeps } from './editor.service.ts'
@@ -25,6 +26,8 @@ const makeDeps = (): EditorDeps => {
 }
 
 const makeService = () => createEditorService(makeDeps(), { width: 8, height: 8 })
+
+const isInstant = (step: HandStep | undefined) => step?.delays.subarray(1).every((ms) => ms === 0)
 
 const firstLayer = (service: ReturnType<typeof makeService>) => {
   const layer = service.getSnapshot().document.layers[0]
@@ -273,9 +276,9 @@ describe('createEditorService', () => {
     service.animate(() => service.applyOps([px(1, 0), px(1, 0, BLUE)], 'ai'))
 
     const steps = service.getSnapshot().reveal?.steps ?? []
-    expect(steps.map((s) => [[...s.indices], [...s.colors], s.isDrawn])).toEqual([
-      [[1], [0xff0000ff], true],
-      [[1], [0x0000ffff], true],
+    expect(steps.map((s) => [[...s.indices], [...s.colors]])).toEqual([
+      [[1], [0xff0000ff]],
+      [[1], [0x0000ffff]],
     ])
     expect(steps[0]?.delays[0]).toBeGreaterThan(steps[1]?.delays[0] ?? 0)
   })
@@ -308,11 +311,15 @@ describe('createEditorService', () => {
     service.animate(() => service.deleteLayer(added.value))
     const deleted = service.getSnapshot().reveal?.steps ?? []
 
-    expect(moved.map((s) => [[...s.indices], [...s.colors], s.isDrawn])).toEqual([
-      [[1, 2], [0, 0x0000ffff], false],
+    expect(moved.map((s) => [[...s.indices], [...s.colors]])).toEqual([
+      [
+        [1, 2],
+        [0, 0x0000ffff],
+      ],
     ])
+    expect(isInstant(moved[0])).toBe(true)
     expect(deleted).toHaveLength(1)
-    expect(deleted[0]?.isDrawn).toBe(false)
+    expect(isInstant(deleted[0])).toBe(true)
     expect(deleted[0]?.colors.every((c) => c === 0)).toBe(true)
   })
 
@@ -328,7 +335,7 @@ describe('createEditorService', () => {
 
     const { reveal } = service.getSnapshot()
     expect(reveal?.from).toBe(revision)
-    expect(reveal?.steps.map((s) => s.isDrawn)).toEqual([false, true])
+    expect(reveal?.steps.map((s) => s.indices.length)).toEqual([64, 1])
   })
 
   it('animate: a batch over 1,000,000 pixels is one instant step', () => {
@@ -342,7 +349,8 @@ describe('createEditorService', () => {
     )
 
     const steps = service.getSnapshot().reveal?.steps ?? []
-    expect(steps.map((s) => [s.indices.length, s.isDrawn])).toEqual([[1_001_000, false]])
+    expect(steps.map((s) => s.indices.length)).toEqual([1_001_000])
+    expect(isInstant(steps[0])).toBe(true)
   })
 
   it('animate: a batch that changes nothing or fails makes no commit', () => {

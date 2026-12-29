@@ -9,8 +9,6 @@ export type HandStep = {
   readonly colors: Uint32Array
   /** Milliseconds the hand needs to get to `indices[n]`. */
   readonly delays: Float32Array
-  /** False when the pixels appear together, without the pencil. */
-  readonly isDrawn: boolean
 }
 
 type Size = { readonly width: number; readonly height: number }
@@ -18,7 +16,7 @@ type Size = { readonly width: number; readonly height: number }
 const SIDES_PER_SEC = 0.8
 const BRUSHES_PER_SIDE = 8
 const LIFT_MS = 60
-/** The pencil moves this much faster while it is off the paper. */
+/** The hand moves this much faster while it is off the paper. */
 const LIFTED_SPEED = 4
 /** People slow down where a stroke starts, ends or turns (Sezgin et al. 2001). */
 const END_SLOWDOWN = 1.8

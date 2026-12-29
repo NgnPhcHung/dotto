@@ -30,62 +30,6 @@ const MAX_BACKLOG_MS = 30_000
 /** Over this many waiting pixels (12 bytes each) the finished drawing shows at once. */
 const MAX_QUEUED_PIXELS = 8_000_000
 
-/** A pencil with its tip at 0,0, pointing down-left like in a right hand. */
-const drawPencil = (ctx: CanvasRenderingContext2D, x: number, y: number): void => {
-  const part = (color: string, points: readonly (readonly [number, number])[]): void => {
-    ctx.beginPath()
-    for (const [px, py] of points) ctx.lineTo(px, py)
-    ctx.closePath()
-    ctx.fillStyle = color
-    ctx.fill()
-  }
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.rotate(Math.PI / 5)
-  part('#1c1c20', [
-    [0, 2],
-    [-6, -13],
-    [-6, -51],
-    [6, -51],
-    [6, -13],
-  ])
-  part('#f0d3a4', [
-    [0, 0],
-    [-4.5, -13],
-    [4.5, -13],
-  ])
-  part('#3a3a40', [
-    [0, 0],
-    [-1.6, -4.5],
-    [1.6, -4.5],
-  ])
-  part('#f2b632', [
-    [-4.5, -13],
-    [-4.5, -41],
-    [4.5, -41],
-    [4.5, -13],
-  ])
-  part('#d99a1c', [
-    [1.5, -13],
-    [1.5, -41],
-    [4.5, -41],
-    [4.5, -13],
-  ])
-  part('#c9cbd1', [
-    [-4.5, -41],
-    [-4.5, -45],
-    [4.5, -45],
-    [4.5, -41],
-  ])
-  part('#e58a86', [
-    [-4.5, -45],
-    [-4.5, -49.5],
-    [4.5, -49.5],
-    [4.5, -45],
-  ])
-  ctx.restore()
-}
-
 export const chunkRect = (rect: Rect): Rect[] => {
   const out: Rect[] = []
   for (let y = rect.y; y < rect.y + rect.h; ) {
@@ -112,7 +56,6 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
   let dpr = 1
   let selection: SelectionOverlay | null = null
   let partCanvas: HTMLCanvasElement | null = null
-  let pencil: Point | null = null
 
   const tile = document.createElement('canvas')
   tile.width = CHECK * 2
@@ -194,7 +137,6 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     ctx.strokeStyle = 'rgba(255,255,255,0.12)'
     ctx.lineWidth = 1
     ctx.strokeRect(panX - 0.5, panY - 0.5, w + 1, h + 1)
-    if (pencil) drawPencil(ctx, panX + (pencil.x + 0.5) * zoom, panY + (pencil.y + 0.5) * zoom)
   }
 
   // -- Drawn by hand --
@@ -205,7 +147,6 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
   let spent = 0
   let backlog = 0
   let waiting = 0
-  let last: Point | null = null
   let pending: number | null = null
   let lastFrame = 0
 
@@ -217,8 +158,6 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     spent = 0
     backlog = 0
     waiting = 0
-    last = null
-    pencil = null
   }
 
   const pointOf = (index: number, width: number): Point => ({
@@ -227,7 +166,7 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
   })
 
   /** Moves the hand on by `ms` and returns the new color of every pixel it painted. */
-  const advance = (ms: number, width: number): Map<number, number> => {
+  const advance = (ms: number): Map<number, number> => {
     const painted = new Map<number, number>()
     let left = ms
     for (let head = queue[0]; head; head = queue[0]) {
@@ -237,13 +176,6 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
         const delay = step.delays[at] ?? 0
         if (left < delay - spent) {
           spent += left
-          pencil = last
-          if (step.isDrawn) {
-            const to = pointOf(index, width)
-            const from = last ?? to
-            const way = spent / delay
-            pencil = { x: from.x + (to.x - from.x) * way, y: from.y + (to.y - from.y) * way }
-          }
           return painted
         }
         left -= delay - spent
@@ -251,7 +183,6 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
         backlog -= delay
         waiting -= 1
         painted.set(index, colors[at] ?? 0)
-        if (step.isDrawn) last = pointOf(index, width)
       }
       queue.shift()
       at = 0
@@ -289,7 +220,7 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     if (!doc) return
     const dt = Math.max(0, t - lastFrame)
     lastFrame = t
-    const painted = advance(dt * Math.max(1, backlog / MAX_BACKLOG_MS), doc.width)
+    const painted = advance(dt * Math.max(1, backlog / MAX_BACKLOG_MS))
     if (queue.length === 0) {
       render(doc, 'all', view)
       return

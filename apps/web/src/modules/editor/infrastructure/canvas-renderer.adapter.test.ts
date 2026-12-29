@@ -191,11 +191,10 @@ describe('reveal', () => {
   const RED = 0xff0000ff
   const BLUE = 0x0000ffff
 
-  const stroke = (indices: number[], color: number, ms = DT, isDrawn = true): HandStep => ({
+  const stroke = (indices: number[], color: number, ms = DT): HandStep => ({
     indices: Uint32Array.from(indices),
     colors: new Uint32Array(indices.length).fill(color),
     delays: new Float32Array(indices.length).fill(ms),
-    isDrawn,
   })
 
   /** jsdom has no pixels, so one fake sheet stands in for the offscreen canvas of a 16x16 doc. */
@@ -309,25 +308,6 @@ describe('reveal', () => {
 
     expect([0, 1, 2].map(colorAt)).toEqual([RED, BLUE, RED])
     expect(steps[0]?.colors[1]).toBe(RED)
-  })
-
-  it.each([
-    ['a drawn step', true, 1],
-    ['an instant step', false, 0],
-  ])('shows the pencil during %s: %s', (_, isDrawn, pencils) => {
-    stubFrames()
-    sheet()
-    const { renderer, ctx } = setup()
-    renderer.render(doc, 'all', V0)
-    const rotate = vi.spyOn(ctx, 'rotate')
-    renderer.reveal(doc, [stroke([0, 1, 2], RED, 1000, isDrawn)], V0)
-
-    step()
-    expect(rotate).toHaveBeenCalledTimes(pencils)
-
-    rotate.mockClear()
-    renderer.render(doc, 'all', V0)
-    expect(rotate).not.toHaveBeenCalled()
   })
 
   it('touches only the tiles that hold the painted pixels', () => {
