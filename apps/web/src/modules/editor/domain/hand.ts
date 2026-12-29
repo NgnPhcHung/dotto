@@ -9,6 +9,11 @@ export type HandStep = {
   readonly colors: Uint32Array
   /** Milliseconds the hand needs to get to `indices[n]`. */
   readonly delays: Float32Array
+  /**
+   * Real milliseconds the canvas rests before the first pixel, on the first stroke of a stage.
+   * The speed-up never shortens it.
+   */
+  readonly pauseMs?: number
 }
 
 type Size = { readonly width: number; readonly height: number }

@@ -170,7 +170,7 @@ export type EditorService = {
 const AUTOSAVE_MS = 1000
 const DEFAULT_SIDE = 32
 const STROKE_PAUSE_MS = 220
-const BATCH_PAUSE_MS = 900
+const STAGE_PAUSE_MS = 2000
 // A bigger batch shows at once: its steps would take hundreds of MB.
 const MAX_HAND_PIXELS = 1_000_000
 const MAX_POINTER_COORD = 65_536
@@ -447,17 +447,24 @@ export const createEditorService = (
     return [instantStep(indices)]
   }
 
-  /** Must run right after the op: later ops change the colors it reads. */
-  const handStep = (op: Op, changed: Uint32Array, pauseMs: number): HandStep => {
+  const strokeStep = (op: Op, changed: Uint32Array): HandStep => {
     if (op.op === 'move') return instantStep(changed)
     const { indices, brush } = handPath(op, changed, doc)
     const delays = handDelays(indices, brush, doc)
-    delays[0] = pauseMs
+    delays[0] = STROKE_PAUSE_MS
     return {
       indices,
       colors: compositePixels(doc, frameView(), indices),
       delays,
     }
+  }
+
+  /** Must run right after the op: later ops change the colors it reads. */
+  const handStep = (op: Op, changed: Uint32Array, startsStage: boolean): HandStep => {
+    const step = strokeStep(op, changed)
+    if (!startsStage) return step
+    step.delays[0] = 0
+    return { ...step, pauseMs: STAGE_PAUSE_MS }
   }
 
   const record = (area: Rect | 'all', steps?: readonly HandStep[]): Reveal | undefined => {
@@ -747,7 +754,10 @@ export const createEditorService = (
     let steps: HandStep[] | undefined = recording ? [] : undefined
     let handPixels = 0
     const painted: string[] = []
+    let startsStage = true
     for (const op of ops) {
+      // Read before any `continue`: a stage whose first op changes nothing keeps its pause.
+      if (op.newStage) startsStage = true
       const layer = findLayer(op.layer)
       if (!layer) continue
       const cel = celOf(layer, activeFrame)
@@ -763,8 +773,8 @@ export const createEditorService = (
         handPixels += patch.indices.length
         if (handPixels > MAX_HAND_PIXELS) steps = undefined
         else {
-          const pauseMs = steps.length === 0 ? BATCH_PAUSE_MS : STROKE_PAUSE_MS
-          steps.push(handStep(op, patch.indices, pauseMs))
+          steps.push(handStep(op, patch.indices, startsStage))
+          startsStage = false
         }
       }
     }

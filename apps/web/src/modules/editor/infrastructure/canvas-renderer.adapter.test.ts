@@ -197,6 +197,9 @@ describe('reveal', () => {
     delays: new Float32Array(indices.length).fill(ms),
   })
 
+  /** The first stroke of a stage, as the service records it. */
+  const staged = (index: number): HandStep => ({ ...stroke([index], RED, 0), pauseMs: 2000 })
+
   /** jsdom has no pixels, so one fake sheet stands in for the offscreen canvas of a 16x16 doc. */
   const sheet = () => {
     let data = new Uint8ClampedArray(16 * 16 * 4)
@@ -263,21 +266,96 @@ describe('reveal', () => {
     expect([0, 1, 2, 3].map(colorAt)).toEqual([RED, RED, RED, 0])
   })
 
-  it('speeds up a long queue: 10 minutes of strokes end within 130 s', () => {
+  const seconds = (n: number): HandStep[] => Array.from({ length: n }, () => stroke([2], RED, 1000))
+
+  it('speeds up a long queue: 10 minutes of strokes end after about 313 s', () => {
     stubFrames()
     sheet()
     const { renderer } = setup()
     renderer.render(doc, 'all', V0)
-    renderer.reveal(
-      doc,
-      Array.from({ length: 600 }, () => stroke([0], RED, 1000)),
-      V0,
-    )
+    renderer.reveal(doc, seconds(600), V0)
 
     while (step());
 
-    expect(clock).toBeGreaterThan(30_000)
-    expect(clock).toBeLessThan(130_000)
+    expect(clock).toBeGreaterThan(300_000)
+    expect(clock).toBeLessThan(330_000)
+  })
+
+  it('plays 2 minutes of strokes in 2 minutes', () => {
+    stubFrames()
+    sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, seconds(120), V0)
+
+    while (step());
+
+    expect(Math.abs(clock - 120_000)).toBeLessThanOrEqual(2 * DT)
+  })
+
+  it('keeps the pause between stages at 2 s while the strokes speed up', () => {
+    stubFrames()
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([0], RED, 1000), staged(1), ...seconds(300)], V0)
+    const clockWhenPainted = (index: number): number => {
+      while (colorAt(index) !== RED && step());
+      return clock
+    }
+
+    const before = clockWhenPainted(0)
+    const after = clockWhenPainted(1)
+
+    expect(Math.abs(after - before - 2000)).toBeLessThanOrEqual(2 * DT)
+  })
+
+  it('starts the first stage on a new canvas at once', () => {
+    stubFrames()
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [staged(1), ...seconds(1)], V0)
+
+    step()
+
+    expect(colorAt(1)).toBe(RED)
+  })
+
+  it.each([
+    [5000, 0],
+    [500, 1500],
+  ])('on a canvas still for %i ms, the next stage waits %i ms', (still, wait) => {
+    stubFrames()
+    const colorAt = sheet()
+    const { renderer } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([0], RED)], V0)
+    while (step());
+    clock += still
+    const sent = clock
+    vi.mocked(performance.now).mockReturnValue(sent)
+
+    renderer.reveal(doc, [staged(1), ...seconds(1)], V0)
+    while (colorAt(1) !== RED && step());
+
+    expect(Math.abs(clock - sent - wait)).toBeLessThanOrEqual(2 * DT)
+  })
+
+  it('does not redraw on a tick inside a pause, and asks for the next one', () => {
+    stubFrames()
+    sheet()
+    const { renderer, ctx } = setup()
+    renderer.render(doc, 'all', V0)
+    renderer.reveal(doc, [stroke([0], RED), staged(1)], V0)
+    step()
+    const draws = vi.spyOn(ctx, 'drawImage')
+    draws.mockClear()
+
+    step()
+
+    expect(draws).not.toHaveBeenCalled()
+    expect(callbacks.size).toBe(1)
   })
 
   it('catches up after the tab was hidden', () => {
@@ -285,8 +363,8 @@ describe('reveal', () => {
     sheet()
     const { renderer } = setup()
     renderer.render(doc, 'all', V0)
-    renderer.reveal(doc, [stroke([0, 1, 2], RED, 1000)], V0)
-    clock = 5000
+    renderer.reveal(doc, [stroke([0, 1, 2], RED, 1000), staged(3)], V0)
+    clock = 5100
 
     step()
 

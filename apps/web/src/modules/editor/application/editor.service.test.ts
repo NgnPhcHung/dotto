@@ -280,7 +280,35 @@ describe('createEditorService', () => {
       [[1], [0xff0000ff]],
       [[1], [0x0000ffff]],
     ])
-    expect(steps[0]?.delays[0]).toBeGreaterThan(steps[1]?.delays[0] ?? 0)
+    expect(steps.map((s) => [s.pauseMs, s.delays[0]])).toEqual([
+      [2000, 0],
+      [undefined, 220],
+    ])
+  })
+
+  it('animate: every newStage starts a stage, and the call stays one undo step', () => {
+    const service = makeService()
+    const corner = { x: 0, y: 0 }
+
+    service.animate(() =>
+      service.applyOps(
+        [
+          px(0, 0),
+          px(1, 0),
+          { ...px(0, 0), newStage: true },
+          px(2, 0),
+          { op: 'move', layer: 'l1', from: corner, to: corner, by: { x: 0, y: 1 }, newStage: true },
+          { ...px(3, 0), newStage: false },
+        ],
+        'ai',
+      ),
+    )
+
+    const steps = service.getSnapshot().reveal?.steps ?? []
+    expect(steps.map((s) => s.pauseMs)).toEqual([2000, undefined, 2000, 2000, undefined])
+    expect(steps.map((s) => s.delays[0])).toEqual([0, 220, 0, 0, 220])
+    expect(service.undo()).toBe(true)
+    expect(service.getSnapshot().canUndo).toBe(false)
   })
 
   it('animate: a layer above hides the color of a step', () => {
@@ -336,6 +364,7 @@ describe('createEditorService', () => {
     const { reveal } = service.getSnapshot()
     expect(reveal?.from).toBe(revision)
     expect(reveal?.steps.map((s) => s.indices.length)).toEqual([64, 1])
+    expect(isInstant(reveal?.steps[0])).toBe(true)
   })
 
   it('animate: a batch over 1,000,000 pixels is one instant step', () => {

@@ -26,7 +26,7 @@ const GRID_MIN_ZOOM = 8
 const CHECK = 8
 const CHUNK = 256
 /** With more than this left to draw, the hand speeds up, so it never falls far behind the AI. */
-const MAX_BACKLOG_MS = 30_000
+const MAX_BACKLOG_MS = 120_000
 /** Over this many waiting pixels (12 bytes each) the finished drawing shows at once. */
 const MAX_QUEUED_PIXELS = 8_000_000
 
@@ -141,14 +141,14 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
 
   // -- Drawn by hand --
   // `colors` is a copy: `settle` changes it, and the editor state shares the step.
-  let queue: { step: HandStep; colors: Uint32Array }[] = []
+  let queue: { step: HandStep; colors: Uint32Array; pauseMs: number }[] = []
   /** The next pixel of queue[0], and the time already spent on the way to it. */
   let at = 0
   let spent = 0
   let backlog = 0
   let waiting = 0
   let pending: number | null = null
-  let lastFrame = 0
+  let lastFrame = Number.NEGATIVE_INFINITY
 
   const clearQueue = (): void => {
     if (pending !== null) window.cancelAnimationFrame(pending)
@@ -165,20 +165,28 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     y: Math.floor(index / width),
   })
 
-  /** Moves the hand on by `ms` and returns the new color of every pixel it painted. */
+  /** Moves the hand on by `ms` of real time and returns the new color of every pixel it painted. */
   const advance = (ms: number): Map<number, number> => {
     const painted = new Map<number, number>()
+    const speed = Math.max(1, backlog / MAX_BACKLOG_MS)
     let left = ms
     for (let head = queue[0]; head; head = queue[0]) {
       const { step, colors } = head
+      if (left < head.pauseMs) {
+        head.pauseMs -= left
+        return painted
+      }
+      left -= head.pauseMs
+      head.pauseMs = 0
       for (; at < step.indices.length; at++) {
         const index = step.indices[at] ?? 0
         const delay = step.delays[at] ?? 0
-        if (left < delay - spent) {
-          spent += left
+        const wait = (delay - spent) / speed
+        if (left < wait) {
+          spent += left * speed
           return painted
         }
-        left -= delay - spent
+        left -= wait
         spent = 0
         backlog -= delay
         waiting -= 1
@@ -220,13 +228,15 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
     if (!doc) return
     const dt = Math.max(0, t - lastFrame)
     lastFrame = t
-    const painted = advance(dt * Math.max(1, backlog / MAX_BACKLOG_MS))
+    const painted = advance(dt)
     if (queue.length === 0) {
       render(doc, 'all', view)
       return
     }
-    paint(painted, doc)
-    draw()
+    if (painted.size > 0) {
+      paint(painted, doc)
+      draw()
+    }
     pending = window.requestAnimationFrame(frame)
   }
 
@@ -280,12 +290,16 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
       view = nextView
       if (added === 0) return
       for (const step of steps) {
-        queue.push({ step, colors: step.colors.slice() })
+        queue.push({ step, colors: step.colors.slice(), pauseMs: step.pauseMs ?? 0 })
         backlog += step.delays.reduce((sum, ms) => sum + ms, 0)
       }
       waiting += added
       if (pending !== null) return
-      lastFrame = performance.now()
+      const now = performance.now()
+      const first = queue[0]
+      // The time the canvas already stood still counts as pause.
+      if (first) first.pauseMs = Math.max(0, first.pauseMs - (now - lastFrame))
+      lastFrame = now
       pending = window.requestAnimationFrame(frame)
     },
     dispose: clearQueue,

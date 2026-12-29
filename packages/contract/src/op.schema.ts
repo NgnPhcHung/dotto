@@ -21,15 +21,19 @@ const OffsetSchema = z
   .min(-(LIMITS.maxSide - 1))
   .max(LIMITS.maxSide - 1)
 
+const NewStageSchema = z.boolean().optional()
+
 export const OpSchema = z.discriminatedUnion('op', [
   z.strictObject({
     op: z.literal('pixels'),
+    newStage: NewStageSchema,
     layer: LayerIdSchema,
     color: HexSchema,
     points: z.array(PointSchema).min(1).max(LIMITS.maxPointsPerBatch),
   }),
   z.strictObject({
     op: z.literal('line'),
+    newStage: NewStageSchema,
     layer: LayerIdSchema,
     color: HexSchema,
     from: PointSchema,
@@ -37,6 +41,7 @@ export const OpSchema = z.discriminatedUnion('op', [
   }),
   z.strictObject({
     op: z.literal('rect'),
+    newStage: NewStageSchema,
     layer: LayerIdSchema,
     color: HexSchema,
     from: PointSchema,
@@ -45,12 +50,14 @@ export const OpSchema = z.discriminatedUnion('op', [
   }),
   z.strictObject({
     op: z.literal('fill'),
+    newStage: NewStageSchema,
     layer: LayerIdSchema,
     color: HexSchema,
     at: PointSchema,
   }),
   z.strictObject({
     op: z.literal('move'),
+    newStage: NewStageSchema,
     layer: LayerIdSchema,
     from: PointSchema,
     to: PointSchema,
