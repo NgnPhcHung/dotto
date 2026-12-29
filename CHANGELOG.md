@@ -2,6 +2,16 @@
 
 All notable changes to Dotto are listed here. Versions follow Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- "AI freedom" in the Connect AI help (the ? button). "AI decides" is the new default: the AI starts a new canvas, opens a drawing, clears the palette, and starts or joins a Draw together room without asking you. Choose "Ask me first" to get the dialogs back.
+
+### Changed
+
+- Undo now brings your old drawing back after the AI starts a new canvas or opens a drawing, until you reload or close the tab.
+
 ## [1.4.1] - 2026-12-27
 
 ### Added

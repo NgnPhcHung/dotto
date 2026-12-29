@@ -95,11 +95,25 @@ describe('bridge', () => {
       expect(byName.get(name)?.required).not.toContain('frame')
     }
   })
-  it('says new_document replaces the drawing and needs a confirm in the tab', () => {
+  it('says new_document replaces the drawing and can need a confirm in the tab', () => {
     const def = toolDefinitions().find((d) => d.name === 'new_document')
-    expect(def?.description).toContain('replaces the current drawing and its undo history')
+    expect(def?.description).toContain('replaces the current drawing')
     expect(def?.description).toContain('confirm')
     expect(def?.inputSchema).toMatchObject({ required: ['width', 'height'] })
+  })
+  it('says the confirm tools run at once unless the user chose Ask me first', () => {
+    for (const d of toolDefinitions()) {
+      expect(d.description.includes('Ask me first')).toBe(CONFIRM_TOOLS.has(d.name))
+    }
+  })
+  it('says what undo can and cannot bring back after a drawing is replaced', () => {
+    const byName = new Map(toolDefinitions().map((d) => [d.name, d.description]))
+    for (const name of ['new_document', 'open_document'] as const) {
+      expect(byName.get(name)).toContain('Undo restores the old drawing')
+      expect(byName.get(name)).not.toContain('undo history')
+    }
+    expect(byName.get('start_session')).toContain('the undo history is cleared')
+    expect(byName.get('join_session')).toContain('undo cannot bring it back')
   })
   it('says apply_ops has the move op and its rules', () => {
     const def = toolDefinitions().find((d) => d.name === 'apply_ops')

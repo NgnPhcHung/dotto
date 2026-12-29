@@ -29,7 +29,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 - Large canvas: width and height each up to 2000 px.
 - Frames and timeline (sprite editor): up to 64 frames, onion skin, FPS, and play.
 - Export sheet: save all frames in one PNG (a sprite sheet).
-- Connect AI: Claude can use every editor feature. It asks you first before risky steps.
+- Connect AI: Claude can use every editor feature. You choose if it asks you first before risky steps (see [AI freedom](#ai-freedom)).
 - AI drawing mode: Blast (the drawing appears at once) or Realtime (the picture is drawn by hand: sketch, outline, colors, shading, details).
 - Draw together: up to 4 people draw on one canvas live, peer to peer, with no account. Join with a short room code.
 - Brush size: 1 to 32 px for the pencil and eraser (Alt + scroll to change it).
@@ -62,7 +62,7 @@ To run locally, use `pnpm dev`: room codes work with no setup. Redis is optional
 
 The badge next to the button shows "Waiting for AI". It changes to "AI connected" after the first AI call. Keep the Dotto tab open while Claude draws.
 
-The link is private. Anyone who has it can draw on your page.
+The link is private. Anyone who has it can draw on your page. With "AI decides" (the default, see [AI freedom](#ai-freedom)), they can also use the five tools marked **can ask for OK** in the list below without your OK.
 
 #### Claude app (claude.ai or Claude Desktop)
 
@@ -106,6 +106,13 @@ The `-s` flag is needed because the pnpm banner breaks stdio. In the app, tick "
 
 If you use the helper with the hosted site, start the helper with `DOTTO_ORIGINS` set to the site address. By default it only accepts localhost.
 
+### AI freedom
+
+You choose if the AI asks you before risky steps. Click the ? button next to Connect AI, and pick one under AI freedom:
+
+- **AI decides** (default): the AI starts a new canvas, opens a drawing, clears the palette, and starts or joins a Draw together room without asking you.
+- **Ask me first**: the editor tab shows a dialog before each of these, and nothing happens until you confirm.
+
 ### The draw command
 
 The connection has a `draw` command. Use it when you want Claude to draw with the Dotto tools only.
@@ -134,12 +141,12 @@ flowchart LR
   B --> A
 ```
 
-The 37 MCP tools. Five of them ask you first: you must click OK in the editor tab (marked **asks for OK**). If you cancel, or do not answer within 45 seconds, nothing changes.
+The 37 MCP tools. Five of them can ask you first (marked **can ask for OK**). They ask only with "Ask me first" (see [AI freedom](#ai-freedom)): then you must confirm in the editor tab, and if you cancel, or do not answer within 45 seconds, nothing changes.
 
 - `get_document_info`: returns the canvas size, palette, layers, frames, active frame, FPS, onion skin, play state, active layer, color, tool, brush size, undo and redo state, recent colors, the session lock, the AI drawing mode, the zoom (when the canvas is on screen), and the Draw together state (off, hosting, joining, or joined, with the room code).
 - `get_region`: reads a rectangle of pixels (up to 64 x 64) from one layer. You can pass a frame number (starting at 1).
 - `apply_ops`: draws with pixels, line, rect, and fill operations, and moves pixels with move operations. A batch is all-or-nothing and is one undo step. You can pass a frame number (starting at 1).
-- `new_document` (**asks for OK**): starts a new blank drawing. It replaces the current drawing and its undo history.
+- `new_document` (**can ask for OK**): starts a new blank drawing. It replaces the current drawing. Undo brings the old drawing back until the tab is reloaded or closed.
 - `add_frame`: adds a blank frame after the active frame.
 - `duplicate_frame`: copies the active frame.
 - `delete_frame`: deletes the active frame. You cannot delete the only frame.
@@ -158,7 +165,7 @@ The 37 MCP tools. Five of them ask you first: you must click OK in the editor ta
 - `redo`: redoes the newest undone step, like Ctrl+Shift+Z.
 - `add_palette_color`: adds a color to the palette.
 - `remove_palette_color`: removes a color from the palette.
-- `clear_palette` (**asks for OK**): removes every color from the palette.
+- `clear_palette` (**can ask for OK**): removes every color from the palette.
 - `set_tool`: selects the tool (pencil, eraser, line, rect, fill, picker, or select).
 - `set_color`: sets the active color.
 - `set_brush_size`: sets the brush size (1 to 32).
@@ -168,9 +175,9 @@ The 37 MCP tools. Five of them ask you first: you must click OK in the editor ta
 - `reset_view`: fits the whole drawing in the canvas, like the 0 key.
 - `export_png`: returns the drawing as a PNG image, so the AI can see it. It can be one frame or a sprite sheet of all frames, with a scale (1 to 16) and a background color. With `download`, the editor tab is also asked to save the file (the browser may still block it). A PNG over 1.4 MB is refused and nothing is saved: use a smaller scale.
 - `save_document`: saves the drawing as a `drawing.pixel.json` file, like the Save button.
-- `open_document` (**asks for OK**): opens a drawing from the text of a `.pixel.json` file, like the Open button. It replaces the current drawing and its undo history.
-- `start_session` (**asks for OK**): starts a Draw together room and returns the room code. Anyone with the code can see and change the drawing.
-- `join_session` (**asks for OK**): joins a Draw together room with a room code. The host's drawing replaces yours.
+- `open_document` (**can ask for OK**): opens a drawing from the text of a `.pixel.json` file. It replaces the current drawing. Undo brings the old drawing back until the tab is reloaded or closed.
+- `start_session` (**can ask for OK**): starts a Draw together room and returns the room code. Anyone with the code can see and change the drawing.
+- `join_session` (**can ask for OK**): joins a Draw together room with a room code. The host's drawing replaces yours, and undo cannot bring yours back.
 - `end_session`: ends the Draw together session, or stops joining a room.
 - `get_drawing_guide`: returns the pixel-art method (palette, shading, outlines, animation and checks). The AI calls it once before its first drawing. It works even when the editor tab is closed.
 

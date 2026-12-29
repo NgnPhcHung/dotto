@@ -67,7 +67,7 @@ export const TOOL_NAMES = [
 ] as const
 export type ToolName = (typeof TOOL_NAMES)[number]
 
-/** Tools that wait for the user to confirm in the editor tab, so they need more wait time left. */
+/** Tools that can wait for the user to confirm in the editor tab, so they need more wait time left. */
 export const CONFIRM_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
   'new_document',
   'clear_palette',
@@ -156,12 +156,18 @@ export type ToolInputSchema = { type: 'object'; [key: string]: unknown }
 const FRAME_ARG_NOTE =
   'It works on the active frame. If you pass frame (1-based, the number the timeline shows), the editor first switches to that frame and it stays active. A failed call changes nothing, also not the active frame.'
 
+const CONFIRM_NOTE =
+  'It runs at once, unless the user chose "Ask me first" in the editor: then the user must confirm it in the editor tab, and if the user cancels or does not answer in time, nothing changes and the tool returns an error.'
+
+const UNDO_NOTE =
+  'Undo restores the old drawing until the editor tab is reloaded or closed; a very large old drawing can drop out of undo earlier.'
+
 const DESCRIPTIONS: Record<ToolName, string> = {
   get_document_info:
     'Returns the canvas width, height, modifiedAt, palette, layers (id, name, visible; index 0 is the bottom), frames (the frame count), activeFrame (1-based, as the timeline shows), fps, onionSkin, playing, activeLayerId, activeColor (#rrggbbaa), activeTool, brushSize, canUndo, canRedo, recentColors (newest first), sessionLocked (true during Draw together: layers, frames, fps and the palette cannot change), drawMode (blast: draw the finished picture in as few calls as you can; realtime: the user watches it being drawn by hand, so draw it in stages), zoom (left out when the canvas is not on screen) and session (Draw together: { phase off, hosting, joining or joined, roomCode, message }; left out when Draw together is not available). Call this first to learn the layer ids and the frames.',
   get_region: `Reads a rectangle of pixels from one layer; coordinates are 0-based from the top-left and w and h are at most ${LIMITS.maxRegionSide}. The result is { rows } where rows[y][x] is a #rrggbbaa string. ${FRAME_ARG_NOTE}`,
   apply_ops: `Draws with pixels, line, rect and fill ops and moves pixels with move ops; coordinates are 0-based from the top-left and colors are #rrggbb or #rrggbbaa (#00000000 erases). A move op moves the rectangle between from and to (inclusive corners) by the offset by: the old place becomes transparent, transparent pixels of the moved part do not erase what is under them, and pixels moved past the edge are lost; to move what the user sees, send one move op per visible layer in the same batch. The batch is all-or-nothing and is one undo step. When drawMode is realtime, each op is one stroke of the hand: send one or more calls per stage (sketch, silhouette, outline, flat colors, shading, details), never the whole picture at once, and order points along the stroke. It has at most 1,000 ops and at most 65,536 points in total across all pixels ops. ${FRAME_ARG_NOTE}`,
-  new_document: `Creates a new blank drawing of width x height pixels (each 1 to ${LIMITS.maxSide}) with one layer and one frame. It replaces the current drawing and its undo history, so the user must confirm it in the editor tab. If the user cancels or does not answer in time, nothing changes and the tool returns an error. Call get_document_info after it to learn the new layer id.`,
+  new_document: `Creates a new blank drawing of width x height pixels (each 1 to ${LIMITS.maxSide}) with one layer and one frame. It replaces the current drawing. ${UNDO_NOTE} ${CONFIRM_NOTE} It fails during a Draw together session. Call get_document_info after it to learn the new layer id.`,
   add_frame:
     'Adds a blank frame right after the active frame and makes it the active frame, like the Add frame button. It fails when the drawing already has the most frames its size allows.',
   duplicate_frame:
@@ -192,8 +198,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   add_palette_color: `Adds a color (#rrggbb or #rrggbbaa) to the end of the palette. It fails when the color is already in it or the palette has ${LIMITS.maxPalette} colors.`,
   remove_palette_color:
     'Removes a color (#rrggbb or #rrggbbaa) from the palette. The drawing is not changed. It fails when the color is not in the palette.',
-  clear_palette:
-    'Removes every color from the palette. The drawing is not changed. The user must confirm it in the editor tab; if the user cancels or does not answer in time, nothing changes and the tool returns an error.',
+  clear_palette: `Removes every color from the palette. The drawing is not changed. ${CONFIRM_NOTE}`,
   set_tool:
     'Selects the tool the user draws with next: pencil, eraser, line, rect, fill, picker or select. It does not change how apply_ops draws.',
   set_color:
@@ -209,11 +214,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   export_png: `Exports a PNG and returns it as an image you can look at, plus { mimeType, width, height, bytes, downloaded }. A part the user is still moving is placed first, as one undo step. kind "frame" (default) is one frame: frame is 1-based and defaults to the active frame. kind "sheet" is a sprite sheet of all frames and takes no frame. scale (1 to ${LIMITS.maxExportScale}, default 1) makes each pixel bigger; an image over ${LIMITS.maxPngSide} pixels on a side is refused. background is #rrggbb or "transparent" (default). download: true also asks the editor tab to save the file; downloaded: true means the tab asked, and the browser may still block it. A PNG over ${LIMITS.maxExportPngBytes / 1_000_000} MB is refused and saves nothing: use a smaller scale.`,
   save_document:
     'Saves the drawing as a drawing.pixel.json file in the editor tab, like the Save button. A part the user is still moving is placed first, as one undo step. It returns { fileName, bytes }. The browser may still block the download.',
-  open_document: `Opens a drawing from document, the text of a .pixel.json file (at most ${LIMITS.maxOpenDocumentChars / 1_000_000} million characters), like the Open button. It replaces the current drawing and its undo history, so the user must confirm it in the editor tab. Text that is not a drawing is refused before the user is asked. If the user cancels or does not answer in time, nothing changes and the tool returns an error.`,
-  start_session:
-    'Starts a Draw together room for this drawing. Anyone with the room code can see and change the drawing, and the undo history is cleared, so the user must confirm it in the editor tab. It returns { phase, roomCode }; when roomCode is null, call get_document_info later and read session.roomCode. It fails when a session is already running.',
-  join_session:
-    'Joins the Draw together room with this room code (6 letters and numbers, like K7Q-4PX). The host\'s drawing replaces the current drawing, so the user must confirm it in the editor tab. It returns { phase: "joining" } without waiting for the host; call get_document_info until session.phase is joined. It fails when a session is already running or the code is not valid.',
+  open_document: `Opens a drawing from document, the text of a .pixel.json file (at most ${LIMITS.maxOpenDocumentChars / 1_000_000} million characters). It replaces the current drawing. ${UNDO_NOTE} ${CONFIRM_NOTE} Text that is not a drawing is refused and changes nothing.`,
+  start_session: `Starts a Draw together room for this drawing. Anyone with the room code can see and change the drawing, and the undo history is cleared. ${CONFIRM_NOTE} It returns { phase, roomCode }; when roomCode is null, call get_document_info later and read session.roomCode. It fails when a session is already running.`,
+  join_session: `Joins the Draw together room with this room code (6 letters and numbers, like K7Q-4PX). The host's drawing replaces the current drawing, and undo cannot bring it back. ${CONFIRM_NOTE} It returns { phase: "joining" } without waiting for the host; call get_document_info until session.phase is joined. It fails when a session is already running or the code is not valid.`,
   end_session:
     'Ends the Draw together session, or stops joining a room. It returns { phase: "off" }. It fails when no session is running.',
 }

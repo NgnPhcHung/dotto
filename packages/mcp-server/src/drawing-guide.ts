@@ -40,7 +40,7 @@ If the user gives no size, use 32x32 for items and tiles, and 32x48 for characte
 ## Before you draw
 
 - Take the size from get_document_info, and layer ids from it or from add_layer. Never invent them. x runs right, y runs down, from 0 to width-1 and height-1.
-- To see if the canvas is empty, call export_png with kind "sheet" and look, so you see every frame. This look is fine in both modes. If it is not empty, ask before you draw over it. new_document replaces the user's drawing, and the user must confirm it in the editor.
+- To see if the canvas is empty, call export_png with kind "sheet" and look, so you see every frame. This look is fine in both modes. If it is not empty, ask before you draw over it. You may call new_document without asking in the chat: undo restores the old drawing until the editor tab is reloaded or closed. The editor may still ask the user to confirm it.
 - apply_ops takes any hex color, so add_palette_color is optional. Use it only when the user wants to reuse the colors.
 - If sessionLocked is true (Draw together), layers, frames, FPS and the palette cannot change. Draw on a layer that exists, skip add_palette_color, and tell the user when a step needs one of these changes.
 
