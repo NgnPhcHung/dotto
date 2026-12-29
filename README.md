@@ -30,7 +30,7 @@ There is nothing to install. Click Connect AI, paste one link into Claude, and a
 - Frames and timeline (sprite editor): up to 64 frames, onion skin, FPS, and play.
 - Export sheet: save all frames in one PNG (a sprite sheet).
 - Connect AI: Claude can use every editor feature. You choose if it asks you first before risky steps (see [AI freedom](#ai-freedom)).
-- AI drawing mode: Blast (the drawing appears at once) or Realtime (the picture is drawn by hand: sketch, outline, colors, shading, details).
+- AI drawing mode: Blast (the drawing appears at once) or Realtime (the AI writes the whole drawing first, so the canvas stays empty for a while; then Dotto draws it by hand, stage by stage, with a short pause between stages: sketch, silhouette, outline, colors, shading, details).
 - Draw together: up to 4 people draw on one canvas live, peer to peer, with no account. Join with a short room code.
 - Brush size: 1 to 32 px for the pencil and eraser (Alt + scroll to change it).
 

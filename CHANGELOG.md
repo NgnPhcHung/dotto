@@ -12,6 +12,7 @@ All notable changes to Dotto are listed here. Versions follow Semantic Versionin
 
 - Undo now brings your old drawing back after the AI starts a new canvas or opens a drawing, until you reload or close the tab.
 - Realtime AI drawing no longer shows a pencil on the canvas. The strokes appear at the same speed as before.
+- In Realtime, the AI now writes the whole drawing before the first stroke, so the canvas stays empty for a while. Dotto then draws it stage by stage, with a pause of 2 seconds between stages, without stopping to wait for the AI. Undo takes back the strokes of one AI call at a time. A drawing of up to 2 minutes keeps its normal speed; a longer one goes faster.
 
 ## [1.4.1] - 2026-12-27
 

@@ -51,7 +51,18 @@ Draw the subject the user asked for, with your own original details. Do not swap
 1. Structure. List what must be visible at this size (parts, gear, pose) and what must be left out.
 2. Palette. Show a small table: 2 or 3 tones (shadow, mid, highlight) for each material, plus the outline color.
 3. Silhouette. Up to 32x48, write the whole sprite as a letter grid before drawing: one letter per palette color, a dot for clear, every row the same length. Above that, write a coarse map with coordinates for each part. Draw from this plan. Check proportions, foot positions, and that props stand out from the body. The shape alone must say what it is. Front view or symmetric subject: plan the left half and mirror it (x becomes left + right - x), then add the light so the shading is not mirrored.
-4. Draw with apply_ops. In realtime mode, follow the realtime stage order from the server instructions: sketch, silhouette, outline, flat colors, shading, details. In blast mode, draw back to front: far limbs, torso, head, near limbs, props, rim light, and the outline last.
+4. Draw with apply_ops. In realtime mode, write the ops of every stage first and send them all in one call: see "Realtime script" below. In blast mode, draw back to front: far limbs, torso, head, near limbs, props, rim light, and the outline last.
+
+## Realtime script
+
+Only when drawMode is realtime. The canvas stays empty while you write; then Dotto draws without stopping to wait for you.
+
+1. Call add_layer for a sketch layer, then for an art layer above it, so you know both ids. If sessionLocked is true, skip the sketch and its erase, and draw on a layer that exists.
+2. Write the ops of all stages in one list: sketch, silhouette, outline, flat colors, shading, details. Put newStage: true on the first op of each stage.
+3. End the outline stage by erasing the sketch: one move op on the sketch layer, from the top-left to the bottom-right corner of the canvas, by x = canvas width (at most 1999) and y = 0. On a canvas 2000 wide, send that move op twice. The sketch disappears at once.
+4. Send the list in one apply_ops call. Dotto pauses 2 seconds before each new stage and each new apply_ops call, so do not wait yourself. If the list is over 1,000 ops or 65,536 points, split it between two stages and send the second call when the first one returns.
+5. If an error names ops, nothing from that call was drawn. Fix those ops (ops[0] is the first) and send that call again, not the calls that worked.
+6. When the last call returns (in an animation, the call of the last frame), delete the sketch layer and check the result (see "Check before you show"). Dotto may still be drawing; export_png already shows the finished picture.
 
 ## Image to pixel art
 
@@ -71,7 +82,7 @@ Use real Dotto frames, not a strip on one frame.
 6. Lock the anchor. Planted feet stay on the same row and column. Align by the foot or pivot, never by the edges of each frame, because that adds jitter.
 7. Props follow the hand, in every frame.
 8. Loops: do not repeat the first frame at the end. Compare the last frame with the first.
-9. Same palette and same light in every frame. In blast mode, add the outline after posing. In realtime mode, follow the realtime stage order for each frame. Reuse the art layer of the first frame: do not add new layers for each frame.
+9. Same palette and same light in every frame. In blast mode, add the outline after posing. In realtime mode, each frame is one realtime script: write all stages of the frame before you send its apply_ops call. Use the same sketch layer and art layer for every frame, and delete the sketch layer after the last frame.
 10. set_onion_skin with on true shows the nearby frames faintly, so you can check the motion. set_fps sets the speed (8 to 12 is a good start), and set_playing plays it. set_fps applies to all frames; to hold a pose, repeat it with duplicate_frame.
 
 Under 64px, redraw a turning limb by hand. If the poses are still wrong after two rounds of fixes, change the method and redraw. More frames will not fix a bad pose.

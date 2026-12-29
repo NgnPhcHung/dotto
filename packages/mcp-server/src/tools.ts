@@ -166,25 +166,26 @@ const DRAW_PROMPT = { name: 'draw', description: 'Draw something in Dotto' }
 export const DRAW_METHOD = `Call get_drawing_guide once per conversation, before your first drawing (not again if the guide is already above): it has the full pixel-art method.
 Before you draw, call get_document_info and read drawMode.
 - blast: draw the finished picture in as few calls as you can.
-- realtime: the user watches the picture being drawn by hand. Work like a human pixel artist, in stages, big to small, one or more apply_ops calls per stage. Never send the whole picture at once.
+- realtime: the user watches Dotto draw by hand, in stages. Write every stage first, then send them all in one apply_ops call.
 
 REALTIME
-Think before you draw, not while you draw. Before the first apply_ops, plan everything: subject, pose, light direction (default top-left), 8 to 16 colors with 2 or 3 tones per material, and the shapes and coordinates for every stage. Shift shadows toward blue and lights toward yellow.
-Then send the stages one after another. Between stages, do not re-plan, export or check: send the next apply_ops right away.
-If sessionLocked is true, skip the sketch and add no layers: draw every stage on a layer that exists.
-1. Sketch: a few light lines for the main shapes, on a new layer.
-2. Silhouette: one solid color, on another new layer above the sketch. The shape alone must be recognizable.
-3. Outline: 1 pixel wide, with even steps (3-2-1, not 3-1-4). Then delete the sketch layer, like erasing it.
+Choose the subject, pose, light direction (default top-left) and 8 to 16 colors with 2 or 3 tones per material. Shift shadows toward blue and lights toward yellow.
+Add a sketch layer and an art layer above it, so you know their ids. If sessionLocked is true, skip the sketch and its erase, add no layers and draw on a layer that exists.
+Write the ops of all stages in this order, with newStage: true on the first op of each stage. Dotto pauses 2 seconds between stages, so do not wait yourself.
+1. Sketch: a few light lines for the main shapes, on the sketch layer.
+2. Silhouette: one solid color, on the art layer. The shape alone must be recognizable.
+3. Outline: 1 pixel wide, with even steps (3-2-1, not 3-1-4). Last op: erase the sketch by moving its whole layer off the canvas.
 4. Flat colors: one color per area, large areas first.
 5. Shading: only on the side away from the light.
 6. Details last: face, texture, a few highlights.
+If an error names ops, nothing was drawn: fix them and send the call again.
 
 Draw like a hand:
 - One op is one stroke. Use line for straight strokes, rect and fill for areas, and pixels for curves, with the points in order along the stroke, not row by row.
 - Go top to bottom and left to right. Finish one part, then go to the nearest one.
 - Draw a main shape before the parts attached to it.
 
-After the last stage, call export_png with a scale that makes the short side 256 px or more, look, and fix what you see with apply_ops. Export at most one more time, only to confirm the fixes. Avoid jagged lines, shading all around the edge and too many similar colors.`
+After the last call, delete the sketch layer. Then call export_png with a scale that makes the short side 256 px or more, look, and fix what you see with apply_ops. Export at most one more time, only to confirm the fixes. Avoid jagged lines, shading all around the edge and too many similar colors.`
 
 const DRAW_PROMPT_TEXT = `For this drawing request, use only the dotto tools. If I have not said what to draw yet, ask me.
 

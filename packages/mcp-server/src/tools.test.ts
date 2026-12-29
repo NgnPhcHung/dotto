@@ -256,6 +256,17 @@ describe('drawing texts', () => {
       expect(text).not.toContain('scale of 8')
     }
   })
+
+  it('given a realtime drawing, the guide asks to write every stage before the first stroke', () => {
+    expect(DRAWING_GUIDE).toContain('newStage: true')
+    expect(DRAWING_GUIDE).toContain('write all stages of the frame')
+  })
+
+  it('given a locked session, skips the sketch erase so the shared drawing stays', () => {
+    for (const text of [DRAWING_GUIDE, DRAW_METHOD]) {
+      expect(text).toContain('skip the sketch and its erase')
+    }
+  })
 })
 
 describe('createMcpServer', () => {
@@ -288,7 +299,9 @@ describe('createMcpServer', () => {
     expect(client.getInstructions()).toBe(DRAW_METHOD)
     expect(DRAW_METHOD).toContain('drawMode')
     expect(DRAW_METHOD).toContain('get_drawing_guide')
-    expect(DRAW_METHOD).toContain('Before the first apply_ops, plan everything')
+    expect(DRAW_METHOD).toContain('send them all in one apply_ops call')
+    expect(DRAW_METHOD).toContain('newStage: true')
+    expect(DRAW_METHOD).not.toContain('whole picture at once')
     expect(DRAW_METHOD).toContain('Export at most one more time')
     expect(DRAW_METHOD).toContain('once per conversation')
     expect(DRAW_METHOD.length).toBeLessThan(2048)
