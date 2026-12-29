@@ -32,6 +32,20 @@ describe('autosave', () => {
     expect(save).toHaveBeenCalledTimes(1)
   })
 
+  it('after an AI new canvas and undo, the old drawing is saved', async () => {
+    const save = vi.fn<DocumentStore['save']>(async () => {})
+    const s = make(save)
+    s.addLayer('Ink')
+    s.newDocument(8, 8, 'ai')
+    await vi.advanceTimersByTimeAsync(1000)
+    s.undo()
+    await vi.advanceTimersByTimeAsync(2000)
+
+    const saved = save.mock.lastCall?.[0]
+    expect(saved).toMatchObject({ width: 32, height: 32 })
+    expect(saved?.layers.map((l) => l.name)).toEqual(['Layer 1', 'Ink'])
+  })
+
   it('failing save sets saveError; a good save clears it', async () => {
     const save = vi
       .fn<DocumentStore['save']>()

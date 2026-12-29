@@ -145,8 +145,10 @@ export type EditorService = {
   placeMove(): void
   undo(): boolean
   redo(): boolean
-  newDocument(width: number, height: number): Result<void>
-  openDocument(doc: EditorDocument): void
+  /** `'ai'` keeps the current drawing as one undo step; the default `'user'` clears the history. */
+  newDocument(width: number, height: number, source?: 'user' | 'ai'): Result<void>
+  /** `source` works as in `newDocument`. */
+  openDocument(doc: EditorDocument, source?: 'user' | 'ai'): void
   getDocumentInfo(): DocumentInfo
   getRegion(args: RegionArgs): Result<string[][]>
   beginStroke(p: Point): void
@@ -892,6 +894,15 @@ export const createEditorService = (
   }
 
   const replay = (entry: HistoryEntry, direction: 'forward' | 'backward'): void => {
+    if (entry.kind === 'document') {
+      const taken = entry.other
+      entry.other = { document: doc, activeLayerId, activeFrame }
+      activeLayerId = taken.activeLayerId
+      activeFrame = taken.activeFrame
+      playing = false
+      commitDocument(taken.document, 'all')
+      return
+    }
     if (entry.kind === 'layers') {
       restoreLayers(direction === 'backward' ? entry.before : entry.after)
       return
@@ -990,7 +1001,7 @@ export const createEditorService = (
 
   // -- Documents --
 
-  const resetDocument = (next: EditorDocument): void => {
+  const resetDocument = (next: EditorDocument, source: 'user' | 'ai' = 'user'): void => {
     const top = next.layers.at(-1)
     if (!top) throw new Error('a document needs at least one layer')
     const frames = frameCount(next)
@@ -1005,14 +1016,17 @@ export const createEditorService = (
     }
     interruptMove()
     endStroke()
-    history.clear()
+    if (source === 'ai') {
+      const other = { document: doc, activeLayerId, activeFrame }
+      history.push({ kind: 'document', label: 'AI · Replace drawing', other })
+    } else history.clear()
     activeLayerId = top.id
     activeFrame = 0
     playing = false
     replaceDocument(next, 'all')
   }
 
-  const newDocument = (width: number, height: number): Result<void> => {
+  const newDocument = (width: number, height: number, source?: 'user' | 'ai'): Result<void> => {
     if (!isValidSide(width) || !isValidSide(height)) {
       return err(`document side must be 1 to ${LIMITS.maxSide}`)
     }
@@ -1023,6 +1037,7 @@ export const createEditorService = (
         layerId: deps.newId(),
         modifiedAt: deps.now().toISOString(),
       }),
+      source,
     )
     return ok(undefined)
   }

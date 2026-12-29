@@ -129,7 +129,7 @@ Note: `main.tsx` and `App.tsx` also import a few editor files directly (for exam
 
 **Patches.** A `Patch` (`domain/patch.ts`) holds `layerId` and three typed arrays: `indices`, `before`, `after`. A `PatchBuilder` records the first value seen at each pixel and the last value written. `build()` drops pixels that did not change. `applyPatch` writes `after` (forward) or `before` (backward).
 
-**History.** `createHistory` (`domain/history.ts`) keeps an undo stack and a redo stack. An entry is either pixel patches or a layers snapshot. A new push clears the redo stack. The total size is capped at 64 MiB (the default argument); the oldest entries drop first, but the newest entry always stays, even if it alone is over the cap.
+**History.** `createHistory` (`domain/history.ts`) keeps an undo stack and a redo stack. An entry is pixel patches, a layers snapshot, or the other whole drawing after an AI `new_document` or `open_document`; undo and redo swap that drawing with the current one. A new push clears the redo stack. The total size is capped at 64 MiB (the default argument); the oldest entries drop first, but the newest entry always stays, even if it alone is over the cap.
 
 **One AI batch = one undo step, all-or-nothing.** In `editor.service.ts`, `applyOps` first closes any open stroke, then `runBatch` checks every op (`checkOps`). If any op has an error, it returns the errors and changes nothing. If all pass, it applies the ops, builds one patch per layer, and pushes one history entry (labelled `AI · <n> ops` for the AI). Ops in one batch see the earlier ops (a fill sees earlier pixels).
 
