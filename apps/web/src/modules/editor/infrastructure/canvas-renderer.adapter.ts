@@ -17,7 +17,11 @@ export type CanvasRenderer = Renderer & {
   setSelection(overlay: SelectionOverlay | null): void
   setCamera(cam: Camera): void
   resize(cssW: number, cssH: number, dpr: number): void
-  /** Plays `steps` after the ones still playing; the canvas ends up showing `doc`. */
+  /**
+   * Plays `steps` after the ones still playing; the canvas ends up showing `doc`. On an idle
+   * canvas, the time it already stood still counts toward the first pause in `steps`. That pause
+   * is not always on the first step: a frame switch puts its redraw step before the stage.
+   */
   reveal(doc: EditorDocument, steps: readonly HandStep[], view: FrameView): void
   dispose(): void
 }
@@ -296,9 +300,8 @@ export const createCanvasRenderer = (canvas: HTMLCanvasElement): CanvasRenderer 
       waiting += added
       if (pending !== null) return
       const now = performance.now()
-      const first = queue[0]
-      // The time the canvas already stood still counts as pause.
-      if (first) first.pauseMs = Math.max(0, first.pauseMs - (now - lastFrame))
+      const paused = queue.find((item) => item.pauseMs > 0)
+      if (paused) paused.pauseMs = Math.max(0, paused.pauseMs - (now - lastFrame))
       lastFrame = now
       pending = window.requestAnimationFrame(frame)
     },
