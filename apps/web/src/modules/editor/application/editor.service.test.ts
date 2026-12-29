@@ -1,6 +1,7 @@
 import type { Op } from '@dotto/contract'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_PALETTE } from '../domain/default-palette.ts'
+import type { HandStep } from '../domain/hand.ts'
 import { celOf } from '../domain/layer.ts'
 import { readPixel, TILE, tileBytes, toDense } from '../domain/pixel-tiles.ts'
 import { createEditorService, type EditorDeps } from './editor.service.ts'
@@ -25,6 +26,8 @@ const makeDeps = (): EditorDeps => {
 }
 
 const makeService = () => createEditorService(makeDeps(), { width: 8, height: 8 })
+
+const isInstant = (step: HandStep | undefined) => step?.delays.subarray(1).every((ms) => ms === 0)
 
 const firstLayer = (service: ReturnType<typeof makeService>) => {
   const layer = service.getSnapshot().document.layers[0]
@@ -273,11 +276,39 @@ describe('createEditorService', () => {
     service.animate(() => service.applyOps([px(1, 0), px(1, 0, BLUE)], 'ai'))
 
     const steps = service.getSnapshot().reveal?.steps ?? []
-    expect(steps.map((s) => [[...s.indices], [...s.colors], s.isDrawn])).toEqual([
-      [[1], [0xff0000ff], true],
-      [[1], [0x0000ffff], true],
+    expect(steps.map((s) => [[...s.indices], [...s.colors]])).toEqual([
+      [[1], [0xff0000ff]],
+      [[1], [0x0000ffff]],
     ])
-    expect(steps[0]?.delays[0]).toBeGreaterThan(steps[1]?.delays[0] ?? 0)
+    expect(steps.map((s) => [s.pauseMs, s.delays[0]])).toEqual([
+      [2000, 0],
+      [undefined, 220],
+    ])
+  })
+
+  it('animate: every newStage starts a stage, and the call stays one undo step', () => {
+    const service = makeService()
+    const corner = { x: 0, y: 0 }
+
+    service.animate(() =>
+      service.applyOps(
+        [
+          px(0, 0),
+          px(1, 0),
+          { ...px(0, 0), newStage: true },
+          px(2, 0),
+          { op: 'move', layer: 'l1', from: corner, to: corner, by: { x: 0, y: 1 }, newStage: true },
+          { ...px(3, 0), newStage: false },
+        ],
+        'ai',
+      ),
+    )
+
+    const steps = service.getSnapshot().reveal?.steps ?? []
+    expect(steps.map((s) => s.pauseMs)).toEqual([2000, undefined, 2000, 2000, undefined])
+    expect(steps.map((s) => s.delays[0])).toEqual([0, 220, 0, 0, 220])
+    expect(service.undo()).toBe(true)
+    expect(service.getSnapshot().canUndo).toBe(false)
   })
 
   it('animate: a layer above hides the color of a step', () => {
@@ -308,11 +339,15 @@ describe('createEditorService', () => {
     service.animate(() => service.deleteLayer(added.value))
     const deleted = service.getSnapshot().reveal?.steps ?? []
 
-    expect(moved.map((s) => [[...s.indices], [...s.colors], s.isDrawn])).toEqual([
-      [[1, 2], [0, 0x0000ffff], false],
+    expect(moved.map((s) => [[...s.indices], [...s.colors]])).toEqual([
+      [
+        [1, 2],
+        [0, 0x0000ffff],
+      ],
     ])
+    expect(isInstant(moved[0])).toBe(true)
     expect(deleted).toHaveLength(1)
-    expect(deleted[0]?.isDrawn).toBe(false)
+    expect(isInstant(deleted[0])).toBe(true)
     expect(deleted[0]?.colors.every((c) => c === 0)).toBe(true)
   })
 
@@ -328,7 +363,8 @@ describe('createEditorService', () => {
 
     const { reveal } = service.getSnapshot()
     expect(reveal?.from).toBe(revision)
-    expect(reveal?.steps.map((s) => s.isDrawn)).toEqual([false, true])
+    expect(reveal?.steps.map((s) => s.indices.length)).toEqual([64, 1])
+    expect(isInstant(reveal?.steps[0])).toBe(true)
   })
 
   it('animate: a batch over 1,000,000 pixels is one instant step', () => {
@@ -342,7 +378,8 @@ describe('createEditorService', () => {
     )
 
     const steps = service.getSnapshot().reveal?.steps ?? []
-    expect(steps.map((s) => [s.indices.length, s.isDrawn])).toEqual([[1_001_000, false]])
+    expect(steps.map((s) => s.indices.length)).toEqual([1_001_000])
+    expect(isInstant(steps[0])).toBe(true)
   })
 
   it('animate: a batch that changes nothing or fails makes no commit', () => {
@@ -369,6 +406,30 @@ describe('createEditorService', () => {
     service.applyOps([px(0, 0)], 'ai')
 
     expect(service.getSnapshot().reveal).toBeUndefined()
+  })
+
+  it("a person's undo and redo end the playback, and the next change does not", () => {
+    const service = makeService()
+    const ends = () => service.getSnapshot().endsPlayback
+    service.applyOps([px(2, 3)], 'user')
+    expect(ends()).toBe(false)
+
+    service.undo()
+    expect(ends()).toBe(true)
+    service.redo()
+    expect(ends()).toBe(true)
+    service.applyOps([px(0, 0)], 'user')
+    expect(ends()).toBe(false)
+  })
+
+  it('an AI undo and redo do not end the playback', () => {
+    const service = makeService()
+    service.applyOps([px(2, 3)], 'user')
+
+    service.animate(() => service.undo())
+    expect(service.getSnapshot().endsPlayback).toBe(false)
+    service.animate(() => service.redo())
+    expect(service.getSnapshot().endsPlayback).toBe(false)
   })
 
   it('redraw: asks for a full redraw and keeps the drawing and its date', () => {

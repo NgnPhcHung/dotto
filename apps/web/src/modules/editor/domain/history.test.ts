@@ -175,4 +175,29 @@ describe('history', () => {
     expect(h.undo()?.label).toBe('2')
     expect(h.undo()).toBeUndefined()
   })
+
+  it('sizes a document entry by all its cels, and keeps the newest one over the cap', () => {
+    const layers = [paintedLayer('a'), paintedLayer('b')]
+    const entry: HistoryEntry = {
+      kind: 'document',
+      label: 'replace',
+      other: {
+        document: { width: 4, height: 4, layers, palette: [], fps: 8, modifiedAt: '' },
+        activeLayerId: 'a',
+        activeFrame: 0,
+      },
+    }
+    const bytes = layers.reduce((sum, layer) => sum + tileBytes(celOf(layer, 0).pixels), 0)
+    const fits = createHistory(2 * bytes)
+    fits.push(entry)
+    fits.push(entry)
+    fits.undo()
+    expect(fits.canUndo()).toBe(true)
+
+    const over = createHistory(bytes - 1)
+    over.push(px('1'))
+    over.push(entry)
+    expect(over.undo()?.label).toBe('replace')
+    expect(over.canUndo()).toBe(false)
+  })
 })

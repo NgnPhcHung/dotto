@@ -596,6 +596,8 @@ const HIDDEN_TIMEOUT_MESSAGE =
   'The user did not answer in time because the Dotto tab was in the background. Nothing changed. Ask the user to open the Dotto tab, then try again.'
 const BUSY_MESSAGE = 'Another call is still waiting for the user to confirm. Nothing changed.'
 const LOCKED = 'Locked during a shared session'
+const REPLACE_NOTE =
+  'The current drawing will be replaced. Undo brings it back until this tab is reloaded or closed.'
 
 describe('handleBridgeRequest: new_document', () => {
   const request = { id: 'n1', tool: 'new_document', args: { width: 16, height: 4 } }
@@ -616,11 +618,13 @@ describe('handleBridgeRequest: new_document', () => {
       {
         title: 'New drawing from AI',
         message: 'The AI wants to start a new drawing of 16 × 4 pixels.',
-        note: 'The current drawing will be replaced. Autosave keeps only one drawing.',
+        note: REPLACE_NOTE,
         action: 'Replace',
       },
     ])
     expect(service.getDocumentInfo()).toMatchObject({ width: 16, height: 4 })
+    await handleBridgeRequest(service, { id: 'u1', tool: 'undo' })
+    expect(service.getDocumentInfo()).toMatchObject({ width: 8, height: 8, canUndo: false })
   })
 
   it.each([
@@ -691,6 +695,19 @@ describe('handleBridgeRequest: new_document', () => {
 
     expect(response).toMatchObject({ id: 'n2', ok: false, errors: [{ path: 'width' }] })
     expect(asked).toEqual([])
+  })
+
+  it.each([
+    ['width', { width: 2001, height: 4 }],
+    ['height', { width: 4, height: 0 }],
+    ['height', { width: 4, height: 2001 }],
+  ])('a bad %s: keeps the drawing and the undo history', async (path, args) => {
+    const service = makeService()
+
+    const response = await call(service, 'new_document', args, { confirm: async () => 'ok' })
+
+    expect(response).toMatchObject({ ok: false, errors: [{ path }] })
+    expect(service.getDocumentInfo()).toMatchObject({ width: 8, height: 8, canUndo: false })
   })
 })
 
@@ -1403,11 +1420,18 @@ describe('handleBridgeRequest: open_document', () => {
       {
         title: 'Open drawing from AI',
         message: 'The AI wants to open a 12 × 5 drawing with 2 frames.',
-        note: 'The current drawing will be replaced. Autosave keeps only one drawing.',
+        note: REPLACE_NOTE,
         action: 'Open',
       },
     ])
     expect(service.getDocumentInfo()).toMatchObject({ width: 12, height: 5, frames: 2 })
+    await call(service, 'undo')
+    expect(service.getDocumentInfo()).toMatchObject({
+      width: 8,
+      height: 8,
+      frames: 1,
+      canUndo: false,
+    })
   })
 
   it.each([
@@ -1431,8 +1455,13 @@ describe('handleBridgeRequest: open_document', () => {
 
   it('text that is not JSON: refuses with the file error and never asks', async () => {
     const { asked, confirm } = recordConfirm()
+    const service = makeService()
+    service.addLayer()
+    const before = service.getSnapshot()
 
-    const response = await call(makeService(), 'open_document', { document: 'nope' }, { confirm })
+    const response = await call(service, 'open_document', { document: 'nope' }, { confirm })
+
+    expect(service.getSnapshot()).toBe(before)
 
     expect(response).toEqual({
       id: 't1',

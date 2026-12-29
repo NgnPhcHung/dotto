@@ -73,6 +73,7 @@ type Viewport = {
     revision: number,
     view: FrameView,
     reveal?: Reveal,
+    endsPlayback?: boolean,
   ): void
   panBy(dx: number, dy: number): void
   zoomWheel(sx: number, sy: number, deltaY: number, time: number): void
@@ -297,14 +298,14 @@ const createViewport = (
       fitIfNeeded()
       onCamera()
     },
-    render(next, dirty, revision, frameView, reveal) {
+    render(next, dirty, revision, frameView, reveal, endsPlayback) {
       // The renderer only redraws the rect it is given, so a skipped revision needs a full redraw.
       const isNextRevision = lastRevision !== undefined && revision === lastRevision + 1
       const steps = reveal?.from === lastRevision && !reduceMotion() ? reveal?.steps : undefined
       lastRevision = revision
       doc = next
       if (steps) renderer.reveal(next, steps, frameView)
-      else renderer.render(next, isNextRevision ? dirty : 'all', frameView)
+      else renderer.render(next, isNextRevision ? dirty : 'all', frameView, endsPlayback)
       fitIfNeeded()
     },
     panBy(dx, dy) {
@@ -430,6 +431,7 @@ export function CanvasView({
     dirty,
     revision,
     reveal,
+    endsPlayback,
     activeTool,
     activeLayerId,
     activeColor,
@@ -696,8 +698,9 @@ export function CanvasView({
       revision,
       { frame: activeFrame, onion: onionSkin && !playing },
       reveal,
+      endsPlayback,
     )
-  }, [doc, dirty, revision, reveal, activeFrame, onionSkin, playing])
+  }, [doc, dirty, revision, reveal, endsPlayback, activeFrame, onionSkin, playing])
 
   // Markers move by direct style writes, so a pan or zoom never re-renders React.
   useLayoutEffect(() => {

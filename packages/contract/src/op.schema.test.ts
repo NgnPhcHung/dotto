@@ -10,6 +10,16 @@ describe('OpSchema', () => {
   it('accepts a fill', () => {
     expect(OpSchema.safeParse(fill).success).toBe(true)
   })
+  it('takes an optional boolean newStage on every op', () => {
+    const at = { x: 0, y: 0 }
+    const move = { op: 'move', layer: 'a', from: at, to: at, by: { x: 1, y: 0 } }
+    const line = { op: 'line', layer: 'a', color: '#ff0000', from: at, to: at }
+    for (const op of [fill, move, line, { ...line, op: 'rect', filled: true }, pixels(1)]) {
+      expect(OpSchema.safeParse({ ...op, newStage: true }).success).toBe(true)
+      const bad = OpSchema.safeParse({ ...op, newStage: 'yes' })
+      expect(bad.error?.issues[0]?.path).toEqual(['newStage'])
+    }
+  })
   it('rejects a bad color', () => {
     const r = OpSchema.safeParse({ ...fill, color: '#ggg000' })
     expect(r.success).toBe(false)

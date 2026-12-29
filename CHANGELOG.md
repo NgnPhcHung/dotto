@@ -2,6 +2,22 @@
 
 All notable changes to Dotto are listed here. Versions follow Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- "AI freedom" in the Connect AI help (the ? button). "AI decides" is the new default: the AI starts a new canvas, opens a drawing, clears the palette, and starts or joins a Draw together room without asking you. Choose "Ask me first" to get the dialogs back.
+
+### Changed
+
+- Undo now brings your old drawing back after the AI starts a new canvas or opens a drawing, until you reload or close the tab.
+- Realtime AI drawing no longer shows a pencil on the canvas.
+- In Realtime, the AI now writes the whole drawing before the first stroke, so the canvas stays empty for a while. Dotto then draws it stage by stage, with a pause of 2 seconds between stages, without stopping to wait for the AI. Undo takes back the strokes of one AI call at a time. A drawing of up to 2 minutes keeps its normal speed; a longer one goes faster.
+
+### Fixed
+
+- In Realtime, your undo or redo now stops an AI drawing that is still being drawn and shows the current picture at once.
+
 ## [1.4.1] - 2026-12-27
 
 ### Added

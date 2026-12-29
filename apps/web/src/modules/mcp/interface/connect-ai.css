@@ -104,19 +104,19 @@
   cursor: pointer;
 }
 
-.connect-ai__draw-mode {
+.connect-ai__choice {
   margin: var(--space-2) 0 0;
   padding: var(--space-2) 0 0;
   border: 0;
   border-top: var(--border-width) solid var(--color-border);
 }
 
-.connect-ai__draw-mode legend {
+.connect-ai__choice legend {
   padding: 0;
   font-weight: 500;
 }
 
-.connect-ai__draw-mode p {
+.connect-ai__choice p {
   margin: var(--space-1) 0 0;
   color: var(--color-text-muted);
 }

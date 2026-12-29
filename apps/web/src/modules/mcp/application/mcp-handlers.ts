@@ -123,6 +123,8 @@ const HAND_TOOLS: ReadonlySet<ToolName> = new Set([
   'undo',
   'redo',
 ])
+const REPLACE_NOTE =
+  'The current drawing will be replaced. Undo brings it back until this tab is reloaded or closed.'
 const NO_VIEW_MESSAGE = 'The canvas is not on screen. Keep the Dotto tab open.'
 const REFUSED_MESSAGES: Record<Exclude<ConfirmAnswer, 'ok'>, string> = {
   cancel: 'The user did not allow it. Nothing changed.',
@@ -267,8 +269,8 @@ const refuseWhenLocked = (service: EditorService): Outcome | undefined =>
   service.getSnapshot().sessionLocked ? refused(LOCKED_MESSAGE) : undefined
 
 /**
- * Runs only after the user said yes in the tab. A locked editor would refuse anyway, so the
- * lock message comes first and the user is never asked for nothing.
+ * Runs only after `confirm` answers ok. A locked editor would refuse anyway, so the lock
+ * message comes first and the user is never asked for nothing.
  */
 const askFirst = async (
   service: EditorService,
@@ -288,7 +290,7 @@ const askFirst = async (
   return refuseWhenLocked(service) ?? run()
 }
 
-// The drawing and its undo history are replaced only after the user said yes in the tab.
+// The drawing is replaced only after `confirm` answers ok.
 const createDocument = (
   service: EditorService,
   size: NewDocumentArgs,
@@ -300,10 +302,10 @@ const createDocument = (
     {
       title: 'New drawing from AI',
       message: `The AI wants to start a new drawing of ${size.width} × ${size.height} pixels.`,
-      note: 'The current drawing will be replaced. Autosave keeps only one drawing.',
+      note: REPLACE_NOTE,
       action: 'Replace',
     },
-    () => fromResult(service.newDocument(size.width, size.height)),
+    () => fromResult(service.newDocument(size.width, size.height, 'ai')),
   )
 
 const clearPalette = (
@@ -438,11 +440,11 @@ const openDocument = async (
     {
       title: 'Open drawing from AI',
       message: `The AI wants to open a ${doc.width} × ${doc.height} drawing with ${frames} ${frames === 1 ? 'frame' : 'frames'}.`,
-      note: 'The current drawing will be replaced. Autosave keeps only one drawing.',
+      note: REPLACE_NOTE,
       action: 'Open',
     },
     () => {
-      service.openDocument(doc)
+      service.openDocument(doc, 'ai')
 
       return succeeded(null)
     },
@@ -736,7 +738,7 @@ const runTool = (
 
 /**
  * Runs one bridge request against the editor. Never rejects: every failure is an `ok: false`
- * reply. The confirm tools wait for the user, start_session waits up to 3 s for the room code, and
+ * reply. The confirm tools wait for `confirm`, start_session waits up to 3 s for the room code, and
  * export_png, save_document and open_document wait for the file encoder or parser; each reads what
  * it needs before it waits. Every other tool runs before the first await.
  */

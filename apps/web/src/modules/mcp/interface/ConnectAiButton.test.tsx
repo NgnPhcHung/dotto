@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Blob as NodeBlob } from 'node:buffer'
 import {
   act,
   cleanup,
@@ -11,6 +12,7 @@ import {
 import { createRef, type RefObject } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_MENU_BUTTON_ID } from '../../../shared/app-menu.ts'
+import { installAwayTitle } from '../../../shared/away-title.ts'
 import { stubDialog } from '../../../shared/dialog/test-dialog.ts'
 import { ok } from '../../../shared/result.ts'
 import {
@@ -20,6 +22,7 @@ import {
   type RoomController,
   type RoomState,
 } from '../../collab/collab.public.ts'
+import { toDocumentV2 } from '../../document/document.public.ts'
 import { createEditorService, EditorProvider } from '../../editor/editor.public.ts'
 import type { ViewControls } from '../mcp.public.ts'
 import { ConnectAiButton } from './ConnectAiButton.tsx'
@@ -606,6 +609,9 @@ describe('ConnectAiButton', () => {
 
 // -- AI new_document confirm --
 
+const FREEDOM_KEY = 'dotto.ai-freedom'
+const askMeFirst = (): void => localStorage.setItem(FREEDOM_KEY, 'ask')
+
 /** Local helper connected and help closed, so the confirm is the only dialog. */
 const connectLocalHelper = (): FakeSocket => {
   useLocalHelper()
@@ -640,6 +646,8 @@ const refusal = (id: string, message: string): unknown => ({
 const CANCEL_MESSAGE = 'The user did not allow it. Nothing changed.'
 
 describe('ConnectAiButton: AI new_document confirm', () => {
+  beforeEach(askMeFirst)
+
   it('shows the asked size, says the drawing will be replaced and focuses Cancel', () => {
     setup()
     const socket = connectLocalHelper()
@@ -863,9 +871,9 @@ describe('ConnectAiButton: AI view tools', () => {
 
 // -- AI Draw together --
 
-const askTool = (socket: FakeSocket, tool: string): Promise<void> =>
+const askTool = (socket: FakeSocket, tool: string, args?: object): Promise<void> =>
   act(async () => {
-    socket.onmessage?.({ data: JSON.stringify({ id: 's1', tool }) })
+    socket.onmessage?.({ data: JSON.stringify({ id: 's1', tool, args }) })
   })
 
 const HOSTING: CollabState = {
@@ -1089,6 +1097,7 @@ describe('ConnectAiButton: the AI link comes back by itself', () => {
   })
 
   it('local helper drop with a confirm open: the confirm closes as cancelled and a new socket opens after 1 s', async () => {
+    askMeFirst()
     const { service } = setup()
     const socket = connectLocalHelper()
     const before = service.getDocumentInfo().width
@@ -1141,6 +1150,7 @@ describe('ConnectAiButton: the AI link comes back by itself', () => {
   })
 
   it('relay connected: a failed poll does not close a waiting confirm, and Replace still posts the reply', async () => {
+    askMeFirst()
     setup()
     const replies: Array<unknown> = []
     const polls = [
@@ -1174,4 +1184,205 @@ describe('ConnectAiButton: the AI link comes back by itself', () => {
     expect(replies[1]).toEqual({ id: 'n1', ok: true, result: null })
     expect(await screen.findByText('AI connected')).toBeTruthy()
   })
+})
+
+// -- AI freedom --
+
+type FreedomCase = {
+  readonly tool: string
+  readonly args: (service: ReturnType<typeof setup>['service']) => Promise<object | undefined>
+  readonly result: unknown
+  readonly expectRan: (
+    service: ReturnType<typeof setup>['service'],
+    collab: ReturnType<typeof fakeCollab>,
+  ) => void
+}
+
+const FREEDOM_CASES: ReadonlyArray<FreedomCase> = [
+  {
+    tool: 'new_document',
+    args: async () => ({ width: 16, height: 4 }),
+    result: null,
+    expectRan: (service) =>
+      expect(service.getDocumentInfo()).toMatchObject({ width: 16, height: 4 }),
+  },
+  {
+    tool: 'open_document',
+    args: async (service) => {
+      // jsdom's Blob has no stream(), which the file decoder reads.
+      vi.stubGlobal('Blob', NodeBlob)
+      service.newDocument(12, 5)
+      const document = JSON.stringify(await toDocumentV2(service.getSnapshot().document))
+      service.newDocument(8, 8)
+
+      return { document }
+    },
+    result: null,
+    expectRan: (service) =>
+      expect(service.getDocumentInfo()).toMatchObject({ width: 12, height: 5 }),
+  },
+  {
+    tool: 'clear_palette',
+    args: async () => undefined,
+    result: null,
+    expectRan: (service) => expect(service.getSnapshot().document.palette).toEqual([]),
+  },
+  {
+    tool: 'start_session',
+    args: async () => undefined,
+    result: expect.objectContaining({ note: expect.any(String) }),
+    expectRan: (_service, collab) => expect(collab.room.host).toHaveBeenCalledOnce(),
+  },
+  {
+    tool: 'join_session',
+    args: async () => ({ code: 'ABC123' }),
+    result: expect.objectContaining({ phase: 'joining' }),
+    expectRan: (_service, collab) => expect(collab.room.join).toHaveBeenCalledOnce(),
+  },
+]
+
+const chooseInHelp = (choice: string): void => {
+  openHelp()
+  fireEvent.click(screen.getByRole('radio', { name: choice }))
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+}
+
+describe('ConnectAiButton: AI freedom', () => {
+  it.each([
+    { saved: null, label: 'never chosen' },
+    { saved: 'always', label: 'unknown' },
+  ])('AI decides is selected when the choice is $label', ({ saved }) => {
+    if (saved !== null) localStorage.setItem(FREEDOM_KEY, saved)
+    setup()
+    openHelp()
+
+    expect(isChecked('AI decides')).toBe(true)
+    expect(isChecked('Ask me first')).toBe(false)
+  })
+
+  it('the choice is kept after a reload', () => {
+    const first = setup()
+    chooseInHelp('Ask me first')
+    first.unmount()
+
+    setup()
+    openHelp()
+
+    expect(isChecked('Ask me first')).toBe(true)
+  })
+
+  it('blocked storage: AI decides is selected and a change still works', () => {
+    const blocked = (): never => {
+      throw new Error('blocked')
+    }
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)
+    setup()
+    const socket = connectLocalHelper()
+    openHelp()
+    expect(isChecked('AI decides')).toBe(true)
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Ask me first' }))
+    expect(isChecked('Ask me first')).toBe(true)
+    askNewDocument(socket, 'n1')
+
+    expect(confirmDialog()).toBeTruthy()
+  })
+
+  it.each([
+    { link: 'hosted link', chooseLink: openHelp, linkWarnings: 1 },
+    { link: 'local helper', chooseLink: useLocalHelper, linkWarnings: 0 },
+  ])(
+    '$link: a named group with a description of the five actions',
+    ({ chooseLink, linkWarnings }) => {
+      setup()
+      chooseLink()
+
+      const group = screen.getByRole('group', { name: 'AI freedom' })
+      const help = document.getElementById(group.getAttribute('aria-describedby') ?? '')
+
+      expect(within(group).getAllByRole('radio')).toHaveLength(2)
+      expect(help?.textContent).toContain(
+        'new canvas, open a drawing, clear the palette, start a Draw together room, join a room',
+      )
+      expect(help?.textContent).toContain(
+        'Anyone with the room code can see and change the drawing.',
+      )
+      expect(help?.textContent).toContain(
+        'Joining a room replaces your drawing for good: undo cannot bring it back.',
+      )
+      expect(
+        screen.queryAllByText(
+          'Keep the link private: anyone who has it can draw on this page. With "AI decides", they can also do the five actions listed under AI freedom without your OK.',
+        ),
+      ).toHaveLength(linkWarnings)
+    },
+  )
+
+  it.each(FREEDOM_CASES)(
+    'AI decides: $tool runs at once, also in a hidden tab',
+    async ({ tool, args, result, expectRan }) => {
+      const collab = fakeCollab()
+      const { service } = setup(undefined, collab)
+      const socket = connectLocalHelper()
+      const toolArgs = await args(service)
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      const uninstall = installAwayTitle()
+      const title = document.title
+
+      await askTool(socket, tool, toolArgs)
+
+      await vi.waitFor(() => expect(repliesOf(socket)).toEqual([{ id: 's1', ok: true, result }]))
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(document.title).toBe(title)
+      expectRan(service, collab)
+      uninstall()
+    },
+  )
+
+  it('AI decides: undo brings the old drawing back after new_document', async () => {
+    const { service } = setup()
+    const socket = connectLocalHelper()
+    const before = service.getDocumentInfo()
+
+    await askTool(socket, 'new_document', { width: 16, height: 4 })
+    act(() => service.undo())
+
+    expect(service.getDocumentInfo()).toMatchObject({
+      width: before.width,
+      height: before.height,
+    })
+  })
+
+  it('a changed choice is used by the next call, on the same socket', async () => {
+    setup()
+    const socket = connectLocalHelper()
+
+    chooseInHelp('Ask me first')
+    askNewDocument(socket, 'n1')
+
+    expect(confirmDialog()).toBeTruthy()
+    expect(sockets).toHaveLength(1)
+    expect(socket.close).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { button: 'Replace', reply: { id: 'n1', ok: true, result: null } },
+    { button: 'Cancel', reply: refusal('n1', CANCEL_MESSAGE) },
+  ])(
+    'a dialog that is open when the choice changes waits for $button',
+    async ({ button, reply }) => {
+      askMeFirst()
+      setup()
+      const socket = connectLocalHelper()
+      askNewDocument(socket, 'n1')
+
+      chooseInHelp('AI decides')
+      expect(confirmDialog()).toBeTruthy()
+      expect(repliesOf(socket)).toEqual([])
+      fireEvent.click(screen.getByRole('button', { name: button }))
+
+      await vi.waitFor(() => expect(repliesOf(socket)).toEqual([reply]))
+    },
+  )
 })

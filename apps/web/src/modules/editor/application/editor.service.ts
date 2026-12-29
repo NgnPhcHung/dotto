@@ -74,6 +74,8 @@ export type EditorState = {
   readonly saveError: boolean
   /** Set only when the last change was made inside `animate`. */
   readonly reveal: Reveal | undefined
+  /** True when the last change is a person's undo or redo: the canvas must not go on drawing. */
+  readonly endsPlayback: boolean
   /** True during a shared session: the document structure, fps and palette cannot change. */
   readonly sessionLocked: boolean
 }
@@ -145,8 +147,10 @@ export type EditorService = {
   placeMove(): void
   undo(): boolean
   redo(): boolean
-  newDocument(width: number, height: number): Result<void>
-  openDocument(doc: EditorDocument): void
+  /** `'ai'` keeps the current drawing as one undo step; the default `'user'` clears the history. */
+  newDocument(width: number, height: number, source?: 'user' | 'ai'): Result<void>
+  /** `source` works as in `newDocument`. */
+  openDocument(doc: EditorDocument, source?: 'user' | 'ai'): void
   getDocumentInfo(): DocumentInfo
   getRegion(args: RegionArgs): Result<string[][]>
   beginStroke(p: Point): void
@@ -168,7 +172,7 @@ export type EditorService = {
 const AUTOSAVE_MS = 1000
 const DEFAULT_SIDE = 32
 const STROKE_PAUSE_MS = 220
-const BATCH_PAUSE_MS = 900
+const STAGE_PAUSE_MS = 2000
 // A bigger batch shows at once: its steps would take hundreds of MB.
 const MAX_HAND_PIXELS = 1_000_000
 const MAX_POINTER_COORD = 65_536
@@ -349,6 +353,8 @@ export const createEditorService = (
   let saveSeq = 0
   let stroke: OpenStroke | undefined
   let sessionLocked = false
+  /** The revision made by the last undo or redo outside `animate`. */
+  let personReplay: number | undefined
   let moveInterrupt: (() => void) | null = null
   let movePlace: (() => void) | null = null
 
@@ -369,6 +375,7 @@ export const createEditorService = (
     dirtyFrames,
     saveError,
     reveal,
+    endsPlayback: revision === personReplay,
     sessionLocked,
   })
   let snapshot = buildSnapshot()
@@ -432,7 +439,6 @@ export const createEditorService = (
       indices,
       colors: compositePixels(doc, frameView(), indices),
       delays,
-      isDrawn: false,
     }
   }
 
@@ -446,18 +452,24 @@ export const createEditorService = (
     return [instantStep(indices)]
   }
 
-  /** Must run right after the op: later ops change the colors it reads. */
-  const handStep = (op: Op, changed: Uint32Array, pauseMs: number): HandStep => {
+  const strokeStep = (op: Op, changed: Uint32Array): HandStep => {
     if (op.op === 'move') return instantStep(changed)
     const { indices, brush } = handPath(op, changed, doc)
     const delays = handDelays(indices, brush, doc)
-    delays[0] = pauseMs
+    delays[0] = STROKE_PAUSE_MS
     return {
       indices,
       colors: compositePixels(doc, frameView(), indices),
       delays,
-      isDrawn: true,
     }
+  }
+
+  /** Must run right after the op: later ops change the colors it reads. */
+  const handStep = (op: Op, changed: Uint32Array, startsStage: boolean): HandStep => {
+    const step = strokeStep(op, changed)
+    if (!startsStage) return step
+    step.delays[0] = 0
+    return { ...step, pauseMs: STAGE_PAUSE_MS }
   }
 
   const record = (area: Rect | 'all', steps?: readonly HandStep[]): Reveal | undefined => {
@@ -747,7 +759,10 @@ export const createEditorService = (
     let steps: HandStep[] | undefined = recording ? [] : undefined
     let handPixels = 0
     const painted: string[] = []
+    let startsStage = true
     for (const op of ops) {
+      // Read before any `continue`: a stage whose first op changes nothing keeps its pause.
+      if (op.newStage) startsStage = true
       const layer = findLayer(op.layer)
       if (!layer) continue
       const cel = celOf(layer, activeFrame)
@@ -763,8 +778,8 @@ export const createEditorService = (
         handPixels += patch.indices.length
         if (handPixels > MAX_HAND_PIXELS) steps = undefined
         else {
-          const pauseMs = steps.length === 0 ? BATCH_PAUSE_MS : STROKE_PAUSE_MS
-          steps.push(handStep(op, patch.indices, pauseMs))
+          steps.push(handStep(op, patch.indices, startsStage))
+          startsStage = false
         }
       }
     }
@@ -892,6 +907,17 @@ export const createEditorService = (
   }
 
   const replay = (entry: HistoryEntry, direction: 'forward' | 'backward'): void => {
+    // Every branch below makes exactly one revision.
+    if (!recording) personReplay = revision + 1
+    if (entry.kind === 'document') {
+      const taken = entry.other
+      entry.other = { document: doc, activeLayerId, activeFrame }
+      activeLayerId = taken.activeLayerId
+      activeFrame = taken.activeFrame
+      playing = false
+      commitDocument(taken.document, 'all')
+      return
+    }
     if (entry.kind === 'layers') {
       restoreLayers(direction === 'backward' ? entry.before : entry.after)
       return
@@ -990,7 +1016,7 @@ export const createEditorService = (
 
   // -- Documents --
 
-  const resetDocument = (next: EditorDocument): void => {
+  const resetDocument = (next: EditorDocument, source: 'user' | 'ai' = 'user'): void => {
     const top = next.layers.at(-1)
     if (!top) throw new Error('a document needs at least one layer')
     const frames = frameCount(next)
@@ -1005,14 +1031,17 @@ export const createEditorService = (
     }
     interruptMove()
     endStroke()
-    history.clear()
+    if (source === 'ai') {
+      const other = { document: doc, activeLayerId, activeFrame }
+      history.push({ kind: 'document', label: 'AI · Replace drawing', other })
+    } else history.clear()
     activeLayerId = top.id
     activeFrame = 0
     playing = false
     replaceDocument(next, 'all')
   }
 
-  const newDocument = (width: number, height: number): Result<void> => {
+  const newDocument = (width: number, height: number, source?: 'user' | 'ai'): Result<void> => {
     if (!isValidSide(width) || !isValidSide(height)) {
       return err(`document side must be 1 to ${LIMITS.maxSide}`)
     }
@@ -1023,6 +1052,7 @@ export const createEditorService = (
         layerId: deps.newId(),
         modifiedAt: deps.now().toISOString(),
       }),
+      source,
     )
     return ok(undefined)
   }

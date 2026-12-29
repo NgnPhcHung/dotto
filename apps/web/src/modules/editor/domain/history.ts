@@ -1,4 +1,4 @@
-import type { Layer } from './layer.ts'
+import type { EditorDocument, Layer } from './layer.ts'
 import type { Patch } from './patch.ts'
 import { tileBytes } from './pixel-tiles.ts'
 
@@ -8,9 +8,20 @@ export type LayersSnapshot = {
   readonly activeFrame: number
 }
 
+export type DocumentSnapshot = {
+  readonly document: EditorDocument
+  readonly activeLayerId: string
+  readonly activeFrame: number
+}
+
 export type HistoryEntry =
   | { kind: 'pixels'; label: string; patches: readonly Patch[] }
   | { kind: 'layers'; label: string; before: LayersSnapshot; after: LayersSnapshot }
+  /**
+   * `other` is the drawing that is not on screen. Undo and redo swap it with the live one, since
+   * fixed before and after copies would lose palette, fps and visibility changes (no undo step).
+   */
+  | { kind: 'document'; label: string; other: DocumentSnapshot }
 
 export type History = {
   push(entry: HistoryEntry): void
@@ -26,6 +37,11 @@ type Item = { entry: HistoryEntry; size: number }
 const sizeOf = (entry: HistoryEntry): number => {
   if (entry.kind === 'pixels') {
     return entry.patches.reduce((sum, p) => sum + p.indices.byteLength * 3, 0)
+  }
+  if (entry.kind === 'document') {
+    return entry.other.document.layers
+      .flatMap((l) => l.cels)
+      .reduce((sum, cel) => sum + tileBytes(cel), 0)
   }
   // By identity: a deleted layer or frame is held only by this entry.
   const kept = new Set(entry.after.layers.flatMap((l) => l.cels))
